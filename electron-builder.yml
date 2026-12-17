@@ -1,0 +1,22 @@
+appId: app.gold.desktop
+productName: Gold
+directories:
+  output: release
+files:
+  - electron/**
+  - server/**
+  - dist/renderer/**
+  - package.json
+  - '!**/*.test.js'
+asar: true
+npmRebuild: false
+linux:
+  target:
+    - AppImage
+    - deb
+  executableName: gold
+  category: Finance
+  maintainer: Gold <gold@example.invalid>
+  icon: build/icon.png
+deb:
+  packageName: gold

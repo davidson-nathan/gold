@@ -1,0 +1,6 @@
+# No dependency needs a script at install time. electron ships none and
+# downloads its binary on first use; electron-winstaller only selects the
+# 7-Zip tooling of the Windows Squirrel installer, which this Linux-only
+# project never builds.
+allowBuilds:
+  electron-winstaller: false

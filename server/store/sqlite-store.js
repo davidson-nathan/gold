@@ -1,0 +1,508 @@
+import {
+  access,
+  copyFile,
+  mkdir,
+  readdir,
+  rename,
+  stat,
+  unlink,
+} from 'node:fs/promises';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const STORE_FILE = 'gold.db';
+const BACKUP_DIRECTORY = 'backups';
+const DAILY_BACKUP_LIMIT = 14;
+const MINIMUM_DATABASE_BYTES = 512;
+
+const CREATE_TABLE_SQL = [
+  'CREATE TABLE IF NOT EXISTS store_entries(',
+  'key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+].join('');
+
+const UPSERT_SQL = [
+  'INSERT INTO store_entries(key, value) VALUES (?, ?)',
+  'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+].join(' ');
+
+const DAILY_BACKUP_PATTERN = /^gold-(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.db$/;
+
+function defaultOpenDatabase(file) {
+  return new DatabaseSync(file);
+}
+
+function closeQuietly(database) {
+  if (!database) {
+    return;
+  }
+  try {
+    database.close();
+  } catch {
+    // The recovery path reports the original failure; a close error adds nothing.
+  }
+}
+
+function corruptionError(message) {
+  const error = new Error(message);
+  error.code = 'SQLITE_CORRUPT';
+  return error;
+}
+
+function isCorruptionError(error) {
+  if (!error) {
+    return false;
+  }
+  if (error.code === 'SQLITE_CORRUPT') {
+    return true;
+  }
+  if (error.errcode === 11 || error.errcode === 26) {
+    return true;
+  }
+  const message = `${error.message ?? ''}`.toLowerCase();
+  return message.includes('not a database') || message.includes('malformed');
+}
+
+async function statOrNull(file) {
+  try {
+    return await stat(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function pathExists(file) {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pad(value, size = 2) {
+  return String(value).padStart(size, '0');
+}
+
+function toDate(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new TypeError('now() must return a valid date.');
+  }
+  return date;
+}
+
+function localDay(date) {
+  const month = pad(date.getMonth() + 1);
+  const day = pad(date.getDate());
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function localStamp(date) {
+  const day = localDay(date).replaceAll('-', '');
+  const time = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(
+    date.getSeconds(),
+  )}`;
+  return `${day}-${time}`;
+}
+
+function quoteSqlPath(file) {
+  return `'${file.replaceAll("'", "''")}'`;
+}
+
+async function uniquePath(directory, fileName) {
+  const extensionIndex = fileName.lastIndexOf('.');
+  const stem =
+    extensionIndex === -1 ? fileName : fileName.slice(0, extensionIndex);
+  const extension = extensionIndex === -1 ? '' : fileName.slice(extensionIndex);
+  let candidate = join(directory, fileName);
+  let counter = 0;
+  while (await pathExists(candidate)) {
+    counter += 1;
+    candidate = join(directory, `${stem}-${counter}${extension}`);
+  }
+  return candidate;
+}
+
+async function removeSidecars(dbPath) {
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      await unlink(`${dbPath}${suffix}`);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+}
+
+async function listDailyBackups(backupDir) {
+  let names;
+  try {
+    names = await readdir(backupDir);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+
+  const backups = [];
+  for (const name of names) {
+    const match = DAILY_BACKUP_PATTERN.exec(name);
+    if (!match) {
+      continue;
+    }
+    backups.push({
+      name,
+      file: join(backupDir, name),
+      day: match[1],
+      suffix: Number(match[2] ?? 0),
+    });
+  }
+
+  backups.sort((left, right) => {
+    if (left.day !== right.day) {
+      return left.day < right.day ? 1 : -1;
+    }
+    return right.suffix - left.suffix;
+  });
+  return backups;
+}
+
+async function pruneDailyBackups(backupDir) {
+  const backups = await listDailyBackups(backupDir);
+  for (const backup of backups.slice(DAILY_BACKUP_LIMIT)) {
+    try {
+      await unlink(backup.file);
+    } catch {
+      // Retention is best effort: a file that cannot be removed must not
+      // block a write that is otherwise valid.
+    }
+  }
+}
+
+function readRows(database) {
+  const rows = database.prepare('SELECT key, value FROM store_entries').all();
+  const data = {};
+  for (const row of rows) {
+    if (typeof row.key !== 'string' || typeof row.value !== 'string') {
+      throw corruptionError('The database holds an invalid store entry.');
+    }
+    try {
+      data[row.key] = JSON.parse(row.value);
+    } catch {
+      throw corruptionError(
+        `The stored value for "${row.key}" is not valid JSON.`,
+      );
+    }
+  }
+  return data;
+}
+
+function assertHealthy(database) {
+  const rows = database.prepare('PRAGMA quick_check').all();
+  const ok = rows.length > 0 && rows.every((row) => row.quick_check === 'ok');
+  if (!ok) {
+    throw corruptionError('The database failed the integrity check.');
+  }
+}
+
+function initializeDatabase(database) {
+  database.exec('PRAGMA journal_mode=WAL');
+  database.exec('PRAGMA synchronous=FULL');
+  database.exec(CREATE_TABLE_SQL);
+  assertHealthy(database);
+  return readRows(database);
+}
+
+async function recoverDatabase({ dbPath, backupDir, now }) {
+  await mkdir(backupDir, { recursive: true });
+  const backups = await listDailyBackups(backupDir);
+  const source = backups.length > 0 ? backups[0] : null;
+  const stamp = localStamp(toDate(now()));
+  const target = await uniquePath(backupDir, `corrupt-${stamp}.db`);
+
+  await removeSidecars(dbPath);
+  try {
+    await rename(dbPath, target);
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+
+  if (source) {
+    await copyFile(source.file, dbPath);
+    return 'backup';
+  }
+  return 'reset';
+}
+
+function collectWrites(previous, next) {
+  const changed = [];
+  const removed = [];
+
+  for (const key of Object.keys(next)) {
+    const serialized = JSON.stringify(next[key]);
+    if (serialized === undefined) {
+      removed.push(key);
+      continue;
+    }
+    if (
+      !Object.prototype.hasOwnProperty.call(previous, key) ||
+      JSON.stringify(previous[key]) !== serialized
+    ) {
+      changed.push([key, serialized]);
+    }
+  }
+
+  for (const key of Object.keys(previous)) {
+    if (!Object.prototype.hasOwnProperty.call(next, key)) {
+      removed.push(key);
+    }
+  }
+
+  return { changed, removed };
+}
+
+export async function openStore(options = {}) {
+  const {
+    dataDir,
+    openDatabase = defaultOpenDatabase,
+    now = () => new Date(),
+  } = options;
+
+  if (typeof dataDir !== 'string' || dataDir.length === 0) {
+    throw new TypeError('openStore requires a dataDir path.');
+  }
+  if (
+    options.createEmpty !== undefined &&
+    typeof options.createEmpty !== 'boolean'
+  ) {
+    throw new TypeError('createEmpty must be a boolean.');
+  }
+  if (typeof openDatabase !== 'function') {
+    throw new TypeError('openDatabase must be a function.');
+  }
+  if (typeof now !== 'function') {
+    throw new TypeError('now must be a function.');
+  }
+
+  // A missing or zero-byte database always initializes an empty schema, so
+  // createEmpty records the caller's expectation without clearing stored rows.
+  await mkdir(dataDir, { recursive: true });
+  const dbPath = join(dataDir, STORE_FILE);
+  const backupDir = join(dataDir, BACKUP_DIRECTORY);
+  const known = await statOrNull(dbPath);
+
+  let recovered = null;
+  let database = null;
+  let data;
+
+  try {
+    if (known && known.size > 0 && known.size < MINIMUM_DATABASE_BYTES) {
+      throw corruptionError('The database file is truncated.');
+    }
+    database = openDatabase(dbPath);
+    data = initializeDatabase(database);
+  } catch (error) {
+    closeQuietly(database);
+    const recoverable =
+      known !== null && known.size > 0 && isCorruptionError(error);
+    if (!recoverable) {
+      throw error;
+    }
+    recovered = await recoverDatabase({ dbPath, backupDir, now });
+    database = openDatabase(dbPath);
+    try {
+      data = initializeDatabase(database);
+    } catch (recoveryError) {
+      closeQuietly(database);
+      throw recoveryError;
+    }
+  }
+
+  let queue = Promise.resolve();
+  let closed = false;
+  let closePromise = null;
+  let statements = null;
+
+  function statementsFor() {
+    if (!statements) {
+      statements = {
+        upsert: database.prepare(UPSERT_SQL),
+        remove: database.prepare('DELETE FROM store_entries WHERE key = ?'),
+        clear: database.prepare('DELETE FROM store_entries'),
+        first: database.prepare(
+          'SELECT 1 AS present FROM store_entries LIMIT 1',
+        ),
+      };
+    }
+    return statements;
+  }
+
+  function hasRows() {
+    return Boolean(statementsFor().first.get());
+  }
+
+  function transaction(work) {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      work();
+      database.exec('COMMIT');
+    } catch (error) {
+      try {
+        database.exec('ROLLBACK');
+      } catch {
+        // The original failure is reported; the handle still owns the state.
+      }
+      throw error;
+    }
+  }
+
+  function enqueue(work) {
+    if (closed) {
+      return Promise.reject(new Error('The store is closed.'));
+    }
+    const result = queue.then(work);
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  async function writeDailyBackup() {
+    if (!hasRows()) {
+      return;
+    }
+    const day = localDay(toDate(now()));
+    const existing = await listDailyBackups(backupDir);
+    if (!existing.some((backup) => backup.day === day)) {
+      await mkdir(backupDir, { recursive: true });
+      const target = await uniquePath(backupDir, `gold-${day}.db`);
+      database.exec(`VACUUM INTO ${quoteSqlPath(target)}`);
+    }
+    await pruneDailyBackups(backupDir);
+  }
+
+  async function writePreImportBackup() {
+    await mkdir(backupDir, { recursive: true });
+    const stamp = localStamp(toDate(now()));
+    const target = await uniquePath(backupDir, `pre-import-${stamp}.db`);
+    database.exec(`VACUUM INTO ${quoteSqlPath(target)}`);
+  }
+
+  const store = {
+    data,
+    recovered,
+    dataDir,
+    dbPath,
+    backupDir,
+    update(mutator) {
+      return enqueue(async () => {
+        if (typeof mutator !== 'function') {
+          throw new TypeError('update requires a mutator function.');
+        }
+        const previous = store.data;
+        const draft = structuredClone(previous);
+        await mutator(draft);
+        const writes = collectWrites(previous, draft);
+        if (writes.changed.length === 0 && writes.removed.length === 0) {
+          return store.data;
+        }
+
+        await writeDailyBackup();
+
+        const current = statementsFor();
+        transaction(() => {
+          for (const [key, value] of writes.changed) {
+            current.upsert.run(key, value);
+          }
+          for (const key of writes.removed) {
+            current.remove.run(key);
+          }
+        });
+        store.data = draft;
+        return store.data;
+      });
+    },
+    replace(state) {
+      return enqueue(async () => {
+        if (
+          state === null ||
+          typeof state !== 'object' ||
+          Array.isArray(state)
+        ) {
+          throw new TypeError('replace requires a state object.');
+        }
+
+        const next = structuredClone(state);
+        const entries = [];
+        for (const [key, value] of Object.entries(next)) {
+          const serialized = JSON.stringify(value);
+          if (serialized === undefined) {
+            throw new TypeError(
+              `The top-level value for "${key}" is not serializable.`,
+            );
+          }
+          entries.push([key, serialized]);
+        }
+
+        if (hasRows()) {
+          await writePreImportBackup();
+        }
+
+        const current = statementsFor();
+        transaction(() => {
+          current.clear.run();
+          for (const [key, value] of entries) {
+            current.upsert.run(key, value);
+          }
+        });
+        store.data = next;
+        return store.data;
+      });
+    },
+    close() {
+      if (closePromise) {
+        return closePromise;
+      }
+      closed = true;
+      closePromise = (async () => {
+        await queue;
+        let checkpointed = false;
+        try {
+          const result = database
+            .prepare('PRAGMA wal_checkpoint(TRUNCATE)')
+            .get();
+          checkpointed = result !== undefined && result.busy === 0;
+        } catch {
+          checkpointed = false;
+        }
+        let handleClosed = false;
+        try {
+          database.close();
+          handleClosed = true;
+        } catch {
+          // The handle is released even when SQLite reports a close error.
+        }
+        if (checkpointed && handleClosed) {
+          // The checkpoint already moved the WAL into gold.db; a sidecar that
+          // cannot be removed must not fail shutdown.
+          try {
+            await removeSidecars(dbPath);
+          } catch {
+            // The committed database file is complete without the sidecars.
+          }
+        }
+      })();
+      return closePromise;
+    },
+  };
+
+  return store;
+}

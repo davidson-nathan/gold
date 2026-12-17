@@ -1,0 +1,218 @@
+/**
+ * Request helpers for every endpoint of the loopback API.
+ *
+ * Each function returns the promise of `request()` from the client, so
+ * callers await parsed JSON and catch `ApiError` exactly as with the client.
+ * Path parameters are URL-encoded, list helpers merge pagination defaults
+ * with the caller query and `undefined` query values are omitted.
+ */
+import { request } from './client.js';
+
+/**
+ * @param {string} value raw path parameter
+ * @returns {string} the value safe for one path segment
+ */
+function segment(value) {
+  return encodeURIComponent(String(value));
+}
+
+/**
+ * Drops `undefined` and `null` query values so they never reach the URL.
+ *
+ * @param {Record<string, unknown>} [query] caller query
+ * @returns {Record<string, unknown>} the defined entries
+ */
+function clean(query = {}) {
+  const params = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null) {
+      params[key] = value;
+    }
+  }
+  return params;
+}
+
+/**
+ * @param {Record<string, unknown>} [query] caller query
+ * @returns {Record<string, unknown>} query with page 1 and limit 50 defaults
+ */
+function paginated(query = {}) {
+  const params = clean(query);
+  if (params.page === undefined) {
+    params.page = 1;
+  }
+  if (params.limit === undefined) {
+    params.limit = 50;
+  }
+  return params;
+}
+
+/**
+ * GET without pagination; the options object is omitted when there is no
+ * query so a bare endpoint stays `/api/<resource>`.
+ */
+function read(path, query) {
+  const params = clean(query);
+  return Object.keys(params).length > 0
+    ? request(path, { query: params })
+    : request(path);
+}
+
+/** GET with pagination defaults. */
+function readPage(path, query) {
+  return request(path, { query: paginated(query) });
+}
+
+function create(path, body) {
+  return request(path, { method: 'POST', body });
+}
+
+function post(path, body) {
+  return body === undefined
+    ? request(path, { method: 'POST' })
+    : request(path, { method: 'POST', body });
+}
+
+function update(path, body) {
+  return request(path, { method: 'PUT', body });
+}
+
+function remove(path) {
+  return request(path, { method: 'DELETE' });
+}
+
+export const api = {
+  health: () => request('/api/health'),
+
+  settings: {
+    get: () => request('/api/settings'),
+    update: (body) => update('/api/settings', body),
+  },
+
+  categories: {
+    list: (query) => readPage('/api/categories', query),
+    create: (body) => create('/api/categories', body),
+    get: (id) => read(`/api/categories/${segment(id)}`),
+    update: (id, body) => update(`/api/categories/${segment(id)}`, body),
+    remove: (id) => remove(`/api/categories/${segment(id)}`),
+    archive: (id, archived) =>
+      post(`/api/categories/${segment(id)}/archive`, { archived }),
+  },
+
+  accounts: {
+    list: (query) => readPage('/api/accounts', query),
+    create: (body) => create('/api/accounts', body),
+    get: (id) => read(`/api/accounts/${segment(id)}`),
+    update: (id, body) => update(`/api/accounts/${segment(id)}`, body),
+    remove: (id) => remove(`/api/accounts/${segment(id)}`),
+    archive: (id, archived) =>
+      post(`/api/accounts/${segment(id)}/archive`, { archived }),
+  },
+
+  transactions: {
+    list: (query) => readPage('/api/transactions', query),
+    create: (body) => create('/api/transactions', body),
+    get: (id) => read(`/api/transactions/${segment(id)}`),
+    update: (id, body) => update(`/api/transactions/${segment(id)}`, body),
+    remove: (id) => remove(`/api/transactions/${segment(id)}`),
+    payees: (q) => read('/api/payees', { q }),
+  },
+
+  recurring: {
+    list: (query) => readPage('/api/recurring', query),
+    create: (body) => create('/api/recurring', body),
+    get: (id) => read(`/api/recurring/${segment(id)}`),
+    update: (id, body) => update(`/api/recurring/${segment(id)}`, body),
+    remove: (id) => remove(`/api/recurring/${segment(id)}`),
+    post: (id, body) => post(`/api/recurring/${segment(id)}/post`, body),
+    skip: (id) => post(`/api/recurring/${segment(id)}/skip`),
+    postDue: () => post('/api/recurring/post-due'),
+    upcoming: (days) => read('/api/recurring/upcoming', { days }),
+    applyAllocations: (id, body) =>
+      post(`/api/recurring/${segment(id)}/apply-allocations`, body),
+  },
+
+  budgets: {
+    list: (month) => read('/api/budgets', { month }),
+    replace: (month, body) => update(`/api/budgets/${segment(month)}`, body),
+    copyPrevious: (month) =>
+      post(`/api/budgets/${segment(month)}/copy-previous`),
+  },
+
+  goals: {
+    list: (query) => readPage('/api/goals', query),
+    create: (body) => create('/api/goals', body),
+    update: (id, body) => update(`/api/goals/${segment(id)}`, body),
+    remove: (id) => remove(`/api/goals/${segment(id)}`),
+    contributions: (id) => read(`/api/goals/${segment(id)}/contributions`),
+    addContribution: (id, body) =>
+      create(`/api/goals/${segment(id)}/contributions`, body),
+    removeContribution: (id) => remove(`/api/contributions/${segment(id)}`),
+  },
+
+  income: {
+    plan: (month) => read('/api/income/plan', { month }),
+  },
+
+  credit: {
+    cards: () => read('/api/credit-cards'),
+    statements: (id, periods) =>
+      read(`/api/credit-cards/${segment(id)}/statements`, { periods }),
+  },
+
+  investments: {
+    portfolio: () => read('/api/portfolio'),
+    history: (months) => read('/api/portfolio/history', { months }),
+    createHolding: (body) => create('/api/holdings', body),
+    updateHolding: (id, body) => update(`/api/holdings/${segment(id)}`, body),
+    removeHolding: (id) => remove(`/api/holdings/${segment(id)}`),
+    addActivity: (id, body) =>
+      create(`/api/holdings/${segment(id)}/activity`, body),
+    activities: (query) => readPage('/api/activities', query),
+  },
+
+  prices: {
+    update: (body) => update('/api/prices', body),
+  },
+
+  samples: {
+    list: () => request('/api/samples'),
+    load: (id, mode = 'replace') =>
+      request(`/api/samples/${segment(id)}`, {
+        method: 'POST',
+        body: { mode },
+      }),
+    addAll: (mode = 'append') =>
+      request('/api/samples/add-all', { method: 'POST', body: { mode } }),
+    removeBatch: (id) =>
+      request(`/api/samples/batches/${segment(id)}`, { method: 'DELETE' }),
+    removeAll: () => request('/api/samples', { method: 'DELETE' }),
+  },
+
+  reports: {
+    cashFlow: (months) => read('/api/reports/cash-flow', { months }),
+    spending: (query) => read('/api/reports/spending', query),
+    spendingTrend: (query) => read('/api/reports/spending/trend', query),
+    income: (months) => read('/api/reports/income', { months }),
+    netWorth: (months) => read('/api/reports/net-worth', { months }),
+    insights: () => read('/api/insights'),
+  },
+
+  dashboard: {
+    get: () => request('/api/dashboard'),
+  },
+
+  search: {
+    query: (q) => read('/api/search', { q }),
+  },
+
+  data: {
+    export: () => request('/api/export'),
+    import: (body) => request('/api/import', { method: 'POST', body }),
+    info: () => request('/api/data/info'),
+    reset: () => request('/api/data/reset', { method: 'POST' }),
+    demo: () => request('/api/data/demo', { method: 'POST' }),
+  },
+};
+
+export default api;

@@ -1,0 +1,146 @@
+/* Light theme defaults. */
+:root {
+  color-scheme: light;
+
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f0f1f4;
+  --border: #e3e6eb;
+  --text: #151a23;
+  --text-muted: #667085;
+
+  --income: #1f9d6a;
+  --expense: #d9534f;
+  --danger: var(--expense);
+  --transfer: #3b82c4;
+  --warning: #d98b06;
+
+  --accent-light: #c9951b;
+  --accent-dark: #f2c14e;
+  --on-accent-light: #ffffff;
+  --on-accent-dark: #1a1405;
+  --accent: var(--accent-light);
+  --on-accent: var(--on-accent-light);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
+  --shadow-md: 0 12px 32px rgb(16 24 40 / 10%);
+
+  --radius-s: 8px;
+  --radius-m: 12px;
+  --radius-l: 16px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  --font-sans:
+    ui-sans-serif, system-ui, Segoe UI, Roboto, Helvetica Neue, Arial,
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size-base: 14px;
+  --font-size-stat: 28px;
+  --line-height-base: 1.5;
+
+  --layout-sidebar: 232px;
+  --layout-sidebar-rail: 64px;
+  --layout-topbar: 56px;
+  --layout-content-max: 1200px;
+  --layout-gutter: 24px;
+
+  --transition-fast: 150ms ease;
+}
+
+/* Accent presets pair a light value with its dark counterpart. */
+:root[data-accent='gold'] {
+  --accent-light: #c9951b;
+  --accent-dark: #f2c14e;
+  --on-accent-light: #ffffff;
+  --on-accent-dark: #1a1405;
+}
+
+:root[data-accent='emerald'] {
+  --accent-light: #1f9d6a;
+  --accent-dark: #3dd68c;
+  --on-accent-light: #ffffff;
+  --on-accent-dark: #071b12;
+}
+
+:root[data-accent='sapphire'] {
+  --accent-light: #2f6fed;
+  --accent-dark: #6ea8ff;
+  --on-accent-light: #ffffff;
+  --on-accent-dark: #071528;
+}
+
+:root[data-accent='violet'] {
+  --accent-light: #7c5cd6;
+  --accent-dark: #a58bff;
+  --on-accent-light: #ffffff;
+  --on-accent-dark: #160c29;
+}
+
+:root[data-accent='rose'] {
+  --accent-light: #d64570;
+  --accent-dark: #ff7aa2;
+  --on-accent-light: #ffffff;
+  --on-accent-dark: #2a0712;
+}
+
+/* Follow the operating system theme until an explicit theme is stored. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --bg: #0e1014;
+    --surface: #161a21;
+    --surface-2: #1d222b;
+    --border: #272d38;
+    --text: #e7e9ee;
+    --text-muted: #9aa3b2;
+
+    --income: #3dd68c;
+    --expense: #ff7b74;
+    --transfer: #7fb3f0;
+    --warning: #f5b942;
+
+    --accent: var(--accent-dark);
+    --on-accent: var(--on-accent-dark);
+    --shadow-sm: none;
+    --shadow-md: none;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0e1014;
+  --surface: #161a21;
+  --surface-2: #1d222b;
+  --border: #272d38;
+  --text: #e7e9ee;
+  --text-muted: #9aa3b2;
+
+  --income: #3dd68c;
+  --expense: #ff7b74;
+  --transfer: #7fb3f0;
+  --warning: #f5b942;
+
+  --accent: var(--accent-dark);
+  --on-accent: var(--on-accent-dark);
+  --shadow-sm: none;
+  --shadow-md: none;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --accent: var(--accent-light);
+  --on-accent: var(--on-accent-light);
+}

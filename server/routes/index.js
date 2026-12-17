@@ -1,0 +1,43 @@
+import express from 'express';
+import { createAccountsRouter } from './accounts.js';
+import { createBudgetsRouter } from './budgets.js';
+import { createCreditRouter } from './credit.js';
+import { createDashboardRouter } from './dashboard.js';
+import { createGoalsRouter } from './goals.js';
+import { createIncomeRouter } from './income.js';
+import { createInvestmentsRouter } from './investments.js';
+import { createMetaRouter } from './meta.js';
+import { createPricesRouter } from './prices.js';
+import { createRecurringRouter } from './recurring.js';
+import { createReportsRouter } from './reports.js';
+import { createSamplesRouter } from './samples.js';
+import { createSearchRouter } from './search.js';
+import { createTransactionsRouter } from './transactions.js';
+
+const ROUTE_FACTORIES = Object.freeze([
+  createMetaRouter,
+  createAccountsRouter,
+  createBudgetsRouter,
+  createCreditRouter,
+  createDashboardRouter,
+  createGoalsRouter,
+  createIncomeRouter,
+  createInvestmentsRouter,
+  createPricesRouter,
+  createRecurringRouter,
+  createReportsRouter,
+  createSamplesRouter,
+  createSearchRouter,
+  createTransactionsRouter,
+]);
+
+/**
+ * Mounts every resource router on the given Express router. Each factory
+ * receives the shared route context (store and clock).
+ */
+export function mountRoutes(target = express.Router(), ctx = {}) {
+  for (const createRouter of ROUTE_FACTORIES) {
+    target.use(createRouter(ctx));
+  }
+  return target;
+}

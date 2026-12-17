@@ -1,0 +1,636 @@
+<script setup>
+import { computed, reactive, ref, watch } from 'vue';
+import api from '../../api/index.js';
+import { ApiError } from '../../api/client.js';
+import { today } from '../../lib/date.js';
+import AmountInput from '../ui/AmountInput.vue';
+import Button from '../ui/Button.vue';
+import DateInput from '../ui/DateInput.vue';
+import Drawer from '../ui/Drawer.vue';
+import SearchInput from '../ui/SearchInput.vue';
+import SegmentedControl from '../ui/SegmentedControl.vue';
+import SelectInput from '../ui/SelectInput.vue';
+import TextInput from '../ui/TextInput.vue';
+
+/**
+ * TransactionDrawer props.
+ *
+ * @typedef {Object} TransactionDrawerProps
+ * @property {boolean} [open] renders the drawer only while true
+ * @property {object|null} [transaction] transaction to edit; null creates one
+ * @property {object} [prefill] query values applied to a new transaction
+ *   (`kind`, `accountId`, `toAccountId`, `categoryId`, `amount`, `toAmount`,
+ *   `payee`, `note`, `status`, `tags`)
+ * @property {Record<string, Array<object>>} [accountsByType] accounts grouped
+ *   by type, as exposed by the reference store
+ * @property {Array<object>} [categories] all categories
+ */
+
+/** @type {TransactionDrawerProps} */
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  transaction: { type: Object, default: null },
+  prefill: { type: Object, default: () => ({}) },
+  accountsByType: { type: Object, default: () => ({}) },
+  categories: { type: Array, default: () => [] },
+});
+
+/**
+ * Emits close when the drawer is dismissed and saved after a successful API
+ * write.
+ *
+ * @type {(event: 'close', payload: void) => void | (event: 'saved', payload: { transaction: object, created: boolean }) => void}
+ */
+const emit = defineEmits(['close', 'saved']);
+
+const KINDS = Object.freeze([
+  { value: 'expense', label: 'Expense', icon: 'arrow-up' },
+  { value: 'income', label: 'Income', icon: 'arrow-down' },
+  { value: 'transfer', label: 'Transfer', icon: 'transfer' },
+]);
+
+const STATUS_ENTRIES = Object.freeze([
+  { id: 'cleared', label: 'Cleared' },
+  { id: 'pending', label: 'Pending' },
+]);
+
+const form = reactive({
+  kind: 'expense',
+  date: today(),
+  accountId: '',
+  toAccountId: '',
+  categoryId: '',
+  amount: null,
+  toAmount: null,
+  payee: '',
+  note: '',
+  tags: '',
+  status: 'cleared',
+});
+
+const errors = ref({});
+const saving = ref(false);
+const payees = ref([]);
+const categorySearch = ref('');
+let previousCrossCurrency = null;
+
+const accountList = computed(() =>
+  Object.values(props.accountsByType ?? {})
+    .flat()
+    .filter((account) => !account.archived),
+);
+
+const accountEntries = computed(() =>
+  accountList.value.map((account) => ({
+    id: account.id,
+    label: `${account.name} (${account.currency})`,
+  })),
+);
+
+const sourceAccount = computed(
+  () =>
+    accountList.value.find((account) => account.id === form.accountId) ?? null,
+);
+
+const targetAccount = computed(
+  () =>
+    accountList.value.find((account) => account.id === form.toAccountId) ??
+    null,
+);
+
+const sourceCurrency = computed(() => sourceAccount.value?.currency ?? 'USD');
+const targetCurrency = computed(() => targetAccount.value?.currency ?? 'USD');
+const isTransfer = computed(() => form.kind === 'transfer');
+const crossCurrency = computed(
+  () =>
+    isTransfer.value &&
+    sourceAccount.value !== null &&
+    targetAccount.value !== null &&
+    sourceCurrency.value !== targetCurrency.value,
+);
+
+const categoryEntries = computed(() => {
+  const kind = form.kind;
+  const needle = categorySearch.value.trim().toLowerCase();
+  return props.categories
+    .filter(
+      (category) =>
+        !category.archived &&
+        (kind === 'income'
+          ? category.kind === 'income'
+          : category.kind === 'expense'),
+    )
+    .filter(
+      (category) => !needle || category.name.toLowerCase().includes(needle),
+    )
+    .map((category) => ({ id: category.id, label: category.name }));
+});
+
+const payeeSuggestions = computed(() => {
+  const needle = form.payee.trim().toLowerCase();
+  return payees.value
+    .filter(
+      (payee) =>
+        payee.toLowerCase() !== needle &&
+        (!needle || payee.toLowerCase().includes(needle)),
+    )
+    .slice(0, 6);
+});
+
+const title = computed(() =>
+  props.transaction ? 'Edit transaction' : 'New transaction',
+);
+
+/**
+ * Reads a positive integer from a query value.
+ *
+ * @param {unknown} value raw query value
+ * @returns {number|null} the minor-unit amount, or null
+ */
+function parseAmount(value) {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+/**
+ * Reads a non-empty string from a query value.
+ *
+ * @param {unknown} value raw query value
+ * @returns {string} the text, or an empty string
+ */
+function parseText(value) {
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Fills the form from the edited transaction or from the prefill query.
+ *
+ * @returns {void}
+ */
+function init() {
+  errors.value = {};
+  categorySearch.value = '';
+
+  if (props.transaction) {
+    const item = props.transaction;
+    form.kind = item.kind;
+    form.date = item.date;
+    form.accountId = item.accountId;
+    form.toAccountId = item.toAccountId ?? '';
+    form.categoryId = item.categoryId ?? '';
+    form.amount = item.amount;
+    form.toAmount = item.toAmount ?? null;
+    form.payee = item.payee ?? '';
+    form.note = item.note ?? '';
+    form.tags = Array.isArray(item.tags) ? item.tags.join(', ') : '';
+    form.status = item.status ?? 'cleared';
+  } else {
+    const query = props.prefill ?? {};
+    const firstAccount = accountList.value[0]?.id ?? '';
+    const requestedAccount = parseText(query.accountId);
+    const requestedTarget = parseText(query.toAccountId);
+    const targetIsValid =
+      requestedTarget !== '' &&
+      accountList.value.some((account) => account.id === requestedTarget);
+    form.kind = ['income', 'expense', 'transfer'].includes(query.kind)
+      ? query.kind
+      : 'expense';
+    form.date = today();
+    if (
+      requestedAccount !== '' &&
+      accountList.value.some((account) => account.id === requestedAccount)
+    ) {
+      form.accountId = requestedAccount;
+    } else if (form.kind === 'transfer' && targetIsValid) {
+      form.accountId =
+        accountList.value.find((account) => account.id !== requestedTarget)
+          ?.id ?? firstAccount;
+    } else {
+      form.accountId = firstAccount;
+    }
+    form.toAccountId = '';
+    form.categoryId = parseText(query.categoryId);
+    const sourceAmount = parseAmount(query.amount);
+    const destinationAmount = parseAmount(query.toAmount);
+    form.amount = sourceAmount;
+    form.toAmount = null;
+    form.payee = parseText(query.payee);
+    form.note = parseText(query.note);
+    form.tags = parseText(query.tags);
+    form.status = query.status === 'pending' ? 'pending' : 'cleared';
+
+    if (
+      form.kind === 'transfer' &&
+      targetIsValid &&
+      requestedTarget !== form.accountId
+    ) {
+      form.toAccountId = requestedTarget;
+      if (destinationAmount !== null) {
+        form.toAmount = destinationAmount;
+        // A destination amount only doubles as the source amount when both
+        // legs share a currency; otherwise the source leg stays empty.
+        form.amount =
+          sourceCurrency.value === targetCurrency.value
+            ? destinationAmount
+            : null;
+      }
+    }
+  }
+
+  previousCrossCurrency = crossCurrency.value;
+  loadPayees();
+}
+
+/**
+ * Loads the distinct payees used as suggestions; a failure leaves the list
+ * empty without blocking the form.
+ *
+ * @returns {Promise<void>}
+ */
+async function loadPayees() {
+  try {
+    const response = await api.transactions.payees();
+    payees.value = Array.isArray(response?.items) ? response.items : [];
+  } catch {
+    payees.value = [];
+  }
+}
+
+/**
+ * @param {string} payee chosen suggestion
+ * @returns {void}
+ */
+function choosePayee(payee) {
+  form.payee = payee;
+}
+
+/**
+ * Builds the create or update body from the form. Currency and destination
+ * currency are server managed and never sent.
+ *
+ * @returns {object} API request body
+ */
+function buildBody() {
+  const tags = form.tags
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0)
+    .slice(0, 8);
+
+  const body = {
+    date: form.date,
+    kind: form.kind,
+    amount: form.amount,
+    accountId: form.accountId,
+    payee: form.payee,
+    note: form.note || null,
+    status: form.status,
+    tags,
+  };
+
+  if (isTransfer.value) {
+    body.toAccountId = form.toAccountId;
+    if (crossCurrency.value) {
+      body.toAmount = form.toAmount;
+    }
+  } else {
+    body.categoryId = form.categoryId || null;
+  }
+
+  return body;
+}
+
+/**
+ * Maps API validation details onto their fields; a failure without details
+ * is shown above the form.
+ *
+ * @param {unknown} error rejection of the API call
+ * @returns {void}
+ */
+function applyError(error) {
+  const next = {};
+  if (error instanceof ApiError && Array.isArray(error.details)) {
+    for (const detail of error.details) {
+      const field = String(detail?.field ?? '')
+        .split('.')
+        .pop();
+      if (field && next[field] === undefined) {
+        next[field] = String(detail?.message ?? 'This value is not valid.');
+      }
+    }
+  }
+  if (Object.keys(next).length === 0) {
+    next._form =
+      error instanceof Error
+        ? error.message
+        : 'The transaction could not be saved.';
+  }
+  errors.value = next;
+}
+
+/**
+ * Submits the form and emits the saved transaction.
+ *
+ * @returns {Promise<void>}
+ */
+async function save() {
+  if (saving.value) {
+    return;
+  }
+  if (crossCurrency.value && !(form.toAmount > 0)) {
+    errors.value = { toAmount: 'Enter the destination amount.' };
+    return;
+  }
+  saving.value = true;
+  errors.value = {};
+  try {
+    const body = buildBody();
+    const result = props.transaction
+      ? await api.transactions.update(props.transaction.id, body)
+      : await api.transactions.create(body);
+    emit('saved', { transaction: result, created: !props.transaction });
+  } catch (error) {
+    applyError(error);
+  } finally {
+    saving.value = false;
+  }
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) {
+      init();
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.transaction,
+  () => {
+    if (props.open) {
+      init();
+    }
+  },
+);
+
+watch(
+  () => form.kind,
+  (kind) => {
+    if (kind === 'transfer') {
+      form.categoryId = '';
+    } else {
+      form.toAccountId = '';
+      form.toAmount = null;
+      if (
+        form.categoryId &&
+        !categoryEntries.value.some((entry) => entry.id === form.categoryId)
+      ) {
+        form.categoryId = '';
+      }
+    }
+    categorySearch.value = '';
+  },
+);
+
+watch(
+  () => form.accountId,
+  () => {
+    if (form.kind === 'transfer' && form.toAccountId === form.accountId) {
+      form.toAccountId = '';
+    }
+  },
+);
+
+// The destination amount follows the source amount only while both accounts
+// share a currency. On the transition to a cross-currency transfer the copied
+// value belongs to the wrong currency, so it is dropped and must be entered
+// again. The hydration run is skipped so an edited cross-currency transfer
+// keeps its stored destination amount.
+watch([() => form.amount, crossCurrency], ([amount, cross]) => {
+  const wasCross = previousCrossCurrency;
+  previousCrossCurrency = cross;
+  if (cross) {
+    if (wasCross === false) {
+      form.toAmount = null;
+    }
+    return;
+  }
+  form.toAmount = amount;
+});
+</script>
+
+<template>
+  <Drawer :open="open" :title="title" @close="emit('close')">
+    <form
+      id="transaction-form"
+      data-form="transaction"
+      novalidate
+      @submit.prevent="save"
+    >
+      <p v-if="errors._form" class="form-error" role="alert">
+        {{ errors._form }}
+      </p>
+
+      <div class="kind-row">
+        <SegmentedControl
+          :model-value="form.kind"
+          :options="KINDS"
+          label="Transaction kind"
+          @update:model-value="form.kind = $event"
+        />
+      </div>
+
+      <div class="field-block" data-field="date">
+        <DateInput v-model="form.date" label="Date" />
+        <p v-if="errors.date" class="field-error" role="alert">
+          {{ errors.date }}
+        </p>
+      </div>
+
+      <div class="field-block" data-field="accountId">
+        <SelectInput
+          v-model="form.accountId"
+          :entries="accountEntries"
+          label="Account"
+          placeholder="Choose an account"
+        />
+        <p v-if="errors.accountId" class="field-error" role="alert">
+          {{ errors.accountId }}
+        </p>
+      </div>
+
+      <div v-if="isTransfer" class="field-block" data-field="toAccountId">
+        <SelectInput
+          v-model="form.toAccountId"
+          :entries="accountEntries"
+          label="Destination account"
+          placeholder="Choose a destination"
+        />
+        <p v-if="errors.toAccountId" class="field-error" role="alert">
+          {{ errors.toAccountId }}
+        </p>
+      </div>
+
+      <div v-if="!isTransfer" class="field-block" data-field="categoryId">
+        <SearchInput
+          v-model="categorySearch"
+          label="Search categories"
+          placeholder="Find a category"
+        />
+        <SelectInput
+          v-model="form.categoryId"
+          :entries="categoryEntries"
+          label="Category"
+          placeholder="Choose a category"
+        />
+        <p v-if="errors.categoryId" class="field-error" role="alert">
+          {{ errors.categoryId }}
+        </p>
+      </div>
+
+      <div class="field-block" data-field="amount">
+        <AmountInput
+          v-model="form.amount"
+          :currency="sourceCurrency"
+          label="Amount"
+        />
+        <p v-if="errors.amount" class="field-error" role="alert">
+          {{ errors.amount }}
+        </p>
+      </div>
+
+      <div v-if="crossCurrency" class="field-block" data-field="toAmount">
+        <AmountInput
+          v-model="form.toAmount"
+          :currency="targetCurrency"
+          label="Destination amount"
+        />
+        <p v-if="errors.toAmount" class="field-error" role="alert">
+          {{ errors.toAmount }}
+        </p>
+      </div>
+
+      <div class="field-block" data-field="payee">
+        <TextInput
+          v-model="form.payee"
+          label="Payee"
+          placeholder="Who was paid"
+        />
+        <div
+          v-if="payeeSuggestions.length > 0"
+          class="payee-suggestions"
+          aria-label="Payee suggestions"
+        >
+          <button
+            v-for="payee in payeeSuggestions"
+            :key="payee"
+            type="button"
+            class="payee-chip"
+            @click="choosePayee(payee)"
+          >
+            {{ payee }}
+          </button>
+        </div>
+        <p v-if="errors.payee" class="field-error" role="alert">
+          {{ errors.payee }}
+        </p>
+      </div>
+
+      <div class="field-block" data-field="note">
+        <TextInput
+          v-model="form.note"
+          label="Note"
+          placeholder="Optional note"
+        />
+        <p v-if="errors.note" class="field-error" role="alert">
+          {{ errors.note }}
+        </p>
+      </div>
+
+      <div class="field-block" data-field="tags">
+        <TextInput
+          v-model="form.tags"
+          label="Tags"
+          placeholder="rent, monthly"
+          hint="Comma separated, up to 8 tags."
+        />
+        <p v-if="errors.tags" class="field-error" role="alert">
+          {{ errors.tags }}
+        </p>
+      </div>
+
+      <div class="field-block" data-field="status">
+        <SelectInput
+          v-model="form.status"
+          :entries="STATUS_ENTRIES"
+          label="Status"
+        />
+        <p v-if="errors.status" class="field-error" role="alert">
+          {{ errors.status }}
+        </p>
+      </div>
+    </form>
+
+    <template #footer>
+      <Button variant="secondary" @click="emit('close')">Cancel</Button>
+      <Button variant="primary" type="button" :disabled="saving" @click="save">
+        {{ saving ? 'Saving' : 'Save transaction' }}
+      </Button>
+    </template>
+  </Drawer>
+</template>
+
+<style scoped>
+.form-error {
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  color: var(--danger);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border-radius: var(--radius-s);
+}
+
+.kind-row {
+  margin-bottom: var(--space-4);
+}
+
+.field-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.payee-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.payee-chip {
+  padding: 2px var(--space-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.payee-chip:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+</style>

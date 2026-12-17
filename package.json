@@ -1,0 +1,52 @@
+{
+  "name": "gold",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first personal finance application for Linux.",
+  "author": "Gold",
+  "homepage": "https://gold.example.invalid",
+  "productName": "Gold",
+  "type": "module",
+  "main": "electron/main.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "pnpm run build && electron .",
+    "build": "vite build",
+    "test": "pnpm run test:server && pnpm run test:renderer",
+    "test:server": "node --test \"test/server/**/*.test.js\"",
+    "test:renderer": "vitest run test/renderer",
+    "test:watch": "vitest",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:sfc": "node scripts/check-sfc.mjs",
+    "smoke": "pnpm run build && node scripts/smoke-electron.mjs",
+    "icon": "node scripts/build-icon.mjs",
+    "icons:vendor": "node scripts/vendor-icons.mjs",
+    "dist": "pnpm run build && electron-builder --linux",
+    "pack:dir": "pnpm run build && electron-builder --linux dir"
+  },
+  "dependencies": {
+    "chart.js": "4.6.3",
+    "express": "5.3.0",
+    "pinia": "4.1.0",
+    "vue": "3.5.47",
+    "vue-router": "5.7.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/test-utils": "2.6.0",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-vue": "10.13.0",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

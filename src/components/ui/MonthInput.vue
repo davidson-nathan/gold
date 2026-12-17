@@ -1,0 +1,77 @@
+<script setup>
+import { useId } from 'vue';
+
+/**
+ * MonthInput props.
+ *
+ * @typedef {Object} MonthInputProps
+ * @property {string} [modelValue] month in the YYYY-MM form
+ * @property {string} [label] visible label, also the accessible name
+ * @property {string} [min] earliest selectable month
+ * @property {string} [max] latest selectable month
+ * @property {boolean} [disabled]
+ */
+
+/**
+ * @type {MonthInputProps}
+ */
+defineProps({
+  modelValue: { type: String, default: '' },
+  label: { type: String, default: 'Month' },
+  min: { type: String, default: '' },
+  max: { type: String, default: '' },
+  disabled: { type: Boolean, default: false },
+});
+
+/**
+ * Emits the selected month as a YYYY-MM string, or an empty string when the
+ * field is cleared.
+ *
+ * @type {(event: 'update:modelValue', payload: string) => void}
+ */
+const emit = defineEmits(['update:modelValue']);
+
+const inputId = `month-input-${useId()}`;
+
+/**
+ * @param {Event} event native input event
+ * @returns {void}
+ */
+function onInput(event) {
+  emit('update:modelValue', event.target.value);
+}
+</script>
+
+<template>
+  <div class="field">
+    <label v-if="label" class="field-label" :for="inputId">{{ label }}</label>
+    <input
+      :id="inputId"
+      class="field-month"
+      type="month"
+      :value="modelValue || ''"
+      :min="min || undefined"
+      :max="max || undefined"
+      :disabled="disabled"
+      @input="onInput"
+    />
+  </div>
+</template>
+
+<style scoped>
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field-label {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.field-month {
+  width: 100%;
+}
+</style>

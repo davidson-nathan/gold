@@ -1,0 +1,6 @@
+dist/
+release/
+node_modules/
+dev/
+pnpm-lock.yaml
+src/assets/icons/

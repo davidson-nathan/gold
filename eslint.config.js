@@ -1,0 +1,132 @@
+import { defineConfig } from 'eslint/config';
+import pluginVue from 'eslint-plugin-vue';
+
+const browserGlobals = {
+  AbortController: 'readonly',
+  Blob: 'readonly',
+  CustomEvent: 'readonly',
+  DOMException: 'readonly',
+  Event: 'readonly',
+  File: 'readonly',
+  FileReader: 'readonly',
+  FormData: 'readonly',
+  HTMLElement: 'readonly',
+  Image: 'readonly',
+  Intl: 'readonly',
+  IntersectionObserver: 'readonly',
+  KeyboardEvent: 'readonly',
+  MouseEvent: 'readonly',
+  MutationObserver: 'readonly',
+  Node: 'readonly',
+  ResizeObserver: 'readonly',
+  TextDecoder: 'readonly',
+  TextEncoder: 'readonly',
+  URL: 'readonly',
+  URLSearchParams: 'readonly',
+  cancelAnimationFrame: 'readonly',
+  clearInterval: 'readonly',
+  clearTimeout: 'readonly',
+  console: 'readonly',
+  crypto: 'readonly',
+  document: 'readonly',
+  fetch: 'readonly',
+  getComputedStyle: 'readonly',
+  globalThis: 'readonly',
+  localStorage: 'readonly',
+  location: 'readonly',
+  matchMedia: 'readonly',
+  navigator: 'readonly',
+  performance: 'readonly',
+  queueMicrotask: 'readonly',
+  requestAnimationFrame: 'readonly',
+  sessionStorage: 'readonly',
+  setInterval: 'readonly',
+  setTimeout: 'readonly',
+  structuredClone: 'readonly',
+  window: 'readonly',
+};
+
+const nodeGlobals = {
+  Buffer: 'readonly',
+  URL: 'readonly',
+  URLSearchParams: 'readonly',
+  __dirname: 'readonly',
+  __filename: 'readonly',
+  clearImmediate: 'readonly',
+  clearInterval: 'readonly',
+  clearTimeout: 'readonly',
+  console: 'readonly',
+  crypto: 'readonly',
+  global: 'readonly',
+  globalThis: 'readonly',
+  performance: 'readonly',
+  process: 'readonly',
+  queueMicrotask: 'readonly',
+  setImmediate: 'readonly',
+  setInterval: 'readonly',
+  setTimeout: 'readonly',
+  structuredClone: 'readonly',
+};
+
+const testGlobals = {
+  after: 'readonly',
+  afterAll: 'readonly',
+  afterEach: 'readonly',
+  assert: 'readonly',
+  before: 'readonly',
+  beforeAll: 'readonly',
+  beforeEach: 'readonly',
+  describe: 'readonly',
+  expect: 'readonly',
+  it: 'readonly',
+  test: 'readonly',
+  vi: 'readonly',
+};
+
+export default defineConfig([
+  {
+    name: 'gold/ignores',
+    ignores: ['dist/**', 'release/**', 'node_modules/**', 'dev/**'],
+  },
+  ...pluginVue.configs['flat/recommended'],
+  {
+    name: 'gold/language-options',
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: { ...browserGlobals, ...nodeGlobals },
+    },
+  },
+  {
+    name: 'gold/commonjs',
+    files: ['**/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+    },
+  },
+  {
+    name: 'gold/vue-rules',
+    rules: {
+      'vue/html-closing-bracket-newline': 'off',
+      'vue/html-indent': 'off',
+      'vue/html-self-closing': 'off',
+      'vue/max-attributes-per-line': 'off',
+      'vue/multi-word-component-names': 'off',
+      'vue/singleline-html-element-content-newline': 'off',
+    },
+  },
+  {
+    name: 'gold/server-tests',
+    files: ['test/server/**/*.test.js'],
+    languageOptions: {
+      globals: { ...nodeGlobals, ...testGlobals },
+    },
+  },
+  {
+    name: 'gold/renderer-tests',
+    files: ['test/renderer/**/*.test.js'],
+    languageOptions: {
+      globals: { ...nodeGlobals, ...testGlobals },
+    },
+  },
+]);

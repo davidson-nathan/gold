@@ -1,0 +1,101 @@
+<script setup>
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import IncomeTab from '../components/reports/IncomeTab.vue';
+import NetWorthTab from '../components/reports/NetWorthTab.vue';
+import OverviewTab from '../components/reports/OverviewTab.vue';
+import SpendingTab from '../components/reports/SpendingTab.vue';
+import Tabs from '../components/ui/Tabs.vue';
+
+/**
+ * Report sections shown as tabs. The ids are also the values accepted by the
+ * `tab` route query.
+ */
+const TABS = Object.freeze([
+  { id: 'overview', label: 'Overview', icon: 'chart-column' },
+  { id: 'spending', label: 'Spending', icon: 'chart-pie' },
+  { id: 'income', label: 'Income', icon: 'briefcase' },
+  { id: 'net-worth', label: 'Net worth', icon: 'chart-line' },
+]);
+
+const route = useRoute();
+const router = useRouter();
+
+/**
+ * @param {unknown} value raw query value
+ * @returns {string} the text, or an empty string
+ */
+function queryText(value) {
+  if (Array.isArray(value)) {
+    return queryText(value[0]);
+  }
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Selected tab, kept in the route query (`?tab=overview|spending|income|
+ * net-worth`) so dashboard links can land on a tab and a refresh reopens it.
+ */
+const tab = computed(() => {
+  const requested = queryText(route.query.tab);
+  return TABS.some((entry) => entry.id === requested) ? requested : 'overview';
+});
+
+if (queryText(route.query.tab) !== tab.value) {
+  router.replace({
+    path: route.path,
+    query: { ...route.query, tab: tab.value },
+  });
+}
+
+/**
+ * @param {string} id tab id
+ * @returns {void}
+ */
+function setTab(id) {
+  router.replace({ path: route.path, query: { ...route.query, tab: id } });
+}
+</script>
+
+<template>
+  <section class="reports-view" data-view="reports">
+    <header class="view-header">
+      <div>
+        <h2>Reports</h2>
+        <p class="muted">Spending, income and net worth over time.</p>
+      </div>
+    </header>
+
+    <Tabs
+      :model-value="tab"
+      :tabs="TABS"
+      label="Report sections"
+      @update:model-value="setTab"
+    />
+
+    <OverviewTab v-if="tab === 'overview'" />
+    <SpendingTab v-else-if="tab === 'spending'" />
+    <IncomeTab v-else-if="tab === 'income'" />
+    <NetWorthTab v-else />
+  </section>
+</template>
+
+<style scoped>
+.reports-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: var(--layout-content-max);
+  padding: var(--layout-gutter);
+  margin: 0 auto;
+}
+
+.view-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+</style>

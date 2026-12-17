@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Gold</title>
+  <circle cx="256" cy="256" r="240" fill="#c9951b"/>
+  <g fill="#5a420a">
+    <rect x="144" y="260" width="56" height="104" rx="14"/>
+    <rect x="228" y="204" width="56" height="160" rx="14"/>
+    <rect x="312" y="148" width="56" height="216" rx="14"/>
+  </g>
+</svg>

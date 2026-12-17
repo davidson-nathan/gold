@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+gold.db
+gold.db-wal
+gold.db-shm
+backups/
+logs/
+*.log
+tmp/
+dev/
