@@ -59,13 +59,13 @@ async function startFresh() {
 }
 
 /**
- * Finishes onboarding with the chosen currency and opens the sample data
- * manager in Settings. The router is optional so the dialog still renders in
- * isolation.
+ * Finishes onboarding with the chosen currency and opens the books screen,
+ * where the sample books can be entered. The router is optional so the dialog
+ * still renders in isolation.
  *
  * @returns {Promise<void>}
  */
-async function browseSamples() {
+async function browseSampleBooks() {
   if (busy.value) {
     return;
   }
@@ -73,7 +73,7 @@ async function browseSamples() {
   try {
     await app.completeOnboarding(currency.value);
     if (router) {
-      await router.push({ path: '/settings', query: { section: 'data' } });
+      await router.push('/books');
     }
   } catch (cause) {
     toast.error(cause.message);
@@ -150,16 +150,16 @@ async function exploreDemo() {
       </div>
 
       <p class="welcome-samples">
-        Young professional, Family, Freelancer and Debt payoff investor are
-        ready in Settings &gt; Data.
+        Sample books with realistic data are ready on the Books (ledgers)
+        screen.
       </p>
       <Button
         variant="ghost"
         data-welcome-action="samples"
         :disabled="busy"
-        @click="browseSamples"
+        @click="browseSampleBooks"
       >
-        Browse sample data
+        Try a sample book (ledger)
       </Button>
     </div>
   </Modal>

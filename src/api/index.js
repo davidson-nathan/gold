@@ -89,6 +89,20 @@ export const api = {
     update: (body) => update('/api/settings', body),
   },
 
+  books: {
+    list: () => request('/api/books'),
+    create: (body) => create('/api/books', body),
+    update: (id, body) =>
+      request(`/api/books/${segment(id)}`, { method: 'PATCH', body }),
+    open: (id) => post(`/api/books/${segment(id)}/open`),
+    close: () => post('/api/books/close'),
+    remove: (id) => remove(`/api/books/${segment(id)}`),
+  },
+
+  device: {
+    get: () => request('/api/device'),
+  },
+
   categories: {
     list: (query) => readPage('/api/categories', query),
     create: (body) => create('/api/categories', body),

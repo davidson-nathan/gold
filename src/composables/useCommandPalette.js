@@ -11,6 +11,7 @@ import { useRouter } from 'vue-router';
 import api from '../api/index.js';
 import { navItems } from '../nav.js';
 import { useAppStore } from '../stores/app.js';
+import { useBooksStore } from '../stores/books.js';
 import { useToast } from './useToast.js';
 import { formatDate } from '../lib/date.js';
 import { formatMoney } from '../lib/format.js';
@@ -69,6 +70,7 @@ function emptyGroups() {
 export function useCommandPalette() {
   const router = useRouter();
   const app = useAppStore();
+  const books = useBooksStore();
   const { toast } = useToast();
 
   const open = ref(false);
@@ -209,6 +211,29 @@ export function useCommandPalette() {
         run: () => router.push('/transactions/new'),
       },
     ];
+
+    for (const book of books.books) {
+      list.push({
+        key: `book:${book.id}`,
+        label: `Open book (ledger): ${book.name}`,
+        description: 'Switch the active book',
+        icon: 'folder',
+        run: () => books.open(book.id),
+      });
+    }
+
+    if (books.activeId !== null) {
+      list.push({
+        key: 'action:close-book',
+        label: 'Close book (ledger)',
+        description: 'Leave the current book',
+        icon: 'x',
+        run: async () => {
+          await books.exit();
+          await router.push('/books');
+        },
+      });
+    }
 
     for (const item of navItems) {
       list.push({

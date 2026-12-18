@@ -193,7 +193,7 @@ function mergeDataset(draft, dataset, records) {
 }
 
 /**
- * Lists the four sample datasets with their record counts, account
+ * Lists the sample datasets with their record counts, account
  * currencies and current load state, plus the store batches and whether the
  * store already holds data.
  */

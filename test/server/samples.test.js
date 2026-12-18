@@ -130,6 +130,55 @@ describe('sample dataset generator', () => {
     }
   });
 
+  it('lists the original four datasets plus real-with-dollars', () => {
+    assert.deepEqual(SAMPLE_IDS, [
+      'young-professional',
+      'family',
+      'freelancer',
+      'debt-payoff-investor',
+      'real-with-dollars',
+    ]);
+  });
+
+  it('builds real-with-dollars around a BRL base with two USD accounts', () => {
+    const store = sample('real-with-dollars');
+
+    assert.equal(store.settings.currency, 'BRL');
+
+    const usdAccounts = store.accounts.filter(
+      (account) => account.currency === 'USD',
+    );
+    assert.equal(usdAccounts.length, 2);
+    assert.deepEqual(usdAccounts.map((account) => account.type).sort(), [
+      'credit',
+      'investment',
+    ]);
+    assert.ok(
+      store.accounts.filter((account) => account.currency === 'BRL').length >=
+        4,
+    );
+
+    const crossTransfer = store.transactions.find(
+      (transaction) =>
+        transaction.kind === 'transfer' &&
+        transaction.currency === 'BRL' &&
+        transaction.toCurrency === 'USD',
+    );
+    assert.ok(crossTransfer, 'expected a BRL to USD transfer');
+    assert.ok(crossTransfer.toAmount > 0);
+
+    const crossRule = store.recurring.find(
+      (rule) =>
+        rule.type === 'transfer' &&
+        rule.currency === 'BRL' &&
+        rule.toCurrency === 'USD',
+    );
+    assert.ok(crossRule, 'expected a BRL to USD transfer rule');
+    assert.ok(crossRule.toAmount > 0);
+
+    assert.deepEqual(validateStore(store), store);
+  });
+
   it('throws NOT_FOUND for an unknown dataset id', () => {
     assert.throws(
       () => generateSampleDataset('missing-dataset', { today: TODAY }),
@@ -151,12 +200,17 @@ describe('sample dataset generator', () => {
     );
     assert.deepEqual(
       catalog.map((entry) => entry.currency),
-      ['USD', 'USD', 'USD', 'BRL'],
+      ['USD', 'USD', 'USD', 'BRL', 'BRL'],
+    );
+    assert.deepEqual(
+      catalog.map((entry) => entry.mix),
+      ['usd', 'usd', 'mixed', 'brl', 'mixed'],
     );
     assert.deepEqual(catalog[0].currencies, ['USD']);
     assert.deepEqual(catalog[1].currencies, ['USD']);
     assert.deepEqual(catalog[2].currencies, ['BRL', 'USD']);
     assert.deepEqual(catalog[3].currencies, ['BRL']);
+    assert.deepEqual(catalog[4].currencies, ['BRL', 'USD']);
 
     for (const entry of catalog) {
       assert.equal(typeof entry.name, 'string');
@@ -377,7 +431,7 @@ describe('sample dataset API listing', () => {
     await server.close();
   });
 
-  it('lists the four datasets with counts and an unloaded state', async () => {
+  it('lists the five datasets with counts and an unloaded state', async () => {
     const response = await server.api('/api/samples');
 
     assert.equal(response.status, 200);
@@ -590,7 +644,7 @@ describe('sample dataset loading', () => {
 });
 
 describe('sample add-all loading', () => {
-  it('appends all four datasets in one call and skips them on a second call', async () => {
+  it('appends all five datasets in one call and skips them on a second call', async () => {
     const server = await startTestServer({ dataset: demoDataset(), now: NOW });
     try {
       const first = await server.api('/api/samples/add-all', {
@@ -598,7 +652,7 @@ describe('sample add-all loading', () => {
         body: { mode: 'append' },
       });
       assert.equal(first.status, 201);
-      assert.equal(first.body.batches.length, 4);
+      assert.equal(first.body.batches.length, 5);
       assert.deepEqual(first.body.skipped, []);
       for (const id of first.body.batches) {
         assert.match(id, UUID_PATTERN);
@@ -627,7 +681,7 @@ describe('sample add-all loading', () => {
     }
   });
 
-  it('replaces everything with the four datasets', async () => {
+  it('replaces everything with the five datasets', async () => {
     const server = await startTestServer({ dataset: demoDataset(), now: NOW });
     try {
       const response = await server.api('/api/samples/add-all', {
@@ -635,12 +689,12 @@ describe('sample add-all loading', () => {
         body: { mode: 'replace' },
       });
       assert.equal(response.status, 201);
-      assert.equal(response.body.batches.length, 4);
+      assert.equal(response.body.batches.length, 5);
       assert.deepEqual(response.body.skipped, []);
 
       const data = (await server.api('/api/export')).body.data;
       assert.doesNotThrow(() => validateStore(data));
-      assert.equal(data.sampleBatches.length, 4);
+      assert.equal(data.sampleBatches.length, 5);
       assert.equal(data.settings.currency, 'USD');
       const expectedAccounts = SAMPLE_IDS.reduce(
         (sum, id) => sum + sampleFor(id).accounts.length,

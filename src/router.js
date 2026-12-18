@@ -86,6 +86,12 @@ export const routes = [
     meta: { title: 'Investments' },
   },
   {
+    path: '/books',
+    name: 'books',
+    component: () => import('./views/BooksView.vue'),
+    meta: { title: 'Books (ledgers)' },
+  },
+  {
     path: '/settings',
     name: 'settings',
     component: () => import('./views/SettingsView.vue'),

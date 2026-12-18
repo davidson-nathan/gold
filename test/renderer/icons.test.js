@@ -8,6 +8,7 @@ import {
   iconKey,
   resolveIcon,
 } from '../../src/lib/icons.js';
+import CurrencyIcon from '../../src/components/ui/CurrencyIcon.vue';
 import Icon from '../../src/components/ui/Icon.vue';
 
 const ROOT = process.cwd();
@@ -437,5 +438,37 @@ describe('Icon component', () => {
 
     await wrapper.setProps({ name: 'missing-two' });
     expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CurrencyIcon component', () => {
+  it('renders the dollar icon for USD without a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const wrapper = mount(CurrencyIcon, { props: { currency: 'USD' } });
+    const svg = wrapper.find('svg');
+
+    expect(svg.attributes('data-currency')).toBe('USD');
+    expect(svg.attributes('aria-label')).toBe('USD ($)');
+    expect(svg.attributes('viewBox')).toBe('0 0 24 24');
+    expect(warn).not.toHaveBeenCalled();
+
+    warn.mockRestore();
+  });
+
+  it('renders the vendored real sign for BRL without a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const wrapper = mount(CurrencyIcon, { props: { currency: 'BRL' } });
+    const svg = wrapper.find('svg');
+    const realSign = resolveIcon('font-awesome:solid:brazilian-real-sign');
+
+    expect(realSign).not.toBeNull();
+    expect(svg.attributes('data-currency')).toBe('BRL');
+    expect(svg.attributes('aria-label')).toBe('BRL (R$)');
+    expect(svg.attributes('viewBox')).toBe(realSign.viewBox);
+    const pathData = /d="([^"]+)"/.exec(realSign.markup)[1];
+    expect(svg.element.innerHTML).toContain(pathData);
+    expect(warn).not.toHaveBeenCalled();
+
+    warn.mockRestore();
   });
 });

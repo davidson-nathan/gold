@@ -26,6 +26,10 @@ export function notFound(message = 'Route not found.') {
   return new AppError('NOT_FOUND', 404, message);
 }
 
+export function bookClosed(message = 'No book is open.') {
+  return new AppError('BOOK_CLOSED', 409, message);
+}
+
 export function methodNotAllowed(message = 'Method is not allowed.') {
   return new AppError('METHOD_NOT_ALLOWED', 405, message);
 }

@@ -1,13 +1,17 @@
 <script setup>
 import { computed, onMounted } from 'vue';
+import { loadServerInfo } from './api/client.js';
 import { useAppStore } from './stores/app.js';
+import { useBooksStore } from './stores/books.js';
 import AppShell from './layouts/AppShell.vue';
+import BooksView from './views/BooksView.vue';
 import Button from './components/ui/Button.vue';
 import ToastHost from './components/ui/ToastHost.vue';
 import WelcomeDialog from './components/onboarding/WelcomeDialog.vue';
 import CommandPalette from './components/CommandPalette.vue';
 
 const store = useAppStore();
+const books = useBooksStore();
 
 const status = computed(() => {
   if (store.ready) {
@@ -16,16 +20,48 @@ const status = computed(() => {
   return store.error ? 'error' : 'connecting';
 });
 
+const hasBook = computed(() => books.activeId !== null);
+
 const errorMessage = computed(
   () => store.error?.message ?? 'The local server could not be reached.',
 );
 
+/**
+ * Resolves the server, loads the book list and applies the appearance.
+ *
+ * With no book open the books store reads the device preferences, because
+ * the settings endpoint is closed until a book is opened. Book settings are
+ * only requested when a book is actually open.
+ *
+ * @returns {Promise<void>}
+ */
+async function start() {
+  store.ready = false;
+  store.error = null;
+  try {
+    store.serverInfo = await loadServerInfo();
+    await books.load();
+    if (books.activeId !== null) {
+      await store.reloadSettings();
+      store.applyAppearance();
+    }
+    store.ready = true;
+  } catch (cause) {
+    store.error = cause;
+  }
+}
+
 onMounted(() => {
-  store.init();
+  start();
 });
 
+/**
+ * Retries the startup sequence after a connection failure.
+ *
+ * @returns {void}
+ */
 function retry() {
-  store.init();
+  start();
 }
 </script>
 
@@ -36,10 +72,11 @@ function retry() {
     :aria-busy="status === 'connecting' ? 'true' : 'false'"
   >
     <template v-if="status === 'connected'">
-      <AppShell />
+      <AppShell v-if="hasBook" />
+      <BooksView v-else />
       <ToastHost />
-      <WelcomeDialog />
       <CommandPalette />
+      <WelcomeDialog v-if="hasBook" />
     </template>
 
     <main v-else-if="status === 'error'" class="app-state" role="alert">

@@ -24,11 +24,13 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Bills and subscriptions**: upcoming bills, subscription costs, bill estimates; pause,
   resume, skip, edit and delete.
 - **Reports**: cash flow, spending, income and net worth reports plus insights.
+- **Books**: separate ledgers, each with its own accounts, transactions and settings; create an
+  empty book or start one from a sample, then enter, switch, rename or delete it.
 - **Settings**: locale, first day of week, theme and accent, base currency, manual exchange rate,
-  category management, and data management.
+  category management, and data management, including removal of loaded sample batches.
 
 App-wide tools include global search, the Ctrl+K command palette, JSON export and import, demo
-data, and four sample datasets.
+data, and sample books.
 
 ## Install
 
@@ -99,13 +101,42 @@ pnpm run dist
 Packaging may download electron-builder tooling the first time. Without network access, use
 `pnpm run pack:dir` to build the unpacked application.
 
+## Books (ledgers)
+
+Gold keeps each ledger in its own book. A book owns its accounts, transactions, budgets, goals,
+bills, investments, categories, settings and history, so separate books never share financial data.
+One book is open at a time.
+
+- The Books screen (`#/books`) lists **My books** and the **Sample books** catalog. When no book
+  is open, Gold shows this screen instead of the main shell.
+- A fresh profile starts with no books. An upgraded profile keeps its original ledger as the
+  **Personal** book, which cannot be deleted.
+- **New book** opens a dialog with a name, a color, a currency (USD or BRL) and a starting point:
+  **Start empty** (default categories, no accounts) or **Start from a sample**. A sample book
+  keeps the sample's own base currency.
+- Creating a book adds it to My books. **Enter** opens it, loads its settings and theme, and shows
+  its dashboard. Every card shows the book's currency icons, and a book created from a sample
+  keeps a Sample badge.
+- Switch books with the book switcher at the top of the sidebar or the Ctrl+K entries
+  `Open book (ledger): <name>`. The switcher shows the active book's name and currency icons.
+  **Close book (ledger)** leaves the open book and returns to the Books screen. Gold reopens the
+  last opened book at startup unless it was closed.
+- Rename changes a book's name. Delete writes a JSON export to `<userData>/data/exports/` first,
+  then removes the book; the Personal book and the open book cannot be deleted.
+- Theme, accent, locale and first day of week are device preferences, so they stay the same when
+  you switch books.
+
 ## Data and backups
 
-Gold stores everything in one SQLite database at `<userData>/data/gold.db`, where `<userData>` is
-Electron's user data directory. On Linux this is `~/.config/Gold`. Set `GOLD_USER_DATA_DIR` to
-relocate the profile.
+Gold stores one SQLite database per book. Everything lives under `<userData>` (Electron's user
+data directory; on Linux `~/.config/Gold`), and `GOLD_USER_DATA_DIR` relocates the profile.
 
-Backups are written to `<userData>/data/backups/`:
+- `data/books.json` is the book registry: book order and the last opened book.
+- The Personal book is `data/gold.db`.
+- Every other book is `data/books/<book-id>/gold.db`, with metadata in `book-meta.json`.
+- `data/device.json` holds the device preferences shared by every book.
+
+Backups are written inside each book's directory, under `backups/`:
 
 - **Daily**: before the first write of each local day, the database is copied to
   `backups/gold-YYYY-MM-DD.db` (a `-N` suffix is added if that name already exists). The newest 14
@@ -116,14 +147,15 @@ Backups are written to `<userData>/data/backups/`:
   `backups/corrupt-<timestamp>.db`, and the newest daily backup is copied into its place. If no
   backup exists, an empty database is created.
 
-Settings > Data shows the data directory and available backups, and provides export, import, demo
-data, and reset actions.
+Settings > Data shows the open book's data directory and available backups, and provides export,
+import, demo data, and reset actions. All of them act on the open book only.
 
 To restore a backup manually:
 
 1. Quit Gold.
-2. Move `gold.db` and any `gold.db-wal` and `gold.db-shm` files aside.
-3. Copy the chosen backup to `data/gold.db` inside the user data directory.
+2. Open the directory of the book to restore (`data/` for Personal, `data/books/<book-id>/` for
+   another book) and move `gold.db` and any `gold.db-wal` and `gold.db-shm` files aside.
+3. Copy the chosen backup to `gold.db` in that directory.
 4. Start Gold.
 
 ## Currencies and exchange rates
@@ -146,22 +178,33 @@ no update check, and no price or rate provider. The renderer can reach only the 
 its loopback API; permission requests, pop-up windows, and navigation away from the app are
 denied. In development, the local Vite server is allowed as well.
 
-## Sample data
+## Sample books
 
-Gold includes four sample datasets:
+Gold includes five sample books: complete ledgers with realistic data that you can enter and edit
+like any other book.
 
-- `young-professional`: Young professional
-- `family`: Family
-- `freelancer`: Freelancer
-- `debt-payoff-investor`: Debt payoff investor
+| Sample id              | Name                 | Base currency | Account currencies |
+| ---------------------- | -------------------- | ------------- | ------------------ |
+| `young-professional`   | Young professional   | USD           | USD                |
+| `family`               | Family               | USD           | USD                |
+| `freelancer`           | Freelancer           | USD           | USD, BRL           |
+| `debt-payoff-investor` | Debt payoff investor | BRL           | BRL                |
+| `real-with-dollars`    | Real with dollars    | BRL           | BRL, USD           |
 
-Load a dataset from Settings > Data (the sample datasets panel) or from the welcome dialog's
-"Browse sample data" link.
+`real-with-dollars` is a Brazilian household earning in reais while holding dollar investments
+and a USD credit card. Its base currency is BRL, and its accounts include USD, so its card shows
+both currency icons.
 
-- **Replace** swaps all existing data, including settings, for the dataset and marks onboarding
-  as complete.
-- **Append** adds the dataset without changing settings. Existing categories with the same name
-  and kind are reused. Each dataset can be appended only once.
-- Each load is tracked as a batch. Removing a batch deletes the records it created while keeping
-  records referenced by surviving data. Remove all clears every sample batch and leaves other
-  data intact.
+On the Books screen each sample card shows the Sample badge, a badge with its base currency and
+one currency icon per account currency. The filter chips (All, Dollar only, Real only, Mixed)
+narrow the catalog by those account currencies. **Create from sample** opens the New book dialog
+with that sample selected; the created book is an independent copy, so editing it never changes
+the catalog.
+
+From the welcome dialog, **Try a sample book (ledger)** finishes onboarding and opens the Books
+screen.
+
+When the open book holds sample batches, Settings > Data shows a **Loaded sample data** panel.
+Each batch lists its name, how it was loaded (Replace or Append), its load time and its record
+counts, with **Remove** for one batch and **Remove all sample data** for every batch. Removing a
+batch deletes only the records it created; data added outside the batch is kept.

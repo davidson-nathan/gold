@@ -1,6 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
+
+vi.mock('../../src/stores/books.js', async () => {
+  const { reactive } = await import('vue');
+  const state = reactive({ books: [], activeId: null });
+  const open = vi.fn();
+  const exit = vi.fn();
+  const store = {
+    get books() {
+      return state.books;
+    },
+    get activeId() {
+      return state.activeId;
+    },
+    get active() {
+      return state.books.find((book) => book.id === state.activeId) ?? null;
+    },
+    open,
+    exit,
+  };
+  return { useBooksStore: () => store, booksMock: { state, open, exit } };
+});
 
 vi.mock('../../src/stores/app.js', async () => {
   const { reactive } = await import('vue');
@@ -22,10 +43,17 @@ import AppShell from '../../src/layouts/AppShell.vue';
 import { navItems } from '../../src/nav.js';
 import { routes } from '../../src/router.js';
 import { useAppStore } from '../../src/stores/app.js';
+import { booksMock } from '../../src/stores/books.js';
 
 const ENTRIES = [
   { label: 'Alpha', icon: 'house', route: '/alpha' },
   { label: 'Beta', icon: 'wallet', route: '/beta' },
+];
+
+const BOOKS = [
+  { id: 'book-usd', name: 'Dollars', currencies: ['USD'] },
+  { id: 'book-brl', name: 'Reais', currencies: ['BRL'] },
+  { id: 'book-mixed', name: 'Mixed', currencies: ['BRL', 'USD'] },
 ];
 
 const NAV_ORDER = navItems.map((item) => item.route);
@@ -42,6 +70,7 @@ function makeRouter() {
         meta: { title: 'Alpha page' },
       },
       { path: '/beta', name: 'beta', component: { template: '<div />' } },
+      { path: '/books', name: 'books', component: { template: '<div />' } },
       {
         path: '/:pathMatch(.*)*',
         name: 'fallback',
@@ -77,6 +106,11 @@ beforeEach(() => {
   const store = useAppStore();
   store.settings.theme = 'system';
   store.applyAppearance.mockClear();
+
+  booksMock.state.books = BOOKS.map((book) => ({ ...book }));
+  booksMock.state.activeId = 'book-mixed';
+  booksMock.open.mockReset().mockResolvedValue({ id: 'book-brl' });
+  booksMock.exit.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -185,6 +219,65 @@ describe('AppShell', () => {
 
     const second = (await mountShell()).wrapper;
     expect(second.classes()).toContain('shell-rail');
+  });
+
+  it('shows the active book name and one currency icon per active currency', async () => {
+    const { wrapper } = await mountShell();
+    const trigger = wrapper.get('[data-switcher-trigger]');
+
+    expect(trigger.text()).toContain('Mixed');
+    expect(
+      trigger
+        .findAll('[data-currency]')
+        .map((icon) => icon.attributes('data-currency')),
+    ).toEqual(['BRL', 'USD']);
+  });
+
+  it('heads the switcher menu with Books (ledgers) and lists every book', async () => {
+    const { wrapper } = await mountShell();
+
+    await wrapper.get('[data-switcher-trigger]').trigger('click');
+
+    expect(wrapper.get('[data-switcher-heading]').text()).toBe(
+      'Books (ledgers)',
+    );
+    expect(
+      wrapper
+        .findAll('[data-switcher-book]')
+        .map((entry) => entry.attributes('data-switcher-book')),
+    ).toEqual(['book-usd', 'book-brl', 'book-mixed']);
+  });
+
+  it('opens a book chosen in the switcher menu', async () => {
+    const { wrapper } = await mountShell();
+
+    await wrapper.get('[data-switcher-trigger]').trigger('click');
+    await wrapper.get('[data-switcher-book="book-brl"]').trigger('click');
+    await flushPromises();
+
+    expect(booksMock.open).toHaveBeenCalledWith('book-brl');
+  });
+
+  it('closes the book and routes to the books screen', async () => {
+    const { wrapper, router } = await mountShell();
+
+    await wrapper.get('[data-switcher-trigger]').trigger('click');
+    await wrapper.get('[data-switcher-action="close-book"]').trigger('click');
+    await flushPromises();
+
+    expect(booksMock.exit).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.path).toBe('/books');
+  });
+
+  it('routes to all books without closing the active book', async () => {
+    const { wrapper, router } = await mountShell();
+
+    await wrapper.get('[data-switcher-trigger]').trigger('click');
+    await wrapper.get('[data-switcher-action="all-books"]').trigger('click');
+    await flushPromises();
+
+    expect(booksMock.exit).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/books');
   });
 
   it('collapses to the rail on narrow windows and still expands on request', async () => {

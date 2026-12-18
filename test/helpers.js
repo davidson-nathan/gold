@@ -1,8 +1,10 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { today } from '../server/domain/dates.js';
+import { createEmptyStore } from '../server/store/empty-store.js';
 import { openStore } from '../server/store/sqlite-store.js';
 import { startServer } from '../server/server.js';
 
@@ -118,7 +120,17 @@ export async function startTestServer(options = {}) {
 
   let server;
   try {
-    await writeDataset(dataDir, options.dataset, now);
+    if (options.writeDataset !== false) {
+      if (options.dataset !== undefined) {
+        await writeDataset(dataDir, options.dataset, now);
+      } else if (
+        ownsDataDir ||
+        (!existsSync(join(dataDir, 'gold.db')) &&
+          !existsSync(join(dataDir, 'books.json')))
+      ) {
+        await writeDataset(dataDir, () => createEmptyStore(), now);
+      }
+    }
     server = await startServer({
       host: TEST_HOST,
       port: 0,

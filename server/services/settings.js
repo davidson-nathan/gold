@@ -1,6 +1,7 @@
 import { validateFxRates } from '../domain/money.js';
 import { SETTINGS_SCHEMA, validateSettings } from '../store/schema.js';
 import { validate } from '../validation.js';
+import { DEVICE_FIELDS } from '../store/device-preferences.js';
 
 const OPTIONAL_RULES = Object.fromEntries(
   Object.entries(SETTINGS_SCHEMA).map(([key, rule]) => [
@@ -28,7 +29,10 @@ const PARTIAL_SETTINGS_SCHEMA = Object.freeze({
 
 /** Returns the full settings object of a store. */
 export function getSettings({ store }) {
-  return structuredClone(store.data.settings);
+  const settings = structuredClone(store.data.settings);
+  const device = store.device?.value;
+  if (device) Object.assign(settings, device);
+  return settings;
 }
 
 /**
@@ -39,8 +43,24 @@ export function getSettings({ store }) {
  */
 export async function updateSettings({ store }, patch) {
   const changes = validate(patch ?? {}, PARTIAL_SETTINGS_SCHEMA);
-  await store.update((draft) => {
-    draft.settings = validateSettings({ ...draft.settings, ...changes });
-  });
-  return structuredClone(store.data.settings);
+  const deviceChanges = Object.fromEntries(
+    Object.entries(changes).filter(([key]) => DEVICE_FIELDS.includes(key)),
+  );
+  const bookChanges = Object.fromEntries(
+    Object.entries(changes).filter(([key]) => !DEVICE_FIELDS.includes(key)),
+  );
+  validateSettings({ ...store.data.settings, ...changes });
+  if (Object.keys(deviceChanges).length > 0 && store.device?.update) {
+    await store.device.update(deviceChanges);
+  }
+  if (Object.keys(bookChanges).length > 0 || !store.device?.update) {
+    await store.update((draft) => {
+      draft.settings = validateSettings({
+        ...draft.settings,
+        ...(store.device?.value ?? {}),
+        ...bookChanges,
+      });
+    });
+  }
+  return getSettings({ store });
 }

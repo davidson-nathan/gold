@@ -136,6 +136,89 @@ const DEMO_SEED_SCRIPT = `
 `;
 
 /**
+ * Opens a book before the seeded probes run: the active book when one is
+ * open, otherwise the Personal book, created when the profile holds no book.
+ */
+const ENSURE_BOOK_SCRIPT = `
+  (async () => {
+    const info = await window.gold.serverInfo();
+    const base = 'http://127.0.0.1:' + Number(info.port);
+    const headers = {
+      accept: 'application/json',
+      authorization: 'Bearer ' + info.token,
+    };
+    const listed = await fetch(base + '/api/books', { headers, cache: 'no-store' });
+    const body = listed.ok ? await listed.json() : null;
+    if (body && body.activeId) {
+      return { listStatus: listed.status, openStatus: 200, created: false };
+    }
+    const books = body && Array.isArray(body.books) ? body.books : [];
+    let target = books.find((book) => book && book.name === 'Personal') ?? books[0] ?? null;
+    let created = false;
+    if (!target) {
+      const response = await fetch(base + '/api/books', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Personal',
+          source: { type: 'empty' },
+          currency: 'USD',
+        }),
+      });
+      if (!response.ok) {
+        return { listStatus: listed.status, openStatus: 0, created: false };
+      }
+      target = await response.json();
+      created = true;
+    }
+    const opened = await fetch(
+      base + '/api/books/' + encodeURIComponent(target.id) + '/open',
+      { method: 'POST', headers },
+    );
+    return { listStatus: listed.status, openStatus: opened.status, created };
+  })()
+`;
+
+const RESET_FRESH_BOOK_SCRIPT = `
+  (async () => {
+    const info = await window.gold.serverInfo();
+    const base = 'http://127.0.0.1:' + Number(info.port);
+    const headers = {
+      accept: 'application/json',
+      authorization: 'Bearer ' + info.token,
+    };
+    const response = await fetch(base + '/api/data/reset', {
+      method: 'POST',
+      headers,
+    });
+    if (!response.ok) return { status: response.status, empty: false };
+    const exported = await fetch(base + '/api/export', { headers });
+    const payload = exported.ok ? await exported.json() : null;
+    const data = payload && payload.data;
+    const collections = [
+      'accounts',
+      'transactions',
+      'recurring',
+      'budgets',
+      'goals',
+      'contributions',
+      'holdings',
+      'activities',
+      'sampleBatches',
+    ];
+    return {
+      status: response.status,
+      empty:
+        Boolean(data) &&
+        data.settings?.onboarded === false &&
+        collections.every(
+          (name) => Array.isArray(data[name]) && data[name].length === 0,
+        ),
+    };
+  })()
+`;
+
+/**
  * Appends the freelancer sample dataset through the renderer, so the toured
  * routes render data in more than one currency next to the demo dataset.
  */
@@ -155,31 +238,6 @@ const SAMPLE_SEED_SCRIPT = `
       }
     );
     return { status: response.status };
-  })()
-`;
-
-/**
- * Reads the loaded sample batches through the renderer after the manager step.
- */
-const SAMPLES_STATE_SCRIPT = `
-  (async () => {
-    const info = await window.gold.serverInfo();
-    const response = await fetch(
-      'http://127.0.0.1:' + Number(info.port) + '/api/samples',
-      {
-        headers: {
-          accept: 'application/json',
-          authorization: 'Bearer ' + info.token,
-        },
-        cache: 'no-store',
-      }
-    );
-    const body = response.ok ? await response.json() : null;
-    const batches = body && Array.isArray(body.batches) ? body.batches : [];
-    return {
-      status: response.status,
-      batches: batches.map((batch) => batch.sampleId),
-    };
   })()
 `;
 
@@ -296,6 +354,17 @@ const WELCOME_SCRIPT = `
   })()
 `;
 
+const WELCOME_START_FRESH_SCRIPT = `
+  (() => {
+    const button = document.querySelector(
+      '[data-dialog="welcome"] [data-welcome-action="start-fresh"]'
+    );
+    if (!button) return false;
+    button.click();
+    return true;
+  })()
+`;
+
 const DASHBOARD_PROBE_SCRIPT = `
   (() => ({
     netWorth: Boolean(document.querySelector('[data-stat="net-worth"]')),
@@ -348,6 +417,9 @@ const SECTION_ROUTES = Object.freeze([
 
 /** The categories section, the one the check below verifies in detail. */
 const CATEGORY_SETTINGS_ROUTE = SECTION_ROUTES[0];
+
+/** Books screen route, swept for controls at every responsive width. */
+const BOOKS_ROUTE = '#/books';
 
 /**
  * Page script reporting whether the element matching `selector` is laid out,
@@ -407,31 +479,71 @@ const CATEGORY_SETTINGS_SCRIPT = `
   })()
 `;
 
-const SAMPLE_PANEL_SCRIPT = `
-  (() => ({
-    panel: Boolean(document.querySelector('[data-sample-panel]')),
-    loading: Boolean(document.querySelector('[data-sample-panel][data-loading]')),
-    cards: document.querySelectorAll('[data-sample-card]').length,
-    batches: document.querySelectorAll('[data-sample-batch]').length,
-    freelancer: Boolean(document.querySelector('[data-sample-batch="freelancer"]')),
-  }))()
-`;
-
-const SAMPLE_PANEL_SCROLL_SCRIPT = `
+/**
+ * Reads the Books screen: its heading and, per book card, the name, the
+ * badges and the currencies rendered as `[data-currency]` icons.
+ */
+const BOOKS_STATE_SCRIPT = `
   (() => {
-    const panel = document.querySelector('[data-sample-panel]');
-    if (!panel) {
-      return false;
-    }
-    panel.scrollIntoView({ block: 'start' });
-    return true;
+    const view = document.querySelector('[data-view="books"]');
+    const heading = view ? view.querySelector('h1') : null;
+    const cards = Array.from(document.querySelectorAll('[data-book-card]')).map((card) => {
+      const name = card.querySelector('.book-name');
+      return {
+        id: card.getAttribute('data-book-card'),
+        name: name ? (name.textContent || '').trim() : '',
+        badges: Array.from(card.querySelectorAll('.book-tags .badge')).map((badge) =>
+          (badge.textContent || '').trim()
+        ),
+        currencies: Array.from(card.querySelectorAll('[data-currency]')).map((icon) =>
+          icon.getAttribute('data-currency')
+        ),
+      };
+    });
+    return {
+      view: Boolean(view),
+      loading: view ? view.getAttribute('data-loading') : null,
+      heading: heading ? (heading.textContent || '').trim() : '',
+      cards,
+    };
   })()
 `;
 
-const REMOVE_FREELANCER_SCRIPT = `
+/**
+ * Counts the laid-out controls of the Books screen, so the responsive sweep
+ * fails when the view renders no control at a width.
+ */
+const BOOKS_CONTROLS_SCRIPT = `
   (() => {
-    const row = document.querySelector('[data-sample-batch="freelancer"]');
-    const button = row ? row.querySelector('[data-sample-action="remove"]') : null;
+    const view = document.querySelector('[data-view="books"]');
+    if (!view) {
+      return { controls: 0, heading: '' };
+    }
+    const controls = view.querySelectorAll(
+      'a[href], button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])'
+    );
+    let visible = 0;
+    for (const control of controls) {
+      if (control.getClientRects().length === 0) {
+        continue;
+      }
+      const style = getComputedStyle(control);
+      if (style.display === 'none' || style.visibility === 'hidden') {
+        continue;
+      }
+      visible += 1;
+    }
+    const heading = view.querySelector('h1');
+    return {
+      controls: visible,
+      heading: heading ? (heading.textContent || '').trim() : '',
+    };
+  })()
+`;
+
+const CREATE_BOOK_SCRIPT = `
+  (() => {
+    const button = document.querySelector('[data-action="create"]');
     if (!button || button.disabled) {
       return false;
     }
@@ -440,16 +552,76 @@ const REMOVE_FREELANCER_SCRIPT = `
   })()
 `;
 
-/**
- * Clicks the confirm button of the confirmation dialog that is open right
- * now, so a closed or hidden instance is never targeted.
- */
-const CONFIRM_VISIBLE_SCRIPT = `
+const CREATE_SAMPLE_BOOK_SCRIPT = `
   (() => {
-    const dialogs = Array.from(document.querySelectorAll('[data-dialog="confirm"]'));
-    const visible = dialogs.find((node) => node.getClientRects().length > 0);
-    const button = visible ? visible.querySelector('.confirm-accept') : null;
-    if (!button) {
+    const button = document.querySelector(
+      '[data-action="use-real-with-dollars"]'
+    );
+    if (!button || button.disabled) {
+      return false;
+    }
+    button.click();
+    return true;
+  })()
+`;
+
+const ENTER_SAMPLE_BOOK_SCRIPT = `
+  (() => {
+    const card = Array.from(document.querySelectorAll('[data-book-card]')).find(
+      (node) =>
+        Array.from(node.querySelectorAll('.book-tags .badge')).some(
+          (badge) => (badge.textContent || '').trim() === 'Sample'
+        )
+    );
+    const button = card ? card.querySelector('[data-action="enter"]') : null;
+    if (!button || button.disabled) {
+      return false;
+    }
+    button.click();
+    return true;
+  })()
+`;
+
+const THEME_SCRIPT = `
+  (() => document.documentElement.dataset.theme || '')()
+`;
+
+const OPEN_SWITCHER_SCRIPT = `
+  (() => {
+    const trigger = document.querySelector('[data-switcher-trigger]');
+    if (!trigger) {
+      return false;
+    }
+    if (!document.querySelector('[data-switcher-menu]')) {
+      trigger.click();
+    }
+    return true;
+  })()
+`;
+
+const SWITCHER_PRESENT_SCRIPT = `
+  (() => Boolean(document.querySelector('[data-switcher-menu]')))()
+`;
+
+const OPEN_PERSONAL_SCRIPT = `
+  (() => {
+    const items = Array.from(document.querySelectorAll('[data-switcher-book]'));
+    const item = items.find((node) => {
+      const name = node.querySelector('.book-switcher-item-name');
+      return name && (name.textContent || '').trim() === 'Personal';
+    });
+    if (!item) {
+      return false;
+    }
+    item.click();
+    return true;
+  })()
+`;
+
+const CLOSE_BOOK_SCRIPT = `
+  (() => {
+    const button = document.querySelector('[data-switcher-action="close-book"]');
+    if (!button || button.disabled) {
       return false;
     }
     button.click();
@@ -1015,6 +1187,26 @@ async function appendSample(browserWindow) {
 }
 
 /**
+ * Makes sure a book is open before the seeded probes, creating and opening the
+ * Personal book when the profile holds none.
+ */
+async function ensureOpenBook(browserWindow) {
+  const result = await evaluate(
+    browserWindow,
+    ENSURE_BOOK_SCRIPT,
+    'the open book',
+  );
+  const openStatus = isPlainObject(result) ? result.openStatus : undefined;
+  if (openStatus !== 200) {
+    const listStatus = isPlainObject(result) ? result.listStatus : 'unknown';
+    throw new SmokeFailure(
+      `could not open a book before seeding ` +
+        `(books HTTP ${String(listStatus)}, open HTTP ${String(openStatus)})`,
+    );
+  }
+}
+
+/**
  * Reloads the renderer and waits for the new document, so the seeded
  * settings are read again at startup.
  */
@@ -1121,6 +1313,9 @@ async function waitForSection(browserWindow, hash) {
  */
 async function sweepResponsive(browserWindow, shotsDir, hashes) {
   const [minWidth, minHeight] = browserWindow.getMinimumSize();
+  const swept = hashes.includes(BOOKS_ROUTE)
+    ? hashes
+    : [...hashes, BOOKS_ROUTE];
   let total = 0;
   let ok = 0;
   try {
@@ -1130,10 +1325,26 @@ async function sweepResponsive(browserWindow, shotsDir, hashes) {
       await mkdir(directory, { recursive: true });
       browserWindow.setContentSize(width, SHOT_HEIGHT);
       await delay(POLL_INTERVAL_MS);
-      for (const hash of hashes) {
+      for (const hash of swept) {
         total += 1;
         await visitRoute(browserWindow, hash);
         await waitForSection(browserWindow, hash);
+        if (hash === BOOKS_ROUTE) {
+          const controls = await evaluate(
+            browserWindow,
+            BOOKS_CONTROLS_SCRIPT,
+            `the books controls at ${width}px`,
+          );
+          const count =
+            isPlainObject(controls) && Number.isInteger(controls.controls)
+              ? controls.controls
+              : 0;
+          if (count === 0) {
+            throw new SmokeFailure(
+              `the books screen rendered no control at ${width}px`,
+            );
+          }
+        }
         const result = await evaluate(
           browserWindow,
           RESPONSIVE_OVERFLOW_SCRIPT,
@@ -1604,16 +1815,24 @@ async function checkReports(browserWindow, shotsDir) {
   return 'ok';
 }
 
+const NEW_BOOK_DIALOG_SCRIPT = `
+  (() => {
+    const form = document.querySelector('form[data-form="new-book"]');
+    const create = document.querySelector('[data-action="create"]');
+    return Boolean(form) && Boolean(create);
+  })()
+`;
+
 /**
- * Checks the currency and data settings, drives the sample manager, and
- * captures the settings screenshot on the data section. The remove action is
- * confirmed through the visible confirmation dialog, and the API is read
- * afterwards to prove that no sample batch remains.
+ * Checks the currency and data settings, captures the settings screenshot,
+ * then drives two books: it finds the Personal book, creates and enters a
+ * sample book from `real-with-dollars`, asserts the card badges and currency
+ * icons, reads the applied theme, switches back to Personal and asserts the
+ * theme did not change, and closes the book onto the Books screen.
  *
  * @param {object} browserWindow window hosting the renderer
  * @param {string} shotsDir directory of the screenshots
- * @returns {Promise<{ settings: string, sampleCards: number, sampleBatches: number, sampleManager: string }>}
- *   probe results
+ * @returns {Promise<{ settings: string, books: string }>} probe results
  */
 async function checkSettings(browserWindow, shotsDir) {
   await visitRoute(browserWindow, '#/settings?section=currency');
@@ -1649,26 +1868,6 @@ async function checkSettings(browserWindow, shotsDir) {
       'the data settings mention an automatic price or rate source',
     );
   }
-
-  const panel = await waitForValue(
-    browserWindow,
-    SAMPLE_PANEL_SCRIPT,
-    'the sample panel',
-    (value) =>
-      isPlainObject(value) &&
-      value.panel === true &&
-      value.loading === false &&
-      value.cards === 4 &&
-      value.batches === 1 &&
-      value.freelancer === true,
-    STEP_TIMEOUT_MS,
-  );
-  await evaluate(
-    browserWindow,
-    SAMPLE_PANEL_SCROLL_SCRIPT,
-    'the sample panel scroll',
-  );
-  await delay(POLL_INTERVAL_MS);
   await captureRoute(
     browserWindow,
     '#/settings?section=data',
@@ -1676,59 +1875,171 @@ async function checkSettings(browserWindow, shotsDir) {
     'settings.png',
   );
 
-  const clicked = await evaluate(
-    browserWindow,
-    REMOVE_FREELANCER_SCRIPT,
-    'the remove batch action',
-  );
-  if (clicked !== true) {
-    throw new SmokeFailure(
-      'the freelancer sample batch row has no remove action',
-    );
-  }
+  await visitRoute(browserWindow, BOOKS_ROUTE);
   await waitForValue(
     browserWindow,
-    CONFIRM_VISIBLE_SCRIPT,
-    'the visible confirmation dialog',
-    (value) => value === true,
-  );
-  await waitForValue(
-    browserWindow,
-    SAMPLE_PANEL_SCRIPT,
-    'the removed sample batch',
+    BOOKS_STATE_SCRIPT,
+    'the Personal book card',
     (value) =>
-      isPlainObject(value) && value.loading === false && value.batches === 0,
+      isPlainObject(value) &&
+      value.view === true &&
+      value.loading !== 'true' &&
+      Array.isArray(value.cards) &&
+      value.cards.filter((card) => card.name === 'Personal').length === 1,
     STEP_TIMEOUT_MS,
   );
 
-  const state = await evaluate(
+  const sampleAction = await evaluate(
     browserWindow,
-    SAMPLES_STATE_SCRIPT,
-    'the samples state',
+    CREATE_SAMPLE_BOOK_SCRIPT,
+    'the sample create action',
   );
-  if (
-    !isPlainObject(state) ||
-    state.status !== 200 ||
-    !Array.isArray(state.batches) ||
-    state.batches.length !== 0
-  ) {
-    const status = isPlainObject(state) ? state.status : 'unknown';
-    const count =
-      isPlainObject(state) && Array.isArray(state.batches)
-        ? state.batches.length
-        : 'unknown';
+  if (sampleAction !== true) {
     throw new SmokeFailure(
-      `GET /api/samples after the removal returned HTTP ${String(status)} ` +
-        `with ${String(count)} batch(es)`,
+      'the Books screen has no create action for real-with-dollars',
+    );
+  }
+  await waitForValue(
+    browserWindow,
+    NEW_BOOK_DIALOG_SCRIPT,
+    'the new book dialog',
+    (value) => value === true,
+  );
+  const created = await evaluate(
+    browserWindow,
+    CREATE_BOOK_SCRIPT,
+    'the create book action',
+  );
+  if (created !== true) {
+    throw new SmokeFailure('the new book dialog has no create action');
+  }
+  await waitForValue(
+    browserWindow,
+    BOOKS_STATE_SCRIPT,
+    'the sample book card',
+    (value) =>
+      isPlainObject(value) &&
+      Array.isArray(value.cards) &&
+      value.cards.some((card) => card.badges.includes('Sample')),
+    STEP_TIMEOUT_MS,
+  );
+
+  const entered = await evaluate(
+    browserWindow,
+    ENTER_SAMPLE_BOOK_SCRIPT,
+    'the sample book enter action',
+  );
+  if (entered !== true) {
+    throw new SmokeFailure('the sample book card has no enter action');
+  }
+  await waitForValue(
+    browserWindow,
+    ROUTE_STATE_SCRIPT,
+    'the sample book dashboard',
+    (value) =>
+      isPlainObject(value) &&
+      value.route === '/dashboard' &&
+      value.loading === 0,
+    STEP_TIMEOUT_MS,
+  );
+
+  await visitRoute(browserWindow, BOOKS_ROUTE);
+  const listed = await waitForValue(
+    browserWindow,
+    BOOKS_STATE_SCRIPT,
+    'the entered sample book card',
+    (value) =>
+      isPlainObject(value) &&
+      Array.isArray(value.cards) &&
+      value.cards.some(
+        (card) =>
+          card.badges.includes('Sample') && card.currencies.length === 2,
+      ),
+    STEP_TIMEOUT_MS,
+  );
+  const sample = listed.cards.find((card) => card.badges.includes('Sample'));
+  if (!sample || sample.currencies.length !== 2) {
+    throw new SmokeFailure(
+      'the sample book card does not show two currency icons',
     );
   }
 
-  return {
-    settings: 'ok',
-    sampleCards: panel.cards,
-    sampleBatches: panel.batches,
-    sampleManager: 'ok',
-  };
+  const themeBefore = await evaluate(
+    browserWindow,
+    THEME_SCRIPT,
+    'the applied theme',
+  );
+  const switcher = await evaluate(
+    browserWindow,
+    OPEN_SWITCHER_SCRIPT,
+    'the book switcher',
+  );
+  if (switcher !== true) {
+    throw new SmokeFailure('the book switcher is missing');
+  }
+  await waitForValue(
+    browserWindow,
+    SWITCHER_PRESENT_SCRIPT,
+    'the open book switcher',
+    (value) => value === true,
+  );
+  const switched = await evaluate(
+    browserWindow,
+    OPEN_PERSONAL_SCRIPT,
+    'the Personal book action',
+  );
+  if (switched !== true) {
+    throw new SmokeFailure('the book switcher lists no Personal book');
+  }
+  await waitForValue(
+    browserWindow,
+    ROUTE_STATE_SCRIPT,
+    'the Personal book dashboard',
+    (value) =>
+      isPlainObject(value) &&
+      value.route === '/dashboard' &&
+      value.loading === 0,
+    STEP_TIMEOUT_MS,
+  );
+  const themeAfter = await evaluate(
+    browserWindow,
+    THEME_SCRIPT,
+    'the theme after switching books',
+  );
+  if (themeAfter !== themeBefore) {
+    throw new SmokeFailure(
+      `the theme changed from ${String(themeBefore)} to ${String(themeAfter)} ` +
+        'when switching books',
+    );
+  }
+
+  await evaluate(browserWindow, OPEN_SWITCHER_SCRIPT, 'the book switcher');
+  await waitForValue(
+    browserWindow,
+    SWITCHER_PRESENT_SCRIPT,
+    'the open book switcher',
+    (value) => value === true,
+  );
+  const closed = await evaluate(
+    browserWindow,
+    CLOSE_BOOK_SCRIPT,
+    'the close book action',
+  );
+  if (closed !== true) {
+    throw new SmokeFailure('the book switcher has no close action');
+  }
+  await waitForValue(
+    browserWindow,
+    BOOKS_STATE_SCRIPT,
+    'the Books screen after closing the book',
+    (value) =>
+      isPlainObject(value) &&
+      value.view === true &&
+      value.heading === 'Books (ledgers)',
+    STEP_TIMEOUT_MS,
+  );
+
+  return { settings: 'ok', books: 'ok' };
 }
 
 /**
@@ -1793,6 +2104,7 @@ async function executeChecks({
   collector,
 }) {
   const fresh = process.env.GOLD_SMOKE_FRESH === '1';
+  let welcome;
 
   await waitForLoad(browserWindow);
 
@@ -1801,11 +2113,60 @@ async function executeChecks({
   const external = await probeExternalNetwork(browserWindow, policy);
   let screen = await waitForBootstrapScreen(browserWindow);
 
-  if (!fresh) {
+  if (fresh) {
+    await ensureOpenBook(browserWindow);
+    const reset = await evaluate(
+      browserWindow,
+      RESET_FRESH_BOOK_SCRIPT,
+      'the empty Personal book',
+    );
+    if (!isPlainObject(reset) || reset.status !== 200 || reset.empty !== true) {
+      throw new SmokeFailure(
+        `could not verify the empty Personal book ` +
+          `(HTTP ${String(reset?.status ?? 'unknown')})`,
+      );
+    }
+    await reloadRenderer(browserWindow);
+    screen = await waitForBootstrapScreen(browserWindow);
+    welcome = await readWelcomeDialog(browserWindow);
+    if (!welcome.present) {
+      throw new SmokeFailure('the welcome dialog is missing in a fresh run');
+    }
+    if (
+      welcome.options.length !== 2 ||
+      welcome.options[0] !== 'USD ($)' ||
+      welcome.options[1] !== 'BRL (R$)'
+    ) {
+      throw new SmokeFailure(
+        `the welcome currency select offers ${JSON.stringify(welcome.options)} ` +
+          'instead of USD ($) and BRL (R$)',
+      );
+    }
+    if (!welcome.samples) {
+      throw new SmokeFailure(
+        'the welcome dialog has no [data-welcome-action="samples"] action',
+      );
+    }
+    const startedFresh = await evaluate(
+      browserWindow,
+      WELCOME_START_FRESH_SCRIPT,
+      'the fresh onboarding action',
+    );
+    if (startedFresh !== true) {
+      throw new SmokeFailure('the welcome dialog has no start-fresh action');
+    }
+    await waitForValue(
+      browserWindow,
+      WELCOME_SCRIPT,
+      'the dismissed welcome dialog',
+      (value) => isPlainObject(value) && value.present === false,
+    );
+  } else {
     // The demo dataset turns `onboarded` on, so the welcome dialog stays
     // closed once the renderer reloads and reads the seeded settings. The
     // appended sample dataset adds accounts in a second currency before the
     // reload, so every toured route renders multi-currency data.
+    await ensureOpenBook(browserWindow);
     await seedDemo(browserWindow);
     await appendSample(browserWindow);
     await reloadRenderer(browserWindow);
@@ -1833,27 +2194,8 @@ async function executeChecks({
   const accounts = await checkAccountViews(browserWindow, shotsDir, fresh);
   const cards = await checkCardViews(browserWindow, fresh);
 
-  const welcome = await readWelcomeDialog(browserWindow);
-  if (fresh) {
-    if (!welcome.present) {
-      throw new SmokeFailure('the welcome dialog is missing in a fresh run');
-    }
-    if (
-      welcome.options.length !== 2 ||
-      welcome.options[0] !== 'USD ($)' ||
-      welcome.options[1] !== 'BRL (R$)'
-    ) {
-      throw new SmokeFailure(
-        `the welcome currency select offers ${JSON.stringify(welcome.options)} ` +
-          'instead of USD ($) and BRL (R$)',
-      );
-    }
-    if (!welcome.samples) {
-      throw new SmokeFailure(
-        'the welcome dialog has no [data-welcome-action="samples"] action',
-      );
-    }
-  } else if (welcome.present) {
+  welcome ??= await readWelcomeDialog(browserWindow);
+  if (!fresh && welcome.present) {
     throw new SmokeFailure('the welcome dialog appeared after onboarding');
   }
 
@@ -1863,16 +2205,9 @@ async function executeChecks({
   const investments = fresh ? 'skipped' : await checkInvestments(browserWindow);
   const dashboard = await checkDashboard(browserWindow, shotsDir, fresh);
   const palette = fresh ? 'skipped' : await checkPalette(browserWindow);
-  // The sample manager runs last because removing the appended batch leaves
-  // the store demo-only again, which the multi-currency probes above need.
-  const settings = fresh
-    ? {
-        settings: 'skipped',
-        sampleCards: 'skipped',
-        sampleBatches: 'skipped',
-        sampleManager: 'skipped',
-      }
-    : await checkSettings(browserWindow, shotsDir);
+  // Runs last: it creates a sample book, switches between the two books and
+  // closes the book, so nothing after it needs an open book.
+  const settings = await checkSettings(browserWindow, shotsDir);
 
   // Console messages travel over IPC; give late ones time to arrive before
   // the error count is read.
@@ -1936,9 +2271,7 @@ async function executeChecks({
     `investments=${investments}`,
     `reports=${reports}`,
     `settings=${settings.settings}`,
-    `sampleCards=${settings.sampleCards}`,
-    `sampleBatches=${settings.sampleBatches}`,
-    `sampleManager=${settings.sampleManager}`,
+    `books=${settings.books}`,
     `palette=${palette}`,
   ].join(' ');
 }

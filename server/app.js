@@ -7,6 +7,7 @@ import {
   methodNotAllowedHandler,
   notFoundHandler,
 } from './middleware/errors.js';
+import { bookClosed } from './errors.js';
 import { mountRoutes } from './routes/index.js';
 
 export function createApp({
@@ -31,9 +32,22 @@ export function createApp({
   );
   app.use(API_PREFIX, createAuthMiddleware({ token }));
 
-  // Without a store there is no data to serve, so only the health endpoint
-  // is mounted and every resource path answers 404 instead of a 500.
   if (store) {
+    app.use(API_PREFIX, (req, res, next) => {
+      if (store.active) {
+        next();
+        return;
+      }
+      const isBooksRoute =
+        req.path === '/books' || req.path.startsWith('/books/');
+      const isDeviceRoute = req.path === '/device';
+      if (isBooksRoute || isDeviceRoute) {
+        next();
+        return;
+      }
+      next(bookClosed());
+    });
+
     const router = express.Router();
     mountRoutes(router, { store, now });
     app.use(API_PREFIX, router);

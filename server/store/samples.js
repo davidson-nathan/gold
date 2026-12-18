@@ -49,6 +49,12 @@ const DATASET_INFO = Object.freeze({
     description:
       'Aggressive card and loan payoff alongside monthly contributions to a growing portfolio.',
   },
+  'real-with-dollars': {
+    seed: 0x51a5,
+    name: 'Real with dollars',
+    description:
+      'A Brazilian household earning in reais while holding dollar investments and a USD card.',
+  },
 });
 
 function mulberry32(seed) {
@@ -2558,11 +2564,439 @@ function buildDebtPayoffInvestor(b) {
   return b.finish('BRL');
 }
 
+function buildRealWithDollars(b) {
+  const checking = b.addAccount({
+    name: 'Conta Corrente',
+    type: 'checking',
+    currency: 'BRL',
+    initialBalance: 640000,
+    color: '#1f9d6a',
+    note: 'Salary in reais and day-to-day bills.',
+  });
+  const savings = b.addAccount({
+    name: 'Reserva',
+    type: 'savings',
+    currency: 'BRL',
+    initialBalance: 2150000,
+    color: '#2f9e8f',
+  });
+  const card = b.addAccount({
+    name: 'Cartao Nacional',
+    type: 'credit',
+    currency: 'BRL',
+    initialBalance: -380000,
+    color: '#d98b06',
+    creditLimit: 900000,
+    statementDay: 12,
+    dueDay: 7,
+    apr: 26.5,
+  });
+  const brlBrokerage = b.addAccount({
+    name: 'Investimentos Brasil',
+    type: 'investment',
+    currency: 'BRL',
+    initialBalance: 520000,
+    color: '#7c5cd6',
+  });
+  const usdBrokerage = b.addAccount({
+    name: 'US Brokerage',
+    type: 'investment',
+    currency: 'USD',
+    initialBalance: 18000,
+    color: '#3b82c4',
+    note: 'Dollar holdings funded from Brazil.',
+  });
+  const usdCard = b.addAccount({
+    name: 'USD Travel Card',
+    type: 'credit',
+    currency: 'USD',
+    initialBalance: -95000,
+    color: '#d9534f',
+    creditLimit: 500000,
+    statementDay: 20,
+    dueDay: 15,
+    apr: 22.9,
+  });
+
+  const emergency = b.addGoal({
+    name: 'Reserva de emergencia',
+    targetAmount: 1800000,
+    currency: 'BRL',
+    linkedAccountId: savings.id,
+    targetDate: b.monthsAhead(8),
+    color: '#1f9d6a',
+    icon: 'shield-check',
+    createdOffsetDays: 360,
+  });
+  const travel = b.addGoal({
+    name: 'Viagem internacional',
+    targetAmount: 500000,
+    currency: 'USD',
+    targetDate: b.monthsAhead(10),
+    color: '#3b82c4',
+    icon: 'plane',
+    createdOffsetDays: 220,
+  });
+  const notebook = b.addGoal({
+    name: 'Notebook',
+    targetAmount: 900000,
+    currency: 'BRL',
+    targetDate: b.monthsAhead(6),
+    color: '#7c5cd6',
+    icon: 'laptop',
+    createdOffsetDays: 160,
+  });
+
+  const salary = b.addRecurring({
+    type: 'income',
+    name: 'Salario',
+    amount: 880000,
+    startDate: b.windowStart,
+    dayOfMonth: 5,
+    accountId: checking.id,
+    categoryId: b.categoryId('Salary'),
+    payee: 'Cedro Tecnologia',
+    allocations: [
+      {
+        id: b.nextId(),
+        label: 'Reserva',
+        mode: 'percent',
+        value: 8,
+        goalId: emergency.id,
+      },
+    ],
+  });
+  b.addRecurring({
+    type: 'bill',
+    name: 'Aluguel',
+    amount: 190000,
+    startDate: b.windowStart,
+    dayOfMonth: 1,
+    accountId: checking.id,
+    categoryId: b.categoryId('Rent'),
+    payee: 'Edificio Central',
+  });
+  b.addRecurring({
+    type: 'bill',
+    name: 'Internet',
+    amount: 12000,
+    startDate: b.windowStart,
+    dayOfMonth: 8,
+    accountId: checking.id,
+    categoryId: b.categoryId('Internet'),
+    payee: 'Fiberline',
+  });
+  b.addRecurring({
+    type: 'bill',
+    name: 'Plano movel',
+    amount: 9000,
+    startDate: b.windowStart,
+    dayOfMonth: 20,
+    accountId: checking.id,
+    categoryId: b.categoryId('Utilities'),
+    payee: 'Cellwave',
+  });
+  b.addRecurring({
+    type: 'subscription',
+    name: 'Streaming video',
+    amount: 3490,
+    startDate: b.windowStart,
+    dayOfMonth: 3,
+    accountId: checking.id,
+    categoryId: b.categoryId('Subscriptions'),
+    payee: 'Streamly',
+  });
+  const usdSubscription = b.addRecurring({
+    type: 'subscription',
+    name: 'Cloud storage',
+    amount: 1299,
+    startDate: b.windowStart,
+    dayOfMonth: 9,
+    accountId: usdCard.id,
+    categoryId: b.categoryId('Subscriptions'),
+    payee: 'Cloudbox',
+  });
+  const cardRule = b.addRecurring({
+    type: 'transfer',
+    name: 'Pagamento cartao',
+    amount: 90000,
+    startDate: b.windowStart,
+    dayOfMonth: 10,
+    accountId: checking.id,
+    toAccountId: card.id,
+    toAmount: 90000,
+    toCurrency: 'BRL',
+    payee: 'Pagamento cartao',
+  });
+  const usdCardRule = b.addRecurring({
+    type: 'transfer',
+    name: 'Pagamento cartao USD',
+    amount: 54000,
+    startDate: b.windowStart,
+    dayOfMonth: 18,
+    accountId: checking.id,
+    toAccountId: usdCard.id,
+    toAmount: 10000,
+    toCurrency: 'USD',
+    payee: 'Pagamento cartao USD',
+  });
+  const savingsRule = b.addRecurring({
+    type: 'transfer',
+    name: 'Reserva mensal',
+    amount: 60000,
+    startDate: b.windowStart,
+    dayOfMonth: 15,
+    accountId: checking.id,
+    toAccountId: savings.id,
+    toAmount: 60000,
+    toCurrency: 'BRL',
+    payee: 'Reserva mensal',
+  });
+
+  const holdings = [
+    {
+      accountId: brlBrokerage.id,
+      symbol: 'VALE3',
+      name: 'Vale Mineracao',
+      assetClass: 'stock',
+      quantity: '24',
+      avgCost: 6100,
+      price: 6750,
+      buy: '1',
+    },
+    {
+      accountId: usdBrokerage.id,
+      symbol: 'QQQX',
+      name: 'Global Equity ETF',
+      assetClass: 'etf',
+      quantity: '9',
+      avgCost: 33500,
+      price: 36200,
+      buy: '0.5',
+    },
+  ].map((config) => ({
+    ...b.holdingWithPrice({
+      accountId: config.accountId,
+      symbol: config.symbol,
+      name: config.name,
+      assetClass: config.assetClass,
+      quantity: config.quantity,
+      avgCost: config.avgCost,
+      price: config.price,
+      since: addDays(b.today, -350),
+    }),
+    buy: config.buy,
+  }));
+
+  const savingsTransfers = [];
+  b.monthIndexes.forEach((index) => {
+    b.monthlyTransaction({
+      index,
+      day: 5,
+      kind: 'income',
+      accountId: checking.id,
+      categoryId: b.categoryId('Salary'),
+      amount: salary.amount,
+      payee: 'Cedro Tecnologia',
+      recurringId: salary.id,
+      tags: ['salary'],
+    });
+    b.monthlyTransaction({
+      index,
+      day: 1,
+      kind: 'expense',
+      accountId: checking.id,
+      categoryId: b.categoryId('Rent'),
+      amount: 190000,
+      payee: 'Edificio Central',
+    });
+    b.monthlyTransaction({
+      index,
+      day: 8,
+      kind: 'expense',
+      accountId: checking.id,
+      categoryId: b.categoryId('Internet'),
+      amount: 12000,
+      payee: 'Fiberline',
+    });
+    b.monthlyTransaction({
+      index,
+      day: 20,
+      kind: 'expense',
+      accountId: checking.id,
+      categoryId: b.categoryId('Utilities'),
+      amount: 9000,
+      payee: 'Cellwave',
+    });
+    b.monthlyTransaction({
+      index,
+      day: 3,
+      kind: 'expense',
+      accountId: checking.id,
+      categoryId: b.categoryId('Subscriptions'),
+      amount: 3490,
+      payee: 'Streamly',
+    });
+    b.monthlyTransaction({
+      index,
+      day: 9,
+      kind: 'expense',
+      accountId: usdCard.id,
+      categoryId: b.categoryId('Subscriptions'),
+      amount: 1299,
+      payee: 'Cloudbox',
+      recurringId: usdSubscription.id,
+    });
+    b.monthlyTransaction({
+      index,
+      day: 6,
+      kind: 'expense',
+      accountId: card.id,
+      categoryId: b.categoryId('Dining'),
+      amount: b.random.int(6000, 24000),
+      payee: 'Sushi Corner',
+    });
+    b.monthlyTransaction({
+      index,
+      day: 17,
+      kind: 'expense',
+      accountId: card.id,
+      categoryId: b.categoryId('Shopping'),
+      amount: b.random.int(8000, 32000),
+      payee: 'Urban Goods',
+    });
+    b.monthlyTransfer({
+      index,
+      day: 10,
+      accountId: checking.id,
+      toAccountId: card.id,
+      amount: 90000,
+      payee: 'Pagamento cartao',
+      recurringId: cardRule.id,
+    });
+    b.monthlyTransfer({
+      index,
+      day: 18,
+      accountId: checking.id,
+      toAccountId: usdCard.id,
+      amount: 54000,
+      toAmount: 10000,
+      payee: 'Pagamento cartao USD',
+      recurringId: usdCardRule.id,
+    });
+    b.monthlyTransfer({
+      index,
+      day: 22,
+      accountId: checking.id,
+      toAccountId: usdBrokerage.id,
+      amount: 108000,
+      toAmount: 20000,
+      payee: 'Aporte em dolares',
+    });
+
+    const savingsDate = b.dateAt(index, 15);
+    if (b.inWindow(savingsDate)) {
+      savingsTransfers.push(
+        b.addTransfer({
+          date: savingsDate,
+          accountId: checking.id,
+          toAccountId: savings.id,
+          amount: 60000,
+          payee: 'Reserva mensal',
+          recurringId: savingsRule.id,
+        }),
+      );
+    }
+  });
+
+  for (const transfer of savingsTransfers) {
+    b.addContribution({
+      goalId: emergency.id,
+      date: transfer.date,
+      amount: transfer.toAmount,
+      note: 'Reserva automatica',
+      transactionId: transfer.id,
+    });
+  }
+  b.monthIndexes.forEach((index) => {
+    const date = b.dateAt(index, 8);
+    if (!b.inWindow(date)) {
+      return;
+    }
+    if (index % 2 === 0) {
+      b.addContribution({
+        goalId: travel.id,
+        date,
+        amount: 2000,
+        note: 'Fundo viagem',
+      });
+    }
+    if (index % 3 === 0) {
+      b.addContribution({
+        goalId: notebook.id,
+        date,
+        amount: 30000,
+        note: 'Notebook',
+      });
+    }
+  });
+  b.monthIndexes.forEach((index) => {
+    const date = b.dateAt(index, 19);
+    if (!b.inWindow(date)) {
+      return;
+    }
+    const config = holdings[index % holdings.length];
+    b.addActivity({
+      holdingId: config.id,
+      date,
+      quantity: config.buy,
+      price: config.avgCost + b.random.int(0, 400),
+      fee: index % 2 === 0 ? 0 : 49,
+    });
+  });
+
+  b.addExpenseSeries({
+    accountId: checking.id,
+    categoryId: b.categoryId('Groceries'),
+    payees: ['Feira do Bairro', 'Mercado Central', 'Horta Verde'],
+    min: 9000,
+    max: 20000,
+    step: 7,
+    tags: ['weekly'],
+  });
+  b.addExpenseSeries({
+    accountId: card.id,
+    categoryId: b.categoryId('Dining'),
+    payees: ['Sushi Corner', 'Pasta House'],
+    min: 3000,
+    max: 12000,
+    step: 5,
+    startOffset: 2,
+  });
+
+  b.addBudget({
+    scopeType: 'category',
+    scopeId: b.categoryId('Groceries'),
+    amount: 80000,
+    currency: 'BRL',
+  });
+  b.addBudget({
+    scopeType: 'group',
+    scopeId: 'Housing',
+    amount: 230000,
+    currency: 'BRL',
+  });
+  b.addBudget({ scopeType: 'total', amount: 720000, currency: 'BRL' });
+
+  return b.finish('BRL');
+}
+
 const BUILDERS = Object.freeze({
   'young-professional': buildYoungProfessional,
   family: buildFamily,
   freelancer: buildFreelancer,
   'debt-payoff-investor': buildDebtPayoffInvestor,
+  'real-with-dollars': buildRealWithDollars,
 });
 
 function assertToday(value) {
@@ -2604,6 +3038,7 @@ export function sampleCatalog() {
       description: info.description,
       currency: store.settings.currency,
       currencies,
+      mix: currencies.length === 1 ? currencies[0].toLowerCase() : 'mixed',
     };
   });
 }

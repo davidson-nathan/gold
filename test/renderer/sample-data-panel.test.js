@@ -6,8 +6,6 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 const api = vi.hoisted(() => ({
   samples: {
     list: vi.fn(),
-    load: vi.fn(),
-    addAll: vi.fn(),
     removeBatch: vi.fn(),
     removeAll: vi.fn(),
   },
@@ -39,37 +37,7 @@ const DATASETS = [
     name: 'Young professional',
     description: 'A single earner covering rent and first investments.',
     currency: 'USD',
-    counts: {
-      accounts: 12,
-      transactions: 240,
-      recurring: 9,
-      budgets: 6,
-      goals: 3,
-      holdings: 4,
-      contributions: 5,
-      activities: 8,
-      prices: 4,
-      categories: 14,
-    },
-    currencies: ['USD'],
-  },
-  {
-    id: 'family',
-    name: 'Family',
-    description: 'A two-income household with a mortgage and childcare.',
-    currency: 'USD',
-    counts: {
-      accounts: 8,
-      transactions: 310,
-      recurring: 14,
-      budgets: 10,
-      goals: 4,
-      holdings: 2,
-      contributions: 6,
-      activities: 3,
-      prices: 2,
-      categories: 16,
-    },
+    counts: { accounts: 12, transactions: 240 },
     currencies: ['USD'],
   },
   {
@@ -77,38 +45,8 @@ const DATASETS = [
     name: 'Freelancer',
     description: 'Irregular invoice income across USD and BRL accounts.',
     currency: 'USD',
-    counts: {
-      accounts: 6,
-      transactions: 180,
-      recurring: 7,
-      budgets: 4,
-      goals: 2,
-      holdings: 3,
-      contributions: 2,
-      activities: 5,
-      prices: 3,
-      categories: 12,
-    },
+    counts: { accounts: 6, transactions: 180 },
     currencies: ['USD', 'BRL'],
-  },
-  {
-    id: 'debt-payoff-investor',
-    name: 'Debt payoff investor',
-    description: 'Aggressive payoff alongside monthly portfolio contributions.',
-    currency: 'USD',
-    counts: {
-      accounts: 7,
-      transactions: 200,
-      recurring: 11,
-      budgets: 5,
-      goals: 3,
-      holdings: 5,
-      contributions: 4,
-      activities: 9,
-      prices: 5,
-      categories: 13,
-    },
-    currencies: ['USD'],
   },
 ];
 
@@ -129,6 +67,13 @@ const FREELANCER_BATCH = {
     activities: [],
     prices: [],
   },
+};
+
+const FAMILY_BATCH = {
+  ...FREELANCER_BATCH,
+  id: 'batch-family',
+  sampleId: 'young-professional',
+  mode: 'replace',
 };
 
 /**
@@ -162,11 +107,6 @@ beforeEach(() => {
 
   vi.clearAllMocks();
   api.samples.list.mockResolvedValue(sampleResponse());
-  api.samples.load.mockResolvedValue({
-    batch: FREELANCER_BATCH,
-    counts: { accounts: 2, transactions: 10 },
-  });
-  api.samples.addAll.mockResolvedValue({ batches: [], skipped: [] });
   api.samples.removeBatch.mockResolvedValue({
     removed: { transactions: 2, accounts: 1 },
     kept: { accounts: 0, categories: 0 },
@@ -188,79 +128,31 @@ afterEach(() => {
 });
 
 describe('SampleDataPanel', () => {
-  it('renders four dataset cards with counts and currencies', async () => {
+  it('renders no panel content when the active book holds no batch', async () => {
     const wrapper = await mountPanel();
 
-    expect(wrapper.findAll('[data-sample-card]')).toHaveLength(4);
-
-    const young = wrapper.get('[data-sample-card="young-professional"]');
-    expect(young.text()).toContain('Young professional');
-    expect(young.text()).toMatch(/Accounts\s+12/);
-    expect(young.text()).toMatch(/Transactions\s+240/);
-
-    const freelancer = wrapper.get('[data-sample-card="freelancer"]');
-    expect(freelancer.text()).toContain('BRL');
-    expect(freelancer.text()).toContain('USD');
+    expect(wrapper.find('[data-sample-panel]').exists()).toBe(false);
+    expect(wrapper.find('[data-sample-batch]').exists()).toBe(false);
   });
 
-  it('calls the API in append mode and refreshes both stores', async () => {
-    const wrapper = await mountPanel();
-
-    await wrapper
-      .get(
-        '[data-sample-card="young-professional"] [data-sample-action="append"]',
-      )
-      .trigger('click');
-    await flushPromises();
-
-    expect(api.samples.load).toHaveBeenCalledWith(
-      'young-professional',
-      'append',
-    );
-    expect(api.settings.get).toHaveBeenCalled();
-    expect(api.accounts.list).toHaveBeenCalled();
-    expect(api.categories.list).toHaveBeenCalled();
-    expect(api.samples.list).toHaveBeenCalledTimes(2);
-  });
-
-  it('disables Load and shows Loaded once a batch exists', async () => {
+  it('lists the existing batches without any sample dataset card', async () => {
     api.samples.list.mockResolvedValue(
-      sampleResponse({ batches: [FREELANCER_BATCH] }),
+      sampleResponse({ batches: [FREELANCER_BATCH, FAMILY_BATCH] }),
     );
     const wrapper = await mountPanel();
 
-    const card = wrapper.get('[data-sample-card="freelancer"]');
+    const rows = wrapper.findAll('[data-sample-batch]');
+    expect(rows).toHaveLength(2);
+    expect(wrapper.findAll('[data-sample-card]')).toHaveLength(0);
+    expect(wrapper.get('[data-sample-batch="freelancer"]').text()).toContain(
+      'Freelancer',
+    );
+    expect(wrapper.get('[data-sample-batch="freelancer"]').text()).toContain(
+      'Append',
+    );
     expect(
-      card.get('[data-sample-action="load"]').attributes('disabled'),
-    ).toBeDefined();
-    const append = card.get('[data-sample-action="append"]');
-    expect(append.attributes('disabled')).toBeDefined();
-    expect(append.text()).toContain('Loaded');
-  });
-
-  it('asks for confirmation before replacing data', async () => {
-    api.samples.list.mockResolvedValue(sampleResponse({ hasData: true }));
-    const wrapper = await mountPanel();
-
-    await wrapper
-      .get(
-        '[data-sample-card="young-professional"] [data-sample-action="load"]',
-      )
-      .trigger('click');
-    await flushPromises();
-
-    expect(api.samples.load).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-dialog="confirm"]').exists()).toBe(true);
-
-    await wrapper
-      .get('[data-dialog="confirm"] .confirm-accept')
-      .trigger('click');
-    await flushPromises();
-
-    expect(api.samples.load).toHaveBeenCalledWith(
-      'young-professional',
-      'replace',
-    );
+      wrapper.get('[data-sample-batch="young-professional"]').text(),
+    ).toContain('Replace');
   });
 
   it('confirms before removing a batch and reloads the panel', async () => {
@@ -285,28 +177,44 @@ describe('SampleDataPanel', () => {
     expect(api.samples.list).toHaveBeenCalledTimes(2);
   });
 
-  it('renders Remove all only while a batch exists', async () => {
-    const empty = await mountPanel();
-    expect(empty.find('[data-sample-action="remove-all"]').exists()).toBe(
-      false,
-    );
-    empty.unmount();
-
+  it('keeps the remove-all action for every loaded batch', async () => {
     api.samples.list.mockResolvedValue(
       sampleResponse({ batches: [FREELANCER_BATCH] }),
     );
-    const loaded = await mountPanel();
-    expect(loaded.find('[data-sample-action="remove-all"]').exists()).toBe(
-      true,
-    );
+    const wrapper = await mountPanel();
+
+    await wrapper.get('[data-sample-action="remove-all"]').trigger('click');
+    await flushPromises();
+    await wrapper
+      .get('[data-dialog="confirm"] .confirm-accept')
+      .trigger('click');
+    await flushPromises();
+
+    expect(api.samples.removeAll).toHaveBeenCalled();
+    expect(api.samples.list).toHaveBeenCalledTimes(2);
   });
 
-  it('opens Settings from the welcome samples action', async () => {
+  it('surfaces an API error as a toast and renders nothing', async () => {
+    api.samples.list.mockRejectedValue(new Error('Samples unavailable'));
+    const wrapper = await mountPanel();
+
+    expect(
+      toastState.toasts.some(
+        (toast) =>
+          toast.type === 'error' && toast.message === 'Samples unavailable',
+      ),
+    ).toBe(true);
+    expect(wrapper.find('[data-sample-panel]').exists()).toBe(false);
+  });
+});
+
+describe('WelcomeDialog', () => {
+  it('routes to the books screen from the samples action', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/', component: { template: '<div />' } },
-        { path: '/settings', component: { template: '<div />' } },
+        { path: '/books', component: { template: '<div />' } },
       ],
     });
     await router.push('/');
@@ -324,28 +232,17 @@ describe('SampleDataPanel', () => {
     const wrapper = mount(WelcomeDialog, { global: { plugins: [router] } });
     await flushPromises();
 
+    const action = wrapper.get('[data-welcome-action="samples"]');
+    expect(action.text()).toBe('Try a sample book (ledger)');
+
     await wrapper.get('[data-field="currency"]').setValue('BRL');
-    await wrapper.get('[data-welcome-action="samples"]').trigger('click');
+    await action.trigger('click');
     await flushPromises();
 
     expect(api.settings.update).toHaveBeenCalledWith({
       currency: 'BRL',
       onboarded: true,
     });
-    expect(router.currentRoute.value.path).toBe('/settings');
-    expect(router.currentRoute.value.query.section).toBe('data');
-  });
-
-  it('surfaces an API error as a toast and stops loading', async () => {
-    api.samples.list.mockRejectedValue(new Error('Samples unavailable'));
-    const wrapper = await mountPanel();
-
-    expect(
-      toastState.toasts.some(
-        (toast) =>
-          toast.type === 'error' && toast.message === 'Samples unavailable',
-      ),
-    ).toBe(true);
-    expect(wrapper.find('[data-loading]').exists()).toBe(false);
+    expect(router.currentRoute.value.path).toBe('/books');
   });
 });

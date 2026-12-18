@@ -13,6 +13,7 @@ export const SAMPLE_IDS = Object.freeze([
   'family',
   'freelancer',
   'debt-payoff-investor',
+  'real-with-dollars',
 ]);
 
 export const ACCOUNT_TYPES = Object.freeze([

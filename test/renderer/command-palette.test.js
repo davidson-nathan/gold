@@ -15,6 +15,7 @@ vi.mock('../../src/api/index.js', () => ({ default: api, api }));
 import CommandPalette from '../../src/components/CommandPalette.vue';
 import { resetToastState, toastState } from '../../src/composables/useToast.js';
 import { useAppStore } from '../../src/stores/app.js';
+import { useBooksStore } from '../../src/stores/books.js';
 
 const ROUTES = [
   { path: '/', redirect: '/dashboard' },
@@ -46,6 +47,12 @@ const ROUTES = [
     component: { template: '<div />' },
   },
   { path: '/recurring', name: 'recurring', component: { template: '<div />' } },
+  { path: '/books', name: 'books', component: { template: '<div />' } },
+];
+
+const BOOKS = [
+  { id: 'book-usd', name: 'Dollars', currencies: ['USD'] },
+  { id: 'book-brl', name: 'Reais', currencies: ['BRL'] },
 ];
 
 const SETTINGS = {
@@ -112,6 +119,10 @@ async function mountPalette({ onboarded = true } = {}) {
   const app = useAppStore();
   app.settings = { ...SETTINGS, onboarded };
 
+  const books = useBooksStore();
+  books.books = BOOKS.map((book) => ({ ...book }));
+  books.activeId = 'book-usd';
+
   const router = createRouter({
     history: createMemoryHistory(),
     routes: ROUTES,
@@ -135,6 +146,12 @@ async function openPalette() {
 
 function searchInput() {
   return wrapper.get('input[role="combobox"]');
+}
+
+function rowByLabel(label) {
+  return wrapper
+    .findAll('[role="option"]')
+    .find((row) => row.get('.palette-row-label').text() === label);
 }
 
 async function typeAndSearch(text) {
@@ -297,6 +314,39 @@ describe('CommandPalette', () => {
     await searchInput().trigger('keydown', { key: 'Enter' });
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/investments');
+  });
+
+  it('lists one open action per book and one close action', async () => {
+    await mountPalette();
+    await openPalette();
+
+    const labels = wrapper
+      .findAll('.palette-row-label')
+      .map((element) => element.text());
+    expect(
+      labels.filter((label) => label.startsWith('Open book (ledger):')),
+    ).toEqual(['Open book (ledger): Dollars', 'Open book (ledger): Reais']);
+    expect(
+      labels.filter((label) => label === 'Close book (ledger)'),
+    ).toHaveLength(1);
+  });
+
+  it('opens a book and closes the book from the palette', async () => {
+    const { router } = await mountPalette();
+    const books = useBooksStore();
+    const open = vi.spyOn(books, 'open').mockResolvedValue({ id: 'book-brl' });
+    const exit = vi.spyOn(books, 'exit').mockResolvedValue(undefined);
+
+    await openPalette();
+    await rowByLabel('Open book (ledger): Reais').trigger('click');
+    await flushPromises();
+    expect(open).toHaveBeenCalledWith('book-brl');
+
+    await openPalette();
+    await rowByLabel('Close book (ledger)').trigger('click');
+    await flushPromises();
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.path).toBe('/books');
   });
 
   it('moves the active row with the arrow keys and wraps at both ends', async () => {

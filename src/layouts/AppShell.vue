@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import Icon from '../components/ui/Icon.vue';
+import BookSwitcher from '../components/books/BookSwitcher.vue';
 import { navItems } from '../nav.js';
 import { useTheme } from '../composables/useTheme.js';
 
@@ -109,6 +110,8 @@ function toggleCollapsed() {
         <span class="shell-mark" aria-hidden="true">G</span>
         <span v-if="!collapsed" class="shell-name">Gold</span>
       </div>
+
+      <BookSwitcher :compact="collapsed" />
 
       <nav id="primary-nav" class="shell-nav" aria-label="Primary">
         <a

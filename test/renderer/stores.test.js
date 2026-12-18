@@ -6,15 +6,31 @@ vi.mock('../../src/api/index.js', () => {
     settings: { get: vi.fn(), update: vi.fn() },
     accounts: { list: vi.fn() },
     categories: { list: vi.fn() },
+    books: {
+      list: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      open: vi.fn(),
+      close: vi.fn(),
+      remove: vi.fn(),
+    },
+    device: { get: vi.fn() },
   };
   return { default: mockApi, api: mockApi };
 });
 
-vi.mock('../../src/api/client.js', () => ({ loadServerInfo: vi.fn() }));
+vi.mock('../../src/api/client.js', () => ({
+  loadServerInfo: vi.fn(),
+  request: vi.fn(),
+}));
+
+vi.mock('../../src/router.js', () => ({ default: { push: vi.fn() } }));
 
 import api from '../../src/api/index.js';
-import { loadServerInfo } from '../../src/api/client.js';
+import { loadServerInfo, request } from '../../src/api/client.js';
+import router from '../../src/router.js';
 import { useAppStore } from '../../src/stores/app.js';
+import { useBooksStore } from '../../src/stores/books.js';
 import { useReferenceStore } from '../../src/stores/reference.js';
 import { useMoney } from '../../src/composables/useMoney.js';
 
@@ -197,6 +213,149 @@ describe('useReferenceStore', () => {
     expect(store.accountById('missing')).toBeNull();
     expect(store.categoryById('cat-2').name).toBe('Rent');
     expect(store.categoryById('missing')).toBeNull();
+  });
+});
+
+describe('books API client', () => {
+  it('posts a new book to /api/books with the body', async () => {
+    request.mockResolvedValue({ id: 'book-1' });
+    const { api: actualApi } = await vi.importActual('../../src/api/index.js');
+    const body = { source: { type: 'sample', sampleId: 'family' } };
+
+    await actualApi.books.create(body);
+
+    expect(request).toHaveBeenCalledWith('/api/books', {
+      method: 'POST',
+      body,
+    });
+  });
+});
+
+describe('useBooksStore', () => {
+  const BOOKS = [
+    { id: 'book-1', name: 'Personal', currencies: ['USD'] },
+    { id: 'book-2', name: 'Mixed', currencies: ['BRL', 'USD'] },
+  ];
+  const SAMPLES = [{ id: 'family', name: 'Family', bookId: null }];
+
+  it('loads books, samples and the active id', async () => {
+    api.books.list.mockResolvedValue({
+      activeId: 'book-2',
+      books: BOOKS,
+      samples: SAMPLES,
+    });
+
+    const store = useBooksStore();
+    await store.load();
+
+    expect(store.books).toEqual(BOOKS);
+    expect(store.samples).toEqual(SAMPLES);
+    expect(store.activeId).toBe('book-2');
+    expect(store.active).toEqual(BOOKS[1]);
+    expect(api.device.get).not.toHaveBeenCalled();
+  });
+
+  it('creates a book with the form body and reloads the list', async () => {
+    const form = { source: { type: 'sample', sampleId: 'family' } };
+    api.books.create.mockResolvedValue({ id: 'book-3' });
+    api.books.list.mockResolvedValue({
+      activeId: 'book-3',
+      books: [{ id: 'book-3' }],
+      samples: [],
+    });
+
+    const store = useBooksStore();
+    await store.create(form);
+
+    expect(api.books.create).toHaveBeenCalledWith(form);
+    expect(api.books.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a book and reloads dependent state in order', async () => {
+    const order = [];
+    api.books.open.mockImplementation(async () => {
+      order.push('open');
+      return { id: 'book-2' };
+    });
+    const app = useAppStore();
+    const reference = useReferenceStore();
+    vi.spyOn(app, 'reloadSettings').mockImplementation(async () => {
+      order.push('settings');
+    });
+    vi.spyOn(app, 'applyAppearance').mockImplementation(() => {
+      order.push('appearance');
+    });
+    vi.spyOn(reference, 'refresh').mockImplementation(async () => {
+      order.push('reference');
+    });
+    router.push.mockImplementation(async () => {
+      order.push('route');
+    });
+
+    const store = useBooksStore();
+    await store.open('book-2');
+
+    expect(api.books.open).toHaveBeenCalledWith('book-2');
+    expect(store.activeId).toBe('book-2');
+    expect(order).toEqual([
+      'open',
+      'settings',
+      'appearance',
+      'reference',
+      'route',
+    ]);
+    expect(router.push).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('closes the book and clears the active id', async () => {
+    api.books.close.mockResolvedValue({ closed: true });
+
+    const store = useBooksStore();
+    store.activeId = 'book-2';
+    await store.exit();
+
+    expect(api.books.close).toHaveBeenCalledTimes(1);
+    expect(store.activeId).toBeNull();
+  });
+
+  it('removes a book and reloads the list', async () => {
+    api.books.remove.mockResolvedValue({ removed: 'book-2' });
+    api.books.list.mockResolvedValue({
+      activeId: 'book-1',
+      books: [BOOKS[0]],
+      samples: [],
+    });
+
+    const store = useBooksStore();
+    await store.remove('book-2');
+
+    expect(api.books.remove).toHaveBeenCalledWith('book-2');
+    expect(api.books.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('bootstraps appearance from device when no book is open', async () => {
+    const device = {
+      theme: 'dark',
+      accent: 'emerald',
+      locale: 'pt-BR',
+      firstDayOfWeek: 1,
+    };
+    api.books.list.mockResolvedValue({
+      activeId: null,
+      books: [],
+      samples: [],
+    });
+    api.device.get.mockResolvedValue(device);
+
+    const app = useAppStore();
+    const store = useBooksStore();
+    await store.load();
+
+    expect(api.device.get).toHaveBeenCalledTimes(1);
+    expect(api.settings.get).not.toHaveBeenCalled();
+    expect(app.settings).toEqual(device);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.dataset.accent).toBe('emerald');
   });
 });
 

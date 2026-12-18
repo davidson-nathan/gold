@@ -1019,7 +1019,7 @@ describe('data info', () => {
   it('lists the backup written before a mutation', async () => {
     await server.api('/api/settings', {
       method: 'PUT',
-      body: { locale: 'fr-FR' },
+      body: { currency: 'BRL' },
     });
 
     const response = await server.api('/api/data/info');
@@ -1242,7 +1242,7 @@ describe('server handle', () => {
       await handle.cleanup();
       await assert.rejects(
         handle.store.update(() => {}),
-        /closed/i,
+        { code: 'BOOK_CLOSED', status: 409 },
       );
       await handle.close();
     } finally {
@@ -1287,14 +1287,14 @@ describe('startup recovery', () => {
       server = await startTestServer({ dataDir, now: dayOne });
       await server.api('/api/settings', {
         method: 'PUT',
-        body: { locale: 'fr-FR' },
+        body: { locale: 'fr-FR', currency: 'BRL' },
       });
       await server.close();
 
       server = await startTestServer({ dataDir, now: NOW });
       await server.api('/api/settings', {
         method: 'PUT',
-        body: { theme: 'dark' },
+        body: { theme: 'dark', currency: 'USD' },
       });
       await server.close();
 
@@ -1311,7 +1311,8 @@ describe('startup recovery', () => {
 
       const settings = await server.api('/api/settings');
       assert.equal(settings.body.locale, 'fr-FR');
-      assert.equal(settings.body.theme, 'system');
+      assert.equal(settings.body.theme, 'dark');
+      assert.equal(settings.body.currency, 'BRL');
       assert.ok(
         messages.some(
           (message) =>

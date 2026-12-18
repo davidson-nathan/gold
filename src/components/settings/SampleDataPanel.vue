@@ -7,19 +7,8 @@ import { useAsync } from '../../composables/useAsync.js';
 import { useToast } from '../../composables/useToast.js';
 import Badge from '../ui/Badge.vue';
 import Button from '../ui/Button.vue';
-import Card from '../ui/Card.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import Icon from '../ui/Icon.vue';
-
-/** Count chips shown on every dataset card, in display order. */
-const CARD_COUNTS = Object.freeze([
-  { key: 'accounts', label: 'Accounts' },
-  { key: 'transactions', label: 'Transactions' },
-  { key: 'recurring', label: 'Recurring rules' },
-  { key: 'budgets', label: 'Budgets' },
-  { key: 'goals', label: 'Goals' },
-  { key: 'holdings', label: 'Holdings' },
-]);
 
 /** Human labels of the collections a batch can own. */
 const COUNT_LABELS = Object.freeze({
@@ -60,29 +49,7 @@ const pending = ref(null);
 
 const datasets = computed(() => data.value?.datasets ?? []);
 const batches = computed(() => data.value?.batches ?? []);
-const hasData = computed(() => Boolean(data.value?.hasData));
-const currency = computed(() => data.value?.currency ?? app.baseCurrency);
 const busy = computed(() => loading.value || action.value !== '');
-
-/** Sample ids that already have a loaded batch. */
-const loadedIds = computed(
-  () => new Set(batches.value.map((batch) => batch.sampleId)),
-);
-
-/** Whether at least one dataset can still be added. */
-const hasAvailable = computed(() =>
-  datasets.value.some((dataset) => !loadedIds.value.has(dataset.id)),
-);
-
-/**
- * Whether a dataset already has a loaded batch.
- *
- * @param {object} dataset dataset descriptor
- * @returns {boolean} true once a batch exists for it
- */
-function isLoaded(dataset) {
-  return loadedIds.value.has(dataset.id);
-}
 
 /**
  * @param {string} sampleId dataset id
@@ -114,18 +81,6 @@ function formatLoadedAt(value) {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
-}
-
-/**
- * @param {object} dataset dataset descriptor
- * @returns {Array<{ key: string, label: string, count: number }>} chip rows
- */
-function cardCounts(dataset) {
-  return CARD_COUNTS.map((entry) => ({
-    key: entry.key,
-    label: entry.label,
-    count: dataset.counts?.[entry.key] ?? 0,
-  }));
 }
 
 /**
@@ -209,65 +164,6 @@ async function perform(kind, task, describe) {
 }
 
 /**
- * Loads one dataset in replace mode, confirming first whenever the store
- * already holds data.
- *
- * @param {object} dataset dataset descriptor
- * @returns {Promise<void>}
- */
-async function loadDataset(dataset) {
-  if (hasData.value) {
-    const accepted = await ask({
-      title: `Load ${dataset.name}?`,
-      message:
-        'The current data is replaced by this sample dataset. A pre-import backup is written first.',
-      confirmLabel: 'Load dataset',
-    });
-    if (!accepted) {
-      return;
-    }
-  }
-
-  await perform(
-    `load:${dataset.id}`,
-    () => api.samples.load(dataset.id, 'replace'),
-    (result) => `Loaded ${dataset.name}: ${summarizeCounts(result?.counts)}.`,
-  );
-}
-
-/**
- * Adds one dataset next to the current data.
- *
- * @param {object} dataset dataset descriptor
- * @returns {Promise<void>}
- */
-async function appendDataset(dataset) {
-  await perform(
-    `append:${dataset.id}`,
-    () => api.samples.load(dataset.id, 'append'),
-    (result) => `Added ${dataset.name}: ${summarizeCounts(result?.counts)}.`,
-  );
-}
-
-/**
- * Adds every dataset that has no batch yet.
- *
- * @returns {Promise<void>}
- */
-async function addAll() {
-  await perform(
-    'add-all',
-    () => api.samples.addAll('append'),
-    (result) => {
-      const added = result?.batches?.length ?? 0;
-      const skipped = result?.skipped?.length ?? 0;
-      const suffix = skipped > 0 ? `, ${skipped} already loaded` : '';
-      return `Added ${added} dataset${added === 1 ? '' : 's'}${suffix}.`;
-    },
-  );
-}
-
-/**
  * Removes the records of one batch after confirmation.
  *
  * @param {object} batch loaded batch
@@ -294,7 +190,7 @@ async function removeBatch(batch) {
 }
 
 /**
- * Removes every sample batch after confirmation.
+ * Removes every sample batch in the active book after confirmation.
  *
  * @returns {Promise<void>}
  */
@@ -334,144 +230,66 @@ onMounted(() => {
 
 <template>
   <section
+    v-if="batches.length > 0"
     class="sample-panel"
     data-sample-panel
     :data-loading="busy ? 'true' : undefined"
   >
-    <header class="panel-header">
-      <h3>Sample datasets</h3>
-      <p class="muted">
-        These deterministic datasets are generated relative to today. Each one
-        loads as a tracked batch, so it can be removed later without touching
-        other data.
-      </p>
+    <header class="batch-header">
+      <div class="batch-heading">
+        <h3>Loaded sample data</h3>
+        <p class="muted">
+          Sample batches inside this book. Removing one deletes only the records
+          it created.
+        </p>
+      </div>
+      <Button
+        variant="danger"
+        size="sm"
+        data-sample-action="remove-all"
+        :disabled="busy"
+        @click="removeAll"
+      >
+        <Icon name="trash-2" :size="16" />
+        Remove all sample data
+      </Button>
     </header>
 
-    <div class="panel-toolbar">
-      <Button
-        variant="secondary"
-        data-sample-action="add-all"
-        :disabled="busy || !hasAvailable"
-        @click="addAll"
+    <ul class="batch-list">
+      <li
+        v-for="batch in batches"
+        :key="batch.id"
+        class="batch-row"
+        :data-sample-batch="batch.sampleId"
       >
-        <Icon name="package" :size="16" />
-        Add all datasets
-      </Button>
-      <span class="muted toolbar-note">
-        <Icon name="database" :size="16" />
-        Base currency: {{ currency }}
-      </span>
-    </div>
-
-    <div class="dataset-grid">
-      <Card
-        v-for="dataset in datasets"
-        :key="dataset.id"
-        :data-sample-card="dataset.id"
-      >
-        <div class="dataset">
-          <header class="dataset-header">
-            <h4>{{ dataset.name }}</h4>
-            <Badge tone="neutral">{{ dataset.currency }}</Badge>
-          </header>
-          <p class="dataset-description">{{ dataset.description }}</p>
-
-          <p class="dataset-meta muted">
-            Base currency: <strong>{{ dataset.currency }}</strong>
-          </p>
-
-          <div class="chip-row">
-            <Badge
-              v-for="entry in cardCounts(dataset)"
-              :key="entry.key"
-              tone="neutral"
-            >
-              {{ entry.label }}
-              <span class="numeric">{{ entry.count }}</span>
+        <div class="batch-main">
+          <div class="batch-title">
+            <strong>{{ datasetName(batch.sampleId) }}</strong>
+            <Badge :tone="batch.mode === 'replace' ? 'warning' : 'neutral'">
+              {{ modeLabel(batch.mode) }}
             </Badge>
+            <span class="muted batch-time">
+              <Icon name="clock" :size="16" />
+              {{ formatLoadedAt(batch.loadedAt) }}
+            </span>
           </div>
-
-          <p class="dataset-currencies">
-            <span class="muted">Currencies:</span>
-            <Badge v-for="code in dataset.currencies" :key="code" tone="info">
-              {{ code }}
-            </Badge>
+          <p class="batch-counts muted">
+            {{ summarizeCounts(batch.records) }}
           </p>
-
-          <div class="dataset-actions">
-            <Button
-              data-sample-action="load"
-              :disabled="busy || isLoaded(dataset)"
-              @click="loadDataset(dataset)"
-            >
-              <Icon name="download" :size="16" />
-              Load
-            </Button>
-            <Button
-              variant="secondary"
-              data-sample-action="append"
-              :disabled="busy || isLoaded(dataset)"
-              @click="appendDataset(dataset)"
-            >
-              <Icon :name="isLoaded(dataset) ? 'check' : 'plus'" :size="16" />
-              {{ isLoaded(dataset) ? 'Loaded' : 'Add to current data' }}
-            </Button>
-          </div>
         </div>
-      </Card>
-    </div>
-
-    <section v-if="batches.length > 0" class="batch-section">
-      <header class="batch-header">
-        <h4>Loaded sample data</h4>
         <Button
-          variant="danger"
+          variant="ghost"
           size="sm"
-          data-sample-action="remove-all"
+          data-sample-action="remove"
           :disabled="busy"
-          @click="removeAll"
+          :aria-label="`Remove ${datasetName(batch.sampleId)} sample data`"
+          @click="removeBatch(batch)"
         >
           <Icon name="trash-2" :size="16" />
-          Remove all sample data
+          Remove
         </Button>
-      </header>
-
-      <ul class="batch-list">
-        <li
-          v-for="batch in batches"
-          :key="batch.id"
-          class="batch-row"
-          :data-sample-batch="batch.sampleId"
-        >
-          <div class="batch-main">
-            <div class="batch-title">
-              <strong>{{ datasetName(batch.sampleId) }}</strong>
-              <Badge :tone="batch.mode === 'replace' ? 'warning' : 'neutral'">
-                {{ modeLabel(batch.mode) }}
-              </Badge>
-              <span class="muted batch-time">
-                <Icon name="clock" :size="16" />
-                {{ formatLoadedAt(batch.loadedAt) }}
-              </span>
-            </div>
-            <p class="batch-counts muted">
-              {{ summarizeCounts(batch.records) }}
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            data-sample-action="remove"
-            :disabled="busy"
-            :aria-label="`Remove ${datasetName(batch.sampleId)} sample data`"
-            @click="removeBatch(batch)"
-          >
-            <Icon name="trash-2" :size="16" />
-            Remove
-          </Button>
-        </li>
-      </ul>
-    </section>
+      </li>
+    </ul>
 
     <ConfirmDialog
       data-dialog="confirm"
@@ -490,85 +308,6 @@ onMounted(() => {
 .sample-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-}
-
-.panel-header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.panel-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.toolbar-note {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  font-size: 12px;
-}
-
-.dataset-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.dataset-grid > * {
-  min-width: 0;
-}
-
-.dataset {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.dataset-header {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.dataset-description {
-  color: var(--text-muted);
-}
-
-.dataset-meta {
-  font-size: 12px;
-}
-
-.dataset-currencies {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-  align-items: center;
-  font-size: 12px;
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-}
-
-.dataset-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: auto;
-}
-
-.batch-section {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
@@ -580,6 +319,12 @@ onMounted(() => {
   gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
+}
+
+.batch-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .batch-list {
@@ -626,11 +371,5 @@ onMounted(() => {
 .batch-counts {
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 620px) {
-  .dataset-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>
