@@ -30,7 +30,7 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   category management, and data management, including removal of loaded sample batches.
 
 App-wide tools include global search, the Ctrl+K command palette, JSON export and import, demo
-data, and sample books.
+accounts, and sample books.
 
 ## Install
 
@@ -148,7 +148,9 @@ Backups are written inside each book's directory, under `backups/`:
   backup exists, an empty database is created.
 
 Settings > Data shows the open book's data directory and available backups, and provides export,
-import, demo data, and reset actions. All of them act on the open book only.
+import, demo account switching, and reset actions. All of them act on the open book only. The
+Demo account panel shows the active demo account, if any, with a Switch button for each profile
+and an **Exit demo and start fresh** action.
 
 To restore a backup manually:
 
@@ -169,7 +171,33 @@ Gold supports exactly two currencies, USD and BRL.
   legs, so no transfer assumes a 1:1 rate.
 - Exchange rates are entered manually in Settings as BRL per USD. The USD rate is fixed at 1; the
   BRL rate must be a positive finite number with at most six decimal places.
+- Loading a demo account sets the exchange rates to the demo defaults (USD 1, BRL 5.4) so the
+  generated amounts are consistent. The previous store is backed up first, so earlier rates are
+  preserved in that backup.
 - Gold does not look up exchange rates or investment prices.
+
+## Demo accounts
+
+The welcome dialog and Settings > Data offer three demo accounts:
+
+| Demo account     | Base currency | Accounts                                                     |
+| ---------------- | ------------- | ------------------------------------------------------------ |
+| Dollar only      | USD           | Every account in USD.                                        |
+| Real only        | BRL           | Every account in BRL.                                        |
+| Real with dollar | BRL           | Daily accounts in BRL; the brokerage and travel card in USD. |
+
+- Each demo account loads a complete demo ledger with its own accounts, transactions, budgets,
+  goals and investments. The base currency becomes the account's: USD for Dollar only, BRL for
+  the other two. In the welcome dialog, choosing a demo account also sets the currency select to
+  its base currency.
+- Loading a demo account also sets the exchange rates to the demo defaults (USD 1, BRL 5.4), as
+  described under Currencies and exchange rates. Exchange rates stay manual; Gold does not fetch
+  them.
+- In Settings > Data, the Demo account panel shows the active demo account. **Switch** confirms,
+  replaces the current data with the chosen demo account, and sets the base currency to that
+  profile's. A pre-import backup is written first.
+- **Exit demo and start fresh** clears the demo data, turns onboarding off and reopens the
+  welcome dialog.
 
 ## Privacy and offline use
 

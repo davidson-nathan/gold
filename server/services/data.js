@@ -3,8 +3,14 @@ import { join } from 'node:path';
 import { today } from '../domain/dates.js';
 import { AppError } from '../errors.js';
 import { createEmptyStore } from '../store/empty-store.js';
+import {
+  DEMO_FX_RATES,
+  DEMO_PROFILES,
+  DEMO_PROFILE_IDS,
+} from '../store/demo-profiles.js';
 import { validateStore } from '../store/schema.js';
 import { createDemoData } from '../store/seed.js';
+import { validate } from '../validation.js';
 
 const SCHEMA_VERSION = 1;
 const COUNTED_COLLECTIONS = Object.freeze([
@@ -144,7 +150,11 @@ export async function resetData({ store }) {
 
   await store.update((draft) => {
     const state = createEmptyStore();
-    state.settings = { ...draft.settings, onboarded: false };
+    state.settings = {
+      ...draft.settings,
+      onboarded: false,
+      demoProfile: null,
+    };
     validateStore(state);
 
     for (const key of Object.keys(draft)) {
@@ -161,23 +171,44 @@ export async function resetData({ store }) {
 
 /**
  * Replaces the store with the deterministic demo dataset generated around
- * the current date. The settings are kept (only `onboarded` is turned on),
- * so the base currency and the exchange rates stay as the user set them.
- * The settings are read after the dataset is generated so the replace
- * follows any settings change committed in the meantime.
+ * the current date. User preferences are kept while the profile's base
+ * currency and exchange rates keep the generated amounts consistent.
  */
-export async function loadDemoData({ store, now = () => new Date() }) {
-  const demo = createDemoData({ today: today(now()) });
+export async function loadDemoData(
+  { store, now = () => new Date() },
+  body = {},
+) {
+  const { profile = 'usd' } = validate(body ?? {}, {
+    profile: { type: 'string', enum: DEMO_PROFILE_IDS },
+  });
+  const demo = createDemoData({ today: today(now()), profile });
 
   demo.settings = {
     ...structuredClone(store.data.settings),
+    currency: DEMO_PROFILES[profile].baseCurrency,
+    fxRates: { ...DEMO_FX_RATES },
+    demoProfile: profile,
     onboarded: true,
   };
   validateStore(demo);
 
   await store.replace(demo);
   return {
+    profile,
     settings: structuredClone(store.data.settings),
     counts: collectionCounts(store.data),
+  };
+}
+
+/** Lists the supported demo profiles and the currently loaded profile. */
+export function listDemoProfiles({ store }) {
+  return {
+    current: store.data.settings.demoProfile ?? null,
+    profiles: DEMO_PROFILE_IDS.map((id) => ({
+      id,
+      name: DEMO_PROFILES[id].name,
+      description: DEMO_PROFILES[id].description,
+      baseCurrency: DEMO_PROFILES[id].baseCurrency,
+    })),
   };
 }

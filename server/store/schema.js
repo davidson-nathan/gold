@@ -1,5 +1,6 @@
 import { AppError } from '../errors.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
+import { DEMO_PROFILE_IDS } from './demo-profiles.js';
 import { isValidUuid, rules, validate } from '../validation.js';
 
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -157,6 +158,7 @@ export const SETTINGS_SCHEMA = {
   },
   firstDayOfWeek: { type: 'number', required: true, int: true, enum: [0, 1] },
   onboarded: { type: 'boolean', required: true },
+  demoProfile: { type: 'string', nullable: true, enum: DEMO_PROFILE_IDS },
 };
 
 export const CATEGORY_SCHEMA = {

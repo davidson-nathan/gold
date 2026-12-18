@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
     removeAll: vi.fn(),
   },
   settings: { get: vi.fn(), update: vi.fn() },
+  data: { demo: vi.fn() },
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
 }));
@@ -209,6 +210,44 @@ describe('SampleDataPanel', () => {
 });
 
 describe('WelcomeDialog', () => {
+  async function mountWelcome() {
+    const app = useAppStore();
+    app.ready = true;
+    app.settings = { ...SETTINGS, onboarded: false };
+
+    const wrapper = mount(WelcomeDialog);
+    await flushPromises();
+    return wrapper;
+  }
+
+  it('renders the demo profile cards in order', async () => {
+    const wrapper = await mountWelcome();
+
+    expect(
+      wrapper
+        .findAll('[data-demo-profile]')
+        .map((card) => card.attributes('data-demo-profile')),
+    ).toEqual(['usd', 'brl', 'mixed']);
+  });
+
+  it('sets the currency to BRL when the mixed profile is selected', async () => {
+    const wrapper = await mountWelcome();
+
+    await wrapper.get('[data-demo-profile="mixed"]').trigger('click');
+
+    expect(wrapper.get('[data-field="currency"]').element.value).toBe('BRL');
+  });
+
+  it('loads the selected demo profile', async () => {
+    const wrapper = await mountWelcome();
+
+    await wrapper.get('[data-demo-profile="mixed"]').trigger('click');
+    await wrapper.get('[data-welcome-action="demo"]').trigger('click');
+    await flushPromises();
+
+    expect(api.data.demo).toHaveBeenCalledWith('mixed');
+  });
+
   it('routes to the books screen from the samples action', async () => {
     const router = createRouter({
       history: createMemoryHistory(),

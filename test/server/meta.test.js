@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { today } from '../../server/domain/dates.js';
+import { convertMinor } from '../../server/domain/money.js';
 import { startServer } from '../../server/server.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
 import { createDemoData } from '../../server/store/seed.js';
@@ -1100,6 +1101,8 @@ describe('reset and demo', () => {
       });
       assert.deepEqual(data.sampleBatches, []);
       assert.deepEqual(data.categories, createEmptyStore().categories);
+      assert.equal(response.body.settings.demoProfile, null);
+      assert.equal(response.body.settings.onboarded, false);
       assert.doesNotThrow(() => validateStore(data));
     } finally {
       await server.close();
@@ -1132,9 +1135,13 @@ describe('reset and demo', () => {
         settings: {
           ...createEmptyStore().settings,
           ...patch,
+          currency: 'USD',
+          fxRates: { USD: 1, BRL: 5.4 },
+          demoProfile: 'usd',
           onboarded: true,
         },
       });
+      assert.equal(response.body.profile, 'usd');
       assert.deepEqual(exported.body.data.sampleBatches, []);
       assert.doesNotThrow(() => validateStore(exported.body.data));
 
@@ -1143,6 +1150,102 @@ describe('reset and demo', () => {
       );
       assert.deepEqual(files.length, 1);
       assert.match(files[0], /^pre-import-\d{8}-\d{6}(?:-\d+)?\.db$/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('loads a selected demo profile with fixed rates and retained preferences', async () => {
+    const server = await startTestServer({
+      dataset: () => createEmptyStore(),
+      now: NOW,
+    });
+
+    try {
+      const patch = {
+        locale: 'pt-BR',
+        theme: 'dark',
+        accent: 'rose',
+        firstDayOfWeek: 1,
+        fxRates: { USD: 1, BRL: 6.1 },
+      };
+      await server.api('/api/settings', { method: 'PUT', body: patch });
+
+      const before = await server.api('/api/data/demo-profiles');
+      assert.deepEqual(
+        before.body.profiles.map(({ id }) => id),
+        ['usd', 'brl', 'mixed'],
+      );
+      assert.equal(before.body.current, null);
+
+      const response = await server.api('/api/data/demo', {
+        method: 'POST',
+        body: { profile: 'mixed' },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.body.profile, 'mixed');
+      assert.deepEqual(response.body.settings, {
+        ...createEmptyStore().settings,
+        ...patch,
+        currency: 'BRL',
+        fxRates: { USD: 1, BRL: 5.4 },
+        demoProfile: 'mixed',
+        onboarded: true,
+      });
+
+      const exported = await server.api('/api/export');
+      const { data } = exported.body;
+      assert.doesNotThrow(() => validateStore(data));
+      const crossCurrencyTransfer = data.transactions.find(
+        (transaction) =>
+          transaction.kind === 'transfer' &&
+          transaction.currency !== transaction.toCurrency,
+      );
+      assert.ok(crossCurrencyTransfer);
+      assert.equal(
+        crossCurrencyTransfer.toAmount,
+        convertMinor(
+          crossCurrencyTransfer.amount,
+          crossCurrencyTransfer.currency,
+          crossCurrencyTransfer.toCurrency,
+          { USD: 1, BRL: 5.4 },
+        ),
+      );
+
+      const after = await server.api('/api/data/demo-profiles');
+      assert.equal(after.body.current, 'mixed');
+
+      const markerUpdate = await server.api('/api/settings', {
+        method: 'PUT',
+        body: { demoProfile: 'usd' },
+      });
+      assert.equal(markerUpdate.status, 200);
+      assert.equal(markerUpdate.body.demoProfile, 'mixed');
+      assert.equal(
+        (await server.api('/api/export')).body.data.settings.demoProfile,
+        'mixed',
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('rejects an unknown demo profile and accepts legacy stores without a marker', async () => {
+    const legacyStore = createEmptyStore();
+    delete legacyStore.settings.demoProfile;
+    assert.doesNotThrow(() => validateStore(legacyStore));
+
+    const server = await startTestServer({
+      dataset: () => createEmptyStore(),
+      now: NOW,
+    });
+    try {
+      const response = await server.api('/api/data/demo', {
+        method: 'POST',
+        body: { profile: 'unknown' },
+      });
+      assert.equal(response.status, 400);
+      assert.ok(detailFields(response).includes('profile'));
     } finally {
       await server.close();
     }

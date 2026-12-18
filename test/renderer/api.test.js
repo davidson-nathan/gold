@@ -54,6 +54,21 @@ describe('api endpoints', () => {
     expect(request).toHaveBeenCalledWith('/api/data/info');
   });
 
+  it('loads demo profiles and lists the profile catalog', () => {
+    api.data.demo('mixed');
+    api.data.demo();
+    api.data.demoProfiles();
+
+    expect(request).toHaveBeenNthCalledWith(1, '/api/data/demo', {
+      method: 'POST',
+      body: { profile: 'mixed' },
+    });
+    expect(request).toHaveBeenNthCalledWith(2, '/api/data/demo', {
+      method: 'POST',
+    });
+    expect(request).toHaveBeenNthCalledWith(3, '/api/data/demo-profiles');
+  });
+
   it('lists samples without a query string', () => {
     api.samples.list();
 

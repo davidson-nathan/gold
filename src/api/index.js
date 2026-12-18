@@ -225,7 +225,11 @@ export const api = {
     import: (body) => request('/api/import', { method: 'POST', body }),
     info: () => request('/api/data/info'),
     reset: () => request('/api/data/reset', { method: 'POST' }),
-    demo: () => request('/api/data/demo', { method: 'POST' }),
+    demo: (profile) =>
+      profile === undefined
+        ? request('/api/data/demo', { method: 'POST' })
+        : request('/api/data/demo', { method: 'POST', body: { profile } }),
+    demoProfiles: () => request('/api/data/demo-profiles'),
   },
 };
 

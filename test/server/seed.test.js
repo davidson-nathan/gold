@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { addDays, monthOf } from '../../server/domain/dates.js';
+import { convertMinor } from '../../server/domain/money.js';
 import { AppError } from '../../server/errors.js';
 import { defaultCategories } from '../../server/store/default-categories.js';
+import {
+  DEMO_FX_RATES,
+  DEMO_PROFILE_IDS,
+} from '../../server/store/demo-profiles.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
 import { validateStore } from '../../server/store/schema.js';
 import { createDemoData } from '../../server/store/seed.js';
@@ -365,5 +371,109 @@ describe('store validation references', () => {
 
     const error = expectUnprocessable(store);
     assert.ok(detailFields(error).includes('sampleBatches[0].sampleId'));
+  });
+});
+
+describe('demo profiles', () => {
+  const fixture = JSON.parse(
+    readFileSync(new URL('./fixtures/demo-usd.json', import.meta.url), 'utf8'),
+  );
+
+  it('preserves the default USD dataset', () => {
+    assert.deepEqual(createDemoData({ today: TODAY, seed: SEED }), fixture);
+  });
+
+  it('generates a BRL dataset with BRL currency throughout', () => {
+    const store = createDemoData({ today: TODAY, seed: SEED, profile: 'brl' });
+
+    assert.equal(store.settings.currency, 'BRL');
+    for (const collection of [
+      store.accounts,
+      store.goals,
+      store.contributions,
+      store.holdings,
+      store.activities,
+      Object.values(store.prices),
+      store.budgets,
+      store.recurring,
+      store.transactions,
+    ]) {
+      assert.ok(collection.every((entity) => entity.currency === 'BRL'));
+    }
+  });
+
+  it('generates the mixed account currency distribution', () => {
+    const store = createDemoData({
+      today: TODAY,
+      seed: SEED,
+      profile: 'mixed',
+    });
+    const usdAccounts = store.accounts.filter(
+      (account) => account.currency === 'USD',
+    );
+
+    assert.equal(store.settings.currency, 'BRL');
+    assert.equal(usdAccounts.length, 2);
+    assert.equal(
+      usdAccounts.filter((account) => account.type === 'investment').length,
+      1,
+    );
+    assert.equal(
+      usdAccounts.filter((account) => account.type === 'credit').length,
+      1,
+    );
+    assert.ok(
+      store.accounts.filter((account) => account.currency === 'BRL').length >=
+        4,
+    );
+  });
+
+  it('converts cross-currency destination legs', () => {
+    const store = createDemoData({
+      today: TODAY,
+      seed: SEED,
+      profile: 'mixed',
+    });
+    const accounts = indexByIds(store.accounts);
+
+    for (const entry of [...store.transactions, ...store.recurring]) {
+      if (entry.toCurrency && entry.toCurrency !== entry.currency) {
+        assert.equal(
+          entry.toAmount,
+          convertMinor(
+            entry.amount,
+            entry.currency,
+            entry.toCurrency,
+            DEMO_FX_RATES,
+          ),
+        );
+      }
+    }
+
+    const brokerageTransfer = store.transactions.find(
+      (transaction) =>
+        transaction.kind === 'transfer' &&
+        transaction.amount === 50000 &&
+        transaction.currency === 'BRL' &&
+        accounts.get(transaction.toAccountId)?.currency === 'USD',
+    );
+    assert.ok(brokerageTransfer);
+    assert.equal(brokerageTransfer.toAmount, 9259);
+  });
+
+  it('validates every profile and is deterministic', () => {
+    for (const profile of DEMO_PROFILE_IDS) {
+      const first = createDemoData({ today: TODAY, seed: SEED, profile });
+      const second = createDemoData({ today: TODAY, seed: SEED, profile });
+      assert.deepEqual(validateStore(first), first);
+      assert.deepEqual(second, first);
+    }
+  });
+
+  it('rejects an unknown profile', () => {
+    assert.throws(
+      () => createDemoData({ today: TODAY, seed: SEED, profile: 'unknown' }),
+      TypeError,
+    );
   });
 });

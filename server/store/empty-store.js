@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   firstDayOfWeek: 0,
   fxRates: Object.freeze({ USD: 1, BRL: 5.4 }),
   onboarded: false,
+  demoProfile: null,
 });
 
 /**

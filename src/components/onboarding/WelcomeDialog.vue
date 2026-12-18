@@ -13,12 +13,19 @@ const CURRENCY_ENTRIES = Object.freeze([
   { id: 'BRL', label: 'BRL (R$)' },
 ]);
 
+const DEMO_PROFILES = Object.freeze([
+  { id: 'usd', name: 'Dollar only', baseCurrency: 'USD' },
+  { id: 'brl', name: 'Real only', baseCurrency: 'BRL' },
+  { id: 'mixed', name: 'Real with dollar', baseCurrency: 'BRL' },
+]);
+
 const app = useAppStore();
 const reference = useReferenceStore();
 const router = useRouter();
 const { toast } = useToast();
 
 const currency = ref('USD');
+const selectedProfile = ref('usd');
 const busy = ref(false);
 
 /**
@@ -33,10 +40,24 @@ watch(
   (value) => {
     if (value) {
       currency.value = app.baseCurrency;
+      selectedProfile.value = app.baseCurrency === 'BRL' ? 'brl' : 'usd';
     }
   },
   { immediate: true },
 );
+
+/**
+ * Selects a demo profile and applies its base currency to onboarding.
+ *
+ * @param {string} profileId
+ * @returns {void}
+ */
+function selectDemoProfile(profileId) {
+  selectedProfile.value = profileId;
+  currency.value =
+    DEMO_PROFILES.find((profile) => profile.id === profileId)?.baseCurrency ??
+    currency.value;
+}
 
 /**
  * Applies the chosen currency and marks onboarding complete.
@@ -93,7 +114,7 @@ async function exploreDemo() {
   }
   busy.value = true;
   try {
-    await api.data.demo();
+    await api.data.demo(selectedProfile.value);
     await app.reloadSettings();
     app.applyAppearance();
     await reference.refresh();
@@ -129,6 +150,26 @@ async function exploreDemo() {
           </option>
         </select>
       </div>
+
+      <fieldset class="demo-profiles" role="radiogroup">
+        <legend class="field-label">Demo account</legend>
+        <label
+          v-for="profile in DEMO_PROFILES"
+          :key="profile.id"
+          class="demo-profile"
+          :data-demo-profile="profile.id"
+          @click="selectDemoProfile(profile.id)"
+        >
+          <input
+            v-model="selectedProfile"
+            type="radio"
+            name="demo-profile"
+            :value="profile.id"
+            @change="selectDemoProfile(profile.id)"
+          />
+          <span>{{ profile.name }}</span>
+        </label>
+      </fieldset>
 
       <div class="welcome-actions">
         <Button
@@ -204,6 +245,41 @@ async function exploreDemo() {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
+}
+
+.demo-profiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+}
+
+.demo-profiles legend {
+  margin-bottom: var(--space-1);
+}
+
+.demo-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 40px;
+  padding: var(--space-2);
+  color: var(--text);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+
+.demo-profile:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.demo-profile input {
+  accent-color: var(--accent);
 }
 
 .welcome-actions {

@@ -2,9 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { today } from '../../lib/date.js';
-import { useAppStore } from '../../stores/app.js';
-import { useReferenceStore } from '../../stores/reference.js';
 import { useAsync } from '../../composables/useAsync.js';
+import { useAppRefresh } from '../../composables/useAppRefresh.js';
 import { useToast } from '../../composables/useToast.js';
 import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
@@ -25,9 +24,8 @@ const COLLECTION_LABELS = Object.freeze({
   sampleBatches: 'Sample batches',
 });
 
-const app = useAppStore();
-const reference = useReferenceStore();
 const { toast, confirm } = useToast();
+const refreshApp = useAppRefresh();
 
 const {
   data: infoData,
@@ -67,16 +65,13 @@ function bridge() {
 }
 
 /**
- * Reloads the settings, the appearance and the reference data after an
- * operation that replaced the store, then refreshes the data information.
+ * Refreshes application state and the data information after a replacement.
  *
  * @returns {Promise<void>}
  */
 async function reloadAppState() {
   try {
-    await app.reloadSettings();
-    app.applyAppearance();
-    await reference.refresh();
+    await refreshApp();
   } catch (cause) {
     toast.error(cause.message);
   }
@@ -221,34 +216,6 @@ async function confirmImport() {
 }
 
 /**
- * Replaces the store with the demo dataset after confirmation.
- *
- * @returns {Promise<void>}
- */
-async function loadDemo() {
-  const accepted = await confirm({
-    title: 'Load demo data?',
-    message:
-      'The current data is replaced by the demo dataset. A backup is written first and the settings are kept.',
-    confirmLabel: 'Load demo',
-  });
-  if (!accepted) {
-    return;
-  }
-
-  action.value = 'demo';
-  try {
-    await api.data.demo();
-    toast.success('Demo data loaded.');
-    await reloadAppState();
-  } catch (cause) {
-    toast.error(cause.message);
-  } finally {
-    action.value = '';
-  }
-}
-
-/**
  * Clears every record after confirmation; the settings are kept.
  *
  * @returns {Promise<void>}
@@ -339,15 +306,6 @@ async function resetAll() {
           >
             <Icon name="upload" :size="16" />
             Import
-          </Button>
-          <Button
-            variant="secondary"
-            data-action="demo"
-            :disabled="busy"
-            @click="loadDemo"
-          >
-            <Icon name="sparkles" :size="16" />
-            Load demo data
           </Button>
           <Button
             variant="danger"

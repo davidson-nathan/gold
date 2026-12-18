@@ -10,6 +10,7 @@ import {
   dataInfo,
   exportData,
   importData,
+  listDemoProfiles,
   loadDemoData,
   resetData,
 } from '../services/data.js';
@@ -68,8 +69,12 @@ export function createMetaRouter({ store, now = () => new Date() }) {
     res.status(200).json(await resetData({ store }));
   });
 
+  router.get('/data/demo-profiles', (req, res) => {
+    res.status(200).json(listDemoProfiles({ store }));
+  });
+
   router.post('/data/demo', async (req, res) => {
-    res.status(200).json(await loadDemoData({ store, now }));
+    res.status(200).json(await loadDemoData({ store, now }, req.body));
   });
 
   return router;

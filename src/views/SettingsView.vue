@@ -6,6 +6,7 @@ import AppearanceSettings from '../components/settings/AppearanceSettings.vue';
 import CategoriesPanel from '../components/settings/CategoriesPanel.vue';
 import CurrencyRatesSettings from '../components/settings/CurrencyRatesSettings.vue';
 import DataManagementPanel from '../components/settings/DataManagementPanel.vue';
+import DemoAccountPanel from '../components/settings/DemoAccountPanel.vue';
 import GeneralSettings from '../components/settings/GeneralSettings.vue';
 import Icon from '../components/ui/Icon.vue';
 import SampleDataPanel from '../components/settings/SampleDataPanel.vue';
@@ -105,6 +106,7 @@ function setSection(id) {
           <CategoriesPanel />
         </div>
         <div v-show="section === 'data'" class="settings-pane">
+          <DemoAccountPanel />
           <DataManagementPanel />
           <SampleDataPanel />
         </div>

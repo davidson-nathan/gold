@@ -6,19 +6,18 @@ import {
   toDayNumber,
   today as localToday,
 } from '../domain/dates.js';
-import { mulRound } from '../domain/money.js';
+import { convertMinor, mulRound } from '../domain/money.js';
+import {
+  DEMO_FX_RATES,
+  DEMO_PROFILE_IDS,
+  DEMO_PROFILES,
+} from './demo-profiles.js';
 import { isValidDate } from '../validation.js';
 import { defaultCategories } from './default-categories.js';
 
 const MS_PER_DAY = 86_400_000;
 const ACCOUNT_START_OFFSET_DAYS = 420;
 const WINDOW_DAYS = 365;
-
-const GROCERY_PAYEES = ['Green Basket', 'Corner Market', 'Fresh Fields'];
-const DINING_PAYEES = ['Taverna Lucia', 'Sushi Corner', 'Pasta House'];
-const COFFEE_PAYEES = ['Daily Grind', 'Bean Street'];
-const FUEL_PAYEES = ['Metro Fuel', 'Route 9 Fuel'];
-const SHOPPING_PAYEES = ['Northside Mall', 'Urban Goods'];
 
 function mulberry32(seed) {
   let state = seed >>> 0;
@@ -180,7 +179,15 @@ const HOLDING_SEEDS = [
 export function createDemoData({
   today: todayValue = localToday(),
   seed = 1,
+  profile: profileId = 'usd',
 } = {}) {
+  if (!DEMO_PROFILE_IDS.includes(profileId)) {
+    throw new TypeError(`Unknown demo profile: ${String(profileId)}.`);
+  }
+  const profile = DEMO_PROFILES[profileId];
+  const scale = (amount, currency) =>
+    convertMinor(amount, 'USD', currency, DEMO_FX_RATES);
+
   if (!isValidDate(todayValue)) {
     throw new TypeError(
       `today must be a valid date (YYYY-MM-DD), received ${String(todayValue)}.`,
@@ -218,8 +225,11 @@ export function createDemoData({
       id: nextId(),
       name: config.name,
       type: config.type,
-      currency: 'USD',
-      initialBalance: config.initialBalance,
+      currency: profile.accountCurrency[config.role],
+      initialBalance: scale(
+        config.initialBalance,
+        profile.accountCurrency[config.role],
+      ),
       color: config.color,
       note: config.note ?? null,
       archived: false,
@@ -227,11 +237,17 @@ export function createDemoData({
       updatedAt: createdAt,
     };
     if (config.type === 'credit') {
-      account.creditLimit = config.creditLimit;
+      account.creditLimit = scale(
+        config.creditLimit,
+        profile.accountCurrency[config.role],
+      );
       account.statementDay = config.statementDay;
       account.dueDay = config.dueDay;
       account.minPaymentRate = config.minPaymentRate ?? 0.02;
-      account.minPaymentFloor = config.minPaymentFloor ?? 2500;
+      account.minPaymentFloor = scale(
+        config.minPaymentFloor ?? 2500,
+        profile.accountCurrency[config.role],
+      );
       account.apr = config.apr ?? null;
     } else if (config.apr !== undefined) {
       account.apr = config.apr;
@@ -242,6 +258,7 @@ export function createDemoData({
 
   const checking = addAccount({
     name: 'Everyday Checking',
+    role: 'checking',
     type: 'checking',
     initialBalance: 284500,
     color: '#c9951b',
@@ -249,6 +266,7 @@ export function createDemoData({
   });
   const savings = addAccount({
     name: 'High-Yield Savings',
+    role: 'savings',
     type: 'savings',
     initialBalance: 1925000,
     color: '#1f9d6a',
@@ -256,12 +274,14 @@ export function createDemoData({
   });
   const wallet = addAccount({
     name: 'Wallet Cash',
+    role: 'cash',
     type: 'cash',
     initialBalance: 18000,
     color: '#667085',
   });
   const rewardsCard = addAccount({
     name: 'Gold Rewards Card',
+    role: 'rewardsCard',
     type: 'credit',
     initialBalance: -128400,
     color: '#d98b06',
@@ -274,6 +294,7 @@ export function createDemoData({
   });
   const travelCard = addAccount({
     name: 'Travel Rewards Card',
+    role: 'travelCard',
     type: 'credit',
     initialBalance: -64200,
     color: '#3b82c4',
@@ -286,6 +307,7 @@ export function createDemoData({
   });
   const brokerage = addAccount({
     name: 'Brokerage',
+    role: 'brokerage',
     type: 'investment',
     initialBalance: 35000,
     color: '#7c5cd6',
@@ -293,6 +315,7 @@ export function createDemoData({
   });
   addAccount({
     name: 'Auto Loan',
+    role: 'loan',
     type: 'loan',
     initialBalance: -1480000,
     color: '#d9534f',
@@ -306,11 +329,17 @@ export function createDemoData({
     const createdAt = timestampOn(
       addDays(todayValue, -config.createdOffsetDays),
     );
+    const linkedAccount = config.linkedAccountId
+      ? accountById.get(config.linkedAccountId)
+      : null;
     const goal = {
       id: nextId(),
       name: config.name,
-      targetAmount: config.targetAmount,
-      currency: 'USD',
+      targetAmount: scale(
+        config.targetAmount,
+        linkedAccount?.currency ?? profile.baseCurrency,
+      ),
+      currency: linkedAccount?.currency ?? profile.baseCurrency,
       targetDate: config.targetDate ?? null,
       linkedAccountId: config.linkedAccountId ?? null,
       color: config.color,
@@ -355,6 +384,9 @@ export function createDemoData({
     if (!account) {
       throw new Error('Unknown demo account for a recurring rule.');
     }
+    const targetAccount = config.toAccountId
+      ? accountById.get(config.toAccountId)
+      : null;
     const createdAt = timestampOn(config.startDate);
     const days = config.secondDayOfMonth
       ? [config.dayOfMonth, config.secondDayOfMonth]
@@ -380,11 +412,12 @@ export function createDemoData({
       postedCount = countOccurrences(days, config.startDate, lastPostedDate);
     }
 
+    const amount = scale(config.amount, account.currency);
     const rule = {
       id: nextId(),
       type: config.type,
       name: config.name,
-      amount: config.amount,
+      amount,
       currency: account.currency,
       variable: config.variable ?? false,
       frequency: config.frequency ?? 'monthly',
@@ -396,16 +429,28 @@ export function createDemoData({
       notifyDaysBefore: config.notifyDaysBefore ?? 3,
       accountId: config.accountId,
       toAccountId: config.toAccountId ?? null,
-      toAmount: config.toAmount ?? null,
-      toCurrency: config.toCurrency ?? null,
+      toAmount: targetAccount
+        ? convertMinor(
+            amount,
+            account.currency,
+            targetAccount.currency,
+            DEMO_FX_RATES,
+          )
+        : null,
+      toCurrency: targetAccount?.currency ?? null,
       categoryId: config.categoryId ?? null,
       payee: config.payee,
       note: config.note ?? null,
       url: config.url ?? null,
       allocations: config.allocations ?? [],
-      amountHistory: config.amountHistory ?? [
-        { date: config.startDate, amount: config.amount },
-      ],
+      amountHistory: (
+        config.amountHistory ?? [
+          { date: config.startDate, amount: config.amount },
+        ]
+      ).map((entry) => ({
+        ...entry,
+        amount: scale(entry.amount, account.currency),
+      })),
       nextDue,
       lastPostedDate,
       postedCount,
@@ -589,8 +634,6 @@ export function createDemoData({
     secondDayOfMonth: 31,
     accountId: checking.id,
     toAccountId: savings.id,
-    toAmount: 40000,
-    toCurrency: 'USD',
     payee: 'Savings transfer',
   });
   addRecurring({
@@ -601,8 +644,6 @@ export function createDemoData({
     dayOfMonth: 16,
     accountId: checking.id,
     toAccountId: brokerage.id,
-    toAmount: 50000,
-    toCurrency: 'USD',
     payee: 'Brokerage transfer',
   });
 
@@ -612,17 +653,35 @@ export function createDemoData({
     if (!account) {
       throw new Error('Unknown demo account for a transaction.');
     }
+    const targetAccount = config.toAccountId
+      ? accountById.get(config.toAccountId)
+      : null;
     const createdAt = timestampOn(config.date);
+    const amount = config.amountCurrency
+      ? convertMinor(
+          config.amount,
+          config.amountCurrency,
+          account.currency,
+          DEMO_FX_RATES,
+        )
+      : scale(config.amount, account.currency);
     const transaction = {
       id: nextId(),
       date: config.date,
       kind: config.kind,
-      amount: config.amount,
+      amount,
       currency: account.currency,
       accountId: config.accountId,
       toAccountId: config.toAccountId ?? null,
-      toAmount: config.toAmount ?? null,
-      toCurrency: config.toCurrency ?? null,
+      toAmount: targetAccount
+        ? convertMinor(
+            amount,
+            account.currency,
+            targetAccount.currency,
+            DEMO_FX_RATES,
+          )
+        : null,
+      toCurrency: targetAccount?.currency ?? null,
       categoryId: config.categoryId ?? null,
       payee: config.payee,
       note: config.note ?? null,
@@ -646,9 +705,8 @@ export function createDemoData({
       kind: 'transfer',
       accountId: config.accountId,
       amount: config.amount,
+      amountCurrency: config.amountCurrency,
       toAccountId: config.toAccountId,
-      toAmount: config.amount,
-      toCurrency: target.currency,
       payee: config.payee,
       note: config.note ?? null,
       recurringId: config.recurringId ?? null,
@@ -687,7 +745,7 @@ export function createDemoData({
         kind: 'income',
         accountId: checking.id,
         categoryId: categoryId('Salary'),
-        amount: salaryRule.amount,
+        amount: 425000,
         payee: 'Northwind Studio',
         note: 'Semi-monthly salary',
         recurringId: salaryRule.id,
@@ -760,7 +818,7 @@ export function createDemoData({
       accountId: checking.id,
       categoryId: categoryId('Shopping'),
       amount: random.int(4500, 22000),
-      payee: random.pick(SHOPPING_PAYEES),
+      payee: random.pick(profile.payees.shopping),
     });
     monthlyTransaction({
       month,
@@ -828,7 +886,7 @@ export function createDemoData({
         accountId: checking.id,
         categoryId: categoryId('Fuel'),
         amount: random.int(3800, 7200),
-        payee: random.pick(FUEL_PAYEES),
+        payee: random.pick(profile.payees.fuel),
       });
     }
 
@@ -897,6 +955,9 @@ export function createDemoData({
         accountId: checking.id,
         toAccountId: brokerage.id,
         amount: 50000,
+        ...(checking.currency === 'BRL' && brokerage.currency === 'USD'
+          ? { amountCurrency: 'BRL' }
+          : {}),
         payee: 'Brokerage transfer',
       });
     }
@@ -990,7 +1051,7 @@ export function createDemoData({
       accountId: checking.id,
       categoryId: categoryId('Groceries'),
       amount: random.int(6500, 14500),
-      payee: random.pick(GROCERY_PAYEES),
+      payee: random.pick(profile.payees.grocery),
       tags: ['weekly'],
     });
   }
@@ -1006,7 +1067,7 @@ export function createDemoData({
       accountId: checking.id,
       categoryId: categoryId('Dining'),
       amount: random.int(2200, 8600),
-      payee: random.pick(DINING_PAYEES),
+      payee: random.pick(profile.payees.dining),
     });
   }
 
@@ -1021,7 +1082,7 @@ export function createDemoData({
       accountId: wallet.id,
       categoryId: categoryId('Coffee'),
       amount: random.int(350, 850),
-      payee: random.pick(COFFEE_PAYEES),
+      payee: random.pick(profile.payees.coffee),
     });
   }
 
@@ -1032,8 +1093,15 @@ export function createDemoData({
       id: nextId(),
       goalId: config.goalId,
       date: config.date,
-      amount: config.amount,
-      currency: 'USD',
+      amount: config.transactionId
+        ? transactions.find(
+            (transaction) => transaction.id === config.transactionId,
+          ).toAmount
+        : scale(
+            config.amount,
+            goals.find((goal) => goal.id === config.goalId).currency,
+          ),
+      currency: goals.find((goal) => goal.id === config.goalId).currency,
       note: config.note ?? null,
       transactionId: config.transactionId ?? null,
       createdAt,
@@ -1082,12 +1150,12 @@ export function createDemoData({
     return {
       id: nextId(),
       accountId: brokerage.id,
-      currency: 'USD',
+      currency: brokerage.currency,
       symbol: holdingSeed.symbol,
       name: holdingSeed.name,
       assetClass: holdingSeed.assetClass,
       quantity: holdingSeed.quantity,
-      avgCost: holdingSeed.avgCost,
+      avgCost: scale(holdingSeed.avgCost, brokerage.currency),
       since,
       note: null,
       createdAt,
@@ -1107,7 +1175,8 @@ export function createDemoData({
     const holdingSeed = HOLDING_SEEDS[index % HOLDING_SEEDS.length];
     const holding = holdingBySymbol.get(holdingSeed.symbol);
     const price = holdingSeed.price - random.int(0, 900);
-    const fee = index % 2 === 0 ? 0 : 99;
+    const fee = scale(index % 2 === 0 ? 0 : 99, holding.currency);
+    const scaledPrice = scale(price, holding.currency);
     const createdAt = timestampOn(date);
     activities.push({
       id: nextId(),
@@ -1115,11 +1184,11 @@ export function createDemoData({
       accountId: brokerage.id,
       date,
       type: 'buy',
-      currency: 'USD',
+      currency: holding.currency,
       quantity: holdingSeed.buyQuantity,
-      price,
+      price: scaledPrice,
       fee,
-      amount: mulRound(holdingSeed.buyQuantity, price) + fee,
+      amount: mulRound(holdingSeed.buyQuantity, scaledPrice) + fee,
       note: null,
       createdAt,
       updatedAt: createdAt,
@@ -1132,12 +1201,15 @@ export function createDemoData({
     for (let step = 5; step >= 1; step -= 1) {
       const date = dayInMonth(monthOf(addMonths(todayValue, -step)), 28);
       const price = Math.max(100, seed.price + random.int(-700, 700));
-      history.push({ date, price });
+      history.push({ date, price: scale(price, brokerage.currency) });
     }
-    history.push({ date: todayValue, price: seed.price });
+    history.push({
+      date: todayValue,
+      price: scale(seed.price, brokerage.currency),
+    });
     prices[seed.symbol] = {
-      currency: 'USD',
-      price: seed.price,
+      currency: brokerage.currency,
+      price: scale(seed.price, brokerage.currency),
       updatedAt: timestampOn(todayValue),
       source: 'demo',
       history,
@@ -1169,20 +1241,20 @@ export function createDemoData({
       month: budgetMonth,
       scopeType,
       scopeId,
-      amount,
-      currency: 'USD',
+      amount: scale(amount, profile.baseCurrency),
+      currency: profile.baseCurrency,
       createdAt,
       updatedAt: createdAt,
     };
   });
 
   const settings = {
-    currency: 'USD',
+    currency: profile.baseCurrency,
     locale: 'en-US',
     theme: 'system',
     accent: 'gold',
     firstDayOfWeek: 0,
-    fxRates: { USD: 1, BRL: 5.4 },
+    fxRates: DEMO_FX_RATES,
     onboarded: true,
   };
 

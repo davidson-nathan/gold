@@ -42,7 +42,13 @@ export function getSettings({ store }) {
  * because each stored amount names its own currency.
  */
 export async function updateSettings({ store }, patch) {
-  const changes = validate(patch ?? {}, PARTIAL_SETTINGS_SCHEMA);
+  const settingsPatch =
+    typeof patch === 'object' && patch !== null && !Array.isArray(patch)
+      ? Object.fromEntries(
+          Object.entries(patch).filter(([key]) => key !== 'demoProfile'),
+        )
+      : (patch ?? {});
+  const changes = validate(settingsPatch, PARTIAL_SETTINGS_SCHEMA);
   const deviceChanges = Object.fromEntries(
     Object.entries(changes).filter(([key]) => DEVICE_FIELDS.includes(key)),
   );
