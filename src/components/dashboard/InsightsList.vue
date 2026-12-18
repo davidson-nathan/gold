@@ -126,6 +126,12 @@ function severityFor(severity) {
   font-size: 13px;
 }
 
+@media (max-width: 1160px) {
+  .insight-message {
+    overflow-wrap: anywhere;
+  }
+}
+
 .insight-action {
   font-size: 12px;
   font-weight: 600;

@@ -281,10 +281,16 @@ function onMenu(rule, action) {
 
 .table-scroll {
   position: relative;
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+}
+
+.table-scroll table {
+  min-width: 900px;
 }
 
 .name-cell {

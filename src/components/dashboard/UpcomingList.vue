@@ -169,6 +169,32 @@ function badgeTone(days) {
   margin-left: auto;
 }
 
+@media (max-width: 1160px) {
+  .upcoming-info {
+    max-width: 100%;
+    min-width: min(160px, 100%);
+  }
+
+  .upcoming-row > :not(.upcoming-actions) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .upcoming-amount {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .upcoming-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
+
 .link-button {
   font-weight: 600;
 }

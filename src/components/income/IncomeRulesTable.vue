@@ -206,6 +206,8 @@ function onSelect(rule, id) {
 <style scoped>
 .table-scroll {
   position: relative;
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 

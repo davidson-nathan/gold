@@ -267,72 +267,146 @@ const NOT_FOUND_SCRIPT = `
   (() => Boolean(document.querySelector('[data-view="not-found"]')))()
 `;
 
-/**
- * Reports the first layout that leaves the viewport horizontally: the
- * document itself, or a visible control in the main area that is not inside a
- * horizontal scroll container (`[data-hscroll]` or an overflow-x scroller).
- */
+const RESPONSIVE_OVERFLOW_EXCLUSIONS = Object.freeze({
+  srOnly: '.sr-only',
+  chartCanvas: '[data-report-chart] canvas',
+});
+
 const RESPONSIVE_OVERFLOW_SCRIPT = `
   (() => {
     const root = document.documentElement;
-    if (root.scrollWidth > root.clientWidth) {
-      return {
-        ok: false,
-        kind: 'document',
-        element: 'documentElement',
-        detail: root.scrollWidth + ' > ' + root.clientWidth,
-      };
-    }
-    const main = document.querySelector('main');
-    if (!main) {
-      return { ok: false, kind: 'missing-main', element: 'main', detail: '' };
-    }
     const width = root.clientWidth;
-    const insideScroller = (node) => {
-      for (let current = node; current && current !== document.body; current = current.parentElement) {
-        if (current.hasAttribute && current.hasAttribute('data-hscroll')) {
-          return true;
-        }
-        const overflow = getComputedStyle(current).overflowX;
-        if (overflow === 'auto' || overflow === 'scroll') {
+    const offenders = [];
+    const main = document.querySelector('main');
+    const sidebar = document.querySelector('aside');
+    const roots = [sidebar, document.querySelector('.shell-topbar'), main].filter(Boolean);
+    const contentRect = (element, rect) => {
+      const style = getComputedStyle(element);
+      return {
+        left:
+          rect.left +
+          (parseFloat(style.borderLeftWidth) || 0) +
+          (parseFloat(style.paddingLeft) || 0),
+        right:
+          rect.right -
+          (parseFloat(style.borderRightWidth) || 0) -
+          (parseFloat(style.paddingRight) || 0),
+        top:
+          rect.top +
+          (parseFloat(style.borderTopWidth) || 0) +
+          (parseFloat(style.paddingTop) || 0),
+        bottom:
+          rect.bottom -
+          (parseFloat(style.borderBottomWidth) || 0) -
+          (parseFloat(style.paddingBottom) || 0),
+      };
+    };
+    const horizontallyInViewport = (rect) =>
+      rect.left >= 0 && rect.right <= width;
+    const hasVisibleScrollerAncestor = (node) => {
+      for (let current = node.parentElement; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (
+          (current.hasAttribute('data-hscroll') ||
+            style.overflowX === 'auto' ||
+            style.overflowX === 'scroll') &&
+          horizontallyInViewport(
+            contentRect(current, current.getBoundingClientRect()),
+          )
+        ) {
           return true;
         }
       }
       return false;
     };
-    const controls = main.querySelectorAll(
-      'a[href], button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])'
-    );
-    for (const control of controls) {
-      if (control.getClientRects().length === 0) {
-        continue;
-      }
-      const style = getComputedStyle(control);
-      if (style.display === 'none' || style.visibility === 'hidden') {
-        continue;
-      }
-      const rect = control.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) {
-        continue;
-      }
-      if (rect.left < -1 || rect.right > width + 1) {
-        if (insideScroller(control)) {
-          continue;
-        }
-        const text = (control.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
-        return {
-          ok: false,
-          kind: 'element',
-          element: control.tagName.toLowerCase(),
-          detail:
-            'left=' + Math.round(rect.left) +
-            ' right=' + Math.round(rect.right) +
-            ' viewport=' + width +
-            (text ? ' text="' + text + '"' : ''),
-        };
+    const describe = (element, rect, kind) => ({
+      kind,
+      tag: element.tagName.toLowerCase(),
+      className: typeof element.className === 'string' ? element.className : '',
+      rect: {
+        left: Math.round(rect.left),
+        top: Math.round(rect.top),
+        right: Math.round(rect.right),
+        bottom: Math.round(rect.bottom),
+        width: Math.round(rect.right - rect.left),
+        height: Math.round(rect.bottom - rect.top),
+      },
+    });
+
+    if (root.scrollWidth > root.clientWidth) {
+      offenders.push({
+        kind: 'document',
+        tag: 'documentElement',
+        className: '',
+        rect: {
+          left: 0,
+          top: 0,
+          right: root.scrollWidth,
+          bottom: root.clientHeight,
+          width: root.scrollWidth,
+          height: root.clientHeight,
+        },
+        detail: root.scrollWidth + ' > ' + root.clientWidth,
+      });
+    }
+    if (sidebar) {
+      const rect = sidebar.getBoundingClientRect();
+      if (rect.left < 0) {
+        offenders.push({
+          ...describe(sidebar, rect, 'sidebar'),
+          detail: 'sidebar left edge is below 0',
+        });
       }
     }
-    return { ok: true };
+    const visited = new Set();
+    for (const shellRoot of roots) {
+      for (const element of [shellRoot, ...shellRoot.querySelectorAll('*')]) {
+        if (visited.has(element)) continue;
+        visited.add(element);
+        if (
+          element.matches('${RESPONSIVE_OVERFLOW_EXCLUSIONS.srOnly}') ||
+          element.closest('${RESPONSIVE_OVERFLOW_EXCLUSIONS.srOnly}') ||
+          element.matches('${RESPONSIVE_OVERFLOW_EXCLUSIONS.chartCanvas}')
+        ) {
+          continue;
+        }
+        if (element.getClientRects().length === 0) continue;
+        const style = getComputedStyle(element);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        const content = contentRect(element, rect);
+        const inScroller = hasVisibleScrollerAncestor(element);
+        if (!inScroller && (content.left < 0 || content.right > width)) {
+          offenders.push(describe(element, content, 'viewport'));
+        }
+        const card = element.closest('.card');
+        if (
+          card &&
+          getComputedStyle(card).overflow === 'hidden' &&
+          !inScroller &&
+          style.textOverflow !== 'ellipsis'
+        ) {
+          const cardRect = contentRect(card, card.getBoundingClientRect());
+          if (
+            content.left < cardRect.left ||
+            content.right > cardRect.right ||
+            content.top < cardRect.top ||
+            content.bottom > cardRect.bottom
+          ) {
+            offenders.push(describe(element, content, 'card'));
+          }
+        }
+      }
+    }
+    const sidebarRect = sidebar ? sidebar.getBoundingClientRect() : null;
+    return {
+      ok: offenders.length === 0,
+      offenders,
+      sidebar: sidebarRect
+        ? { left: sidebarRect.left, width: sidebarRect.width, offscreen: sidebarRect.left < 0 }
+        : null,
+    };
   })()
 `;
 
@@ -1302,8 +1376,8 @@ async function waitForSection(browserWindow, hash) {
 }
 
 /**
- * Replays the toured routes at every responsive width and fails on the first
- * horizontal overflow. The window minimum is lowered for the sweep and
+ * Replays the toured routes at every responsive width and fails on overflow.
+ * The window minimum is lowered for the sweep and
  * restored afterwards; the content size returns to the screenshot size.
  *
  * @param {object} browserWindow window hosting the renderer
@@ -1318,6 +1392,7 @@ async function sweepResponsive(browserWindow, shotsDir, hashes) {
     : [...hashes, BOOKS_ROUTE];
   let total = 0;
   let ok = 0;
+  const failures = [];
   try {
     browserWindow.setMinimumSize(0, 0);
     for (const width of RESPONSIVE_WIDTHS) {
@@ -1351,24 +1426,50 @@ async function sweepResponsive(browserWindow, shotsDir, hashes) {
           `the ${hash} layout at ${width}px`,
         );
         if (!isPlainObject(result) || result.ok !== true) {
-          const failure = isPlainObject(result) ? result : {};
-          const element = String(failure.element ?? 'unknown element');
-          const detail = String(failure.detail ?? '').trim();
-          throw new SmokeFailure(
-            `horizontal overflow on ${hash} at ${width}px: ${element}` +
-              (detail ? ` ${detail}` : ''),
-          );
+          const offenders =
+            isPlainObject(result) && Array.isArray(result.offenders)
+              ? result.offenders
+              : [];
+          if (offenders.length === 0) {
+            failures.push(
+              `${hash} at ${width}px: probe returned an invalid result`,
+            );
+            console.error(
+              `[gold] responsive overflow route=${hash} width=${width} ` +
+                `tag=unknown class="" rect={unavailable}`,
+            );
+          }
+          for (const offender of offenders) {
+            const tag = String(offender?.tag ?? 'unknown');
+            const className = String(offender?.className ?? '');
+            const rect = isPlainObject(offender?.rect) ? offender.rect : {};
+            const bounds =
+              `left=${rect.left ?? '?'} top=${rect.top ?? '?'} ` +
+              `right=${rect.right ?? '?'} bottom=${rect.bottom ?? '?'} ` +
+              `width=${rect.width ?? '?'} height=${rect.height ?? '?'}`;
+            console.error(
+              `[gold] responsive overflow route=${hash} width=${width} ` +
+                `tag=${tag} class="${className}" rect={${bounds}}`,
+            );
+            failures.push(`${hash} at ${width}px: ${tag} ${bounds}`);
+          }
+        } else {
+          ok += 1;
         }
         await writeScreenshot(
           browserWindow,
           join(directory, `${routeSlug(hash)}.png`),
         );
-        ok += 1;
       }
     }
   } finally {
     browserWindow.setMinimumSize(minWidth, minHeight);
     browserWindow.setContentSize(SHOT_WIDTH, SHOT_HEIGHT);
+  }
+  if (failures.length > 0) {
+    throw new SmokeFailure(
+      `responsive overflow found ${failures.length} issue(s): ${failures.join('; ')}`,
+    );
   }
   return { total, ok };
 }

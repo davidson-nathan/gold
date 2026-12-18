@@ -347,7 +347,8 @@ onMounted(async () => {
       >
         <div
           v-if="trendSeries.length > 0"
-          class="chart-frame"
+          class="chart-frame chart-scroll"
+          data-hscroll
           data-report-chart="spending-trend"
           role="group"
           aria-label="Spending trend for the top categories line chart"
@@ -439,7 +440,13 @@ onMounted(async () => {
 }
 
 .table-scroll {
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
+}
+
+.data-table {
+  min-width: 560px;
 }
 
 .data-table th,
@@ -491,6 +498,12 @@ onMounted(async () => {
 
 .chart-frame {
   height: 280px;
+}
+
+.chart-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 @media (max-width: 720px) {

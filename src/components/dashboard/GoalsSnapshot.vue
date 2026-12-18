@@ -106,6 +106,24 @@ function goalTone(goal) {
   white-space: nowrap;
 }
 
+@media (max-width: 1160px) {
+  .goal-head,
+  .goal-name {
+    min-width: 0;
+  }
+
+  .goal-name {
+    flex: 1 1 160px;
+    min-width: min(160px, 100%);
+  }
+
+  .goal-amount {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 .link-button {
   font-weight: 600;
 }

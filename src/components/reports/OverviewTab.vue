@@ -237,7 +237,8 @@ onMounted(async () => {
       <div class="chart-grid">
         <Card title="Cash flow" subtitle="Income and expenses, last 12 months">
           <div
-            class="chart-frame"
+            class="chart-frame chart-scroll"
+            data-hscroll
             data-report-chart="cash-flow"
             role="group"
             aria-label="Monthly income and expenses bar chart"
@@ -258,7 +259,8 @@ onMounted(async () => {
           :subtitle="`${monthLabel(currentMonth)} to date`"
         >
           <div
-            class="chart-frame chart-frame-donut"
+            class="chart-frame chart-frame-donut chart-scroll"
+            data-hscroll
             data-report-chart="spending-donut"
             role="group"
             aria-label="Spending by category doughnut chart"
@@ -277,7 +279,8 @@ onMounted(async () => {
       <div class="chart-grid">
         <Card title="Net cash flow" subtitle="Income minus expenses">
           <div
-            class="chart-frame"
+            class="chart-frame chart-scroll"
+            data-hscroll
             data-report-chart="net"
             role="group"
             aria-label="Monthly net cash flow line chart"
@@ -398,7 +401,13 @@ onMounted(async () => {
 }
 
 .table-scroll {
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
+}
+
+.data-table {
+  min-width: 560px;
 }
 
 .chart-grid {
@@ -414,6 +423,12 @@ onMounted(async () => {
 
 .chart-frame-donut {
   height: 240px;
+}
+
+.chart-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .data-table th,

@@ -420,17 +420,21 @@ onMounted(async () => {
           />
         </Card>
 
-        <AllocationDonut
-          :allocation="portfolioData?.allocation ?? {}"
-          :currency="baseCurrency"
-        />
+        <div class="investment-chart-scroll" data-hscroll>
+          <AllocationDonut
+            :allocation="portfolioData?.allocation ?? {}"
+            :currency="baseCurrency"
+          />
+        </div>
       </div>
 
-      <PortfolioHistory
-        :items="historyItems"
-        :currency="baseCurrency"
-        :locale="locale"
-      />
+      <div class="investment-chart-scroll" data-hscroll>
+        <PortfolioHistory
+          :items="historyItems"
+          :currency="baseCurrency"
+          :locale="locale"
+        />
+      </div>
 
       <Card title="Activity ledger" subtitle="The 50 newest activities">
         <div
@@ -568,6 +572,24 @@ onMounted(async () => {
   align-items: center;
 }
 
+@media (max-width: 1160px) {
+  .view-header > div:first-child {
+    flex: 1 1 200px;
+    min-width: min(200px, 100%);
+  }
+
+  .view-actions {
+    flex: 1 1 350px;
+    min-width: min(350px, 100%);
+    justify-content: flex-end;
+  }
+
+  .view-actions > * {
+    flex: 1 1 170px;
+    min-width: min(170px, 100%);
+  }
+}
+
 .action-link {
   display: inline-flex;
   gap: var(--space-2);
@@ -648,11 +670,18 @@ onMounted(async () => {
 
 .activity-table-wrap {
   width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 
 .activity-table {
   min-width: 720px;
+}
+
+.investment-chart-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .activity-date {

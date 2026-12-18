@@ -373,4 +373,22 @@ function toggleCollapsed() {
   flex: 1;
   min-width: 0;
 }
+
+@media (max-width: 1120px) {
+  .shell-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--layout-topbar);
+  }
+
+  .shell-title {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .shell-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}
 </style>

@@ -150,6 +150,12 @@ const savingsText = computed(() =>
   }
 }
 
+@media (min-width: 1120px) and (max-width: 1160px) {
+  .month-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 584px) {
   .month-grid {
     grid-template-columns: minmax(0, 1fr);

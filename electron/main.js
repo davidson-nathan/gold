@@ -41,7 +41,7 @@ const APP_ENTRY_URL = `${APP_ORIGIN}/index.html`;
 
 const WINDOW_WIDTH = 1280;
 const WINDOW_HEIGHT = 800;
-const WINDOW_MIN_WIDTH = 1100;
+const WINDOW_MIN_WIDTH = 800;
 const WINDOW_MIN_HEIGHT = 700;
 const BACKGROUND_LIGHT = '#f4f5f7';
 const BACKGROUND_DARK = '#0e1014';

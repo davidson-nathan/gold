@@ -334,6 +334,24 @@ async function skip(ruleId) {
   align-items: start;
 }
 
+@media (max-width: 1160px) {
+  .view-header > div:first-child {
+    flex: 1 1 200px;
+    min-width: min(200px, 100%);
+  }
+
+  .view-actions {
+    flex: 1 1 220px;
+    min-width: min(220px, 100%);
+    justify-content: flex-end;
+  }
+
+  .view-actions > * {
+    flex: 1 1 170px;
+    min-width: min(170px, 100%);
+  }
+}
+
 .recent-list {
   display: flex;
   flex-direction: column;
@@ -411,6 +429,26 @@ async function skip(ruleId) {
 /* Four stat cards stay on one row, wrap to an even two by two, then stack. */
 @media (max-width: 1160px) {
   .stat-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recent-amount {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@media (min-width: 1120px) and (max-width: 1160px) {
+  .stat-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

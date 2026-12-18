@@ -113,6 +113,24 @@ function budgetTone(budget) {
   white-space: nowrap;
 }
 
+@media (max-width: 1160px) {
+  .budget-head,
+  .budget-name {
+    min-width: 0;
+  }
+
+  .budget-name {
+    flex: 1 1 160px;
+    min-width: min(160px, 100%);
+  }
+
+  .budget-amount {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 .link-button {
   font-weight: 600;
 }

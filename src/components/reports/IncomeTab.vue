@@ -232,7 +232,8 @@ onMounted(async () => {
           :subtitle="`Stacked monthly totals, last ${INCOME_MONTHS} months`"
         >
           <div
-            class="chart-frame"
+            class="chart-frame chart-scroll"
+            data-hscroll
             data-report-chart="income-stacked"
             role="group"
             aria-label="Stacked monthly income by source bar chart"
@@ -256,7 +257,8 @@ onMounted(async () => {
       >
         <div
           v-if="savingsPoints.length > 0"
-          class="chart-frame chart-frame-line"
+          class="chart-frame chart-frame-line chart-scroll"
+          data-hscroll
           data-report-chart="savings-rate"
           role="group"
           aria-label="Savings rate line chart"
@@ -328,13 +330,25 @@ onMounted(async () => {
   height: 240px;
 }
 
+.chart-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
 .data-table th,
 .data-table td {
   vertical-align: middle;
 }
 
 .table-scroll {
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
+}
+
+.data-table {
+  min-width: 480px;
 }
 
 .row-name {

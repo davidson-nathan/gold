@@ -258,7 +258,8 @@ function changeMax(minor) {
 }
 
 .filter {
-  min-width: 150px;
+  min-width: min(150px, 100%);
+  max-width: 100%;
   flex: 1 1 150px;
 }
 
@@ -275,6 +276,8 @@ function changeMax(minor) {
 }
 
 .filters-reset {
+  max-width: 100%;
+  flex: 0 1 auto;
   margin-left: auto;
 }
 </style>

@@ -601,11 +601,8 @@ onMounted(async () => {
 }
 
 .sort-control {
-  min-width: 170px;
-}
-
-.list-card {
-  overflow: visible;
+  flex: 1 1 170px;
+  min-width: min(170px, 100%);
 }
 
 .list-error {
@@ -636,5 +633,23 @@ onMounted(async () => {
 
 .pagination-range {
   font-size: 12px;
+}
+
+@media (max-width: 1160px) {
+  .view-header > div:first-child {
+    flex: 1 1 200px;
+    min-width: min(200px, 100%);
+  }
+
+  .view-actions {
+    flex: 1 1 350px;
+    min-width: min(350px, 100%);
+    justify-content: flex-end;
+  }
+
+  .view-actions > * {
+    flex: 1 1 170px;
+    min-width: min(170px, 100%);
+  }
 }
 </style>
