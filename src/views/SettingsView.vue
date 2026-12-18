@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAppStore } from '../stores/app.js';
 import AppearanceSettings from '../components/settings/AppearanceSettings.vue';
+import CategoriesPanel from '../components/settings/CategoriesPanel.vue';
 import CurrencyRatesSettings from '../components/settings/CurrencyRatesSettings.vue';
 import DataManagementPanel from '../components/settings/DataManagementPanel.vue';
 import GeneralSettings from '../components/settings/GeneralSettings.vue';
@@ -23,6 +24,7 @@ const SECTIONS = Object.freeze([
   { id: 'general', label: 'General', icon: 'sliders-horizontal' },
   { id: 'appearance', label: 'Appearance', icon: 'sun' },
   { id: 'currency', label: 'Currency and rates', icon: 'circle-dollar-sign' },
+  { id: 'categories', label: 'Categories', icon: 'tag' },
   { id: 'data', label: 'Data', icon: 'database' },
 ]);
 
@@ -98,6 +100,9 @@ function setSection(id) {
         </div>
         <div v-show="section === 'currency'" class="settings-pane">
           <CurrencyRatesSettings />
+        </div>
+        <div v-show="section === 'categories'" class="settings-pane">
+          <CategoriesPanel />
         </div>
         <div v-show="section === 'data'" class="settings-pane">
           <DataManagementPanel />

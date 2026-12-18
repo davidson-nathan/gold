@@ -85,9 +85,21 @@ const scopeTypeEntries = computed(() =>
   ),
 );
 
+/**
+ * Categories that accept a new budget. Archived ones are left out, except
+ * the one the prefill selects so the scope keeps showing its own category.
+ */
+const selectableCategories = computed(() => {
+  const prefilledId =
+    props.prefill?.scopeType === 'category' ? props.prefill.scopeId : null;
+  return props.categories.filter(
+    (category) => !category.archived || category.id === prefilledId,
+  );
+});
+
 const groups = computed(() => {
   const names = new Set();
-  for (const category of props.categories) {
+  for (const category of selectableCategories.value) {
     if (category.group && !groupScopes.value.has(category.group)) {
       names.add(category.group);
     }
@@ -97,7 +109,7 @@ const groups = computed(() => {
 
 const scopeEntries = computed(() => {
   if (scopeType.value === 'category') {
-    return props.categories
+    return selectableCategories.value
       .filter((category) => !categoryScopes.value.has(category.id))
       .map((category) => ({ id: category.id, label: category.name }));
   }

@@ -60,12 +60,19 @@ const accountEntries = computed(() =>
   })),
 );
 
-const categoryEntries = computed(() =>
-  props.categories.map((category) => ({
-    id: category.id,
-    label: `${category.name} (${category.kind})`,
-  })),
-);
+/**
+ * Archived categories are left out, except the one the filter currently
+ * selects so the select keeps showing it.
+ */
+const categoryEntries = computed(() => {
+  const selected = props.filters.categoryId;
+  return props.categories
+    .filter((category) => !category.archived || category.id === selected)
+    .map((category) => ({
+      id: category.id,
+      label: `${category.name} (${category.kind})`,
+    }));
+});
 
 const preset = computed(() => props.filters.preset || 'all');
 

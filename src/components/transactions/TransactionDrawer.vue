@@ -109,17 +109,35 @@ const crossCurrency = computed(
     sourceCurrency.value !== targetCurrency.value,
 );
 
+/**
+ * The category stored on the edited transaction while it is archived. It
+ * stays selectable so the record keeps showing its own category; every other
+ * archived category is left out of the picker.
+ */
+const retainedCategory = computed(() => {
+  const id = props.transaction?.categoryId;
+  if (!id) {
+    return null;
+  }
+  const category = props.categories.find((entry) => entry.id === id);
+  return category?.archived ? category : null;
+});
+
 const categoryEntries = computed(() => {
   const kind = form.kind;
   const needle = categorySearch.value.trim().toLowerCase();
-  return props.categories
-    .filter(
-      (category) =>
-        !category.archived &&
-        (kind === 'income'
-          ? category.kind === 'income'
-          : category.kind === 'expense'),
-    )
+  const matchesKind = (category) =>
+    kind === 'income'
+      ? category.kind === 'income'
+      : category.kind === 'expense';
+  const retained = retainedCategory.value;
+  const offered = [
+    ...props.categories.filter(
+      (category) => !category.archived && matchesKind(category),
+    ),
+    ...(retained && matchesKind(retained) ? [retained] : []),
+  ];
+  return offered
     .filter(
       (category) => !needle || category.name.toLowerCase().includes(needle),
     )

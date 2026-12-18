@@ -4,9 +4,10 @@
  * The check proves the pieces every later feature relies on: the renderer
  * loaded, the renderer itself reaches the loopback API, `node:sqlite` opens
  * a database inside Electron's Node, the renderer cannot reach the internet,
- * the application shell reports the connected state, every sidebar route and
- * the not-found page render, the toured routes stay inside the window at the
- * responsive widths, and no error reached the console. It ends by
+ * the application shell reports the connected state, every sidebar route, the
+ * categories section of the settings and the not-found page render, the
+ * toured routes stay inside the window at the responsive widths, and no
+ * error reached the console. It ends by
  * printing one `GOLD_SMOKE_OK` or `GOLD_SMOKE_FAIL` line and exiting the
  * process, after closing the server.
  *
@@ -329,6 +330,81 @@ const SETTINGS_PROBE_SCRIPT = `
     offline: Boolean(document.querySelector('[data-offline-note]')),
     text: document.body ? document.body.textContent : '',
   }))()
+`;
+
+/**
+ * Settings sections toured and swept next to the sidebar links, each with the
+ * element that must be shown. A query-only change keeps the same route path,
+ * so the route state alone cannot tell when the view switched sections.
+ *
+ * @type {ReadonlyArray<{ hash: string, selector: string }>}
+ */
+const SECTION_ROUTES = Object.freeze([
+  {
+    hash: '#/settings?section=categories',
+    selector: '[data-settings-section="categories"]',
+  },
+]);
+
+/** The categories section, the one the check below verifies in detail. */
+const CATEGORY_SETTINGS_ROUTE = SECTION_ROUTES[0];
+
+/**
+ * Page script reporting whether the element matching `selector` is laid out,
+ * which tells the shown settings section from the ones a hidden pane keeps in
+ * the document.
+ *
+ * @param {string} selector CSS selector of the section
+ * @returns {string} page script resolving to a boolean
+ */
+function sectionVisibleScript(selector) {
+  return `
+    (() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      return Boolean(element) && element.getClientRects().length > 0;
+    })()
+  `;
+}
+
+/**
+ * Reads the categories section of the settings through the renderer: whether
+ * it is shown, how many category rows it lists, and how many of the default
+ * categories the API returns are among the listed names.
+ */
+const CATEGORY_SETTINGS_SCRIPT = `
+  (async () => {
+    const section = document.querySelector('[data-settings-section="categories"]');
+    const listed = section
+      ? Array.from(section.querySelectorAll('[data-category-row]')).map((row) =>
+          String(row.getAttribute('data-category-name') || '').trim()
+        )
+      : [];
+    const info = await window.gold.serverInfo();
+    const response = await fetch(
+      'http://127.0.0.1:' + Number(info.port) + '/api/categories',
+      {
+        headers: {
+          accept: 'application/json',
+          authorization: 'Bearer ' + info.token,
+        },
+        cache: 'no-store',
+      }
+    );
+    const body = response.ok ? await response.json() : null;
+    const items = body && Array.isArray(body.items) ? body.items : [];
+    const defaults = items
+      .filter((item) => item && item.isDefault && !item.archived)
+      .map((item) => String(item.name || '').trim());
+    const names = new Set(listed);
+    return {
+      present: Boolean(section),
+      visible: Boolean(section) && section.getClientRects().length > 0,
+      loading: Boolean(section) && section.hasAttribute('data-loading'),
+      rows: listed.length,
+      defaults: defaults.length,
+      listedDefaults: defaults.filter((name) => names.has(name)).length,
+    };
+  })()
 `;
 
 const SAMPLE_PANEL_SCRIPT = `
@@ -1013,6 +1089,27 @@ async function captureRoute(
 }
 
 /**
+ * Waits until the settings section of a toured query route is shown. The
+ * sidebar links render a view of their own and need no wait.
+ *
+ * @param {object} browserWindow window hosting the renderer
+ * @param {string} hash route hash of the section route
+ * @returns {Promise<void>}
+ */
+async function waitForSection(browserWindow, hash) {
+  const route = SECTION_ROUTES.find((entry) => entry.hash === hash);
+  if (!route) {
+    return;
+  }
+  await waitForValue(
+    browserWindow,
+    sectionVisibleScript(route.selector),
+    `the section of ${hash}`,
+    (value) => value === true,
+  );
+}
+
+/**
  * Replays the toured routes at every responsive width and fails on the first
  * horizontal overflow. The window minimum is lowered for the sweep and
  * restored afterwards; the content size returns to the screenshot size.
@@ -1036,6 +1133,7 @@ async function sweepResponsive(browserWindow, shotsDir, hashes) {
       for (const hash of hashes) {
         total += 1;
         await visitRoute(browserWindow, hash);
+        await waitForSection(browserWindow, hash);
         const result = await evaluate(
           browserWindow,
           RESPONSIVE_OVERFLOW_SCRIPT,
@@ -1110,7 +1208,8 @@ async function visitRoute(browserWindow, hash) {
 }
 
 /**
- * Visits every sidebar link and screenshots it.
+ * Visits every sidebar link and the settings sections, and screenshots each.
+ * The returned hashes are the swept routes.
  *
  * @returns {Promise<{ routes: number, ok: number, hashes: string[] }>}
  *   discovered links, how many completed and the toured hashes
@@ -1121,19 +1220,19 @@ async function tourRoutes(browserWindow, shotsDir) {
     NAV_LINKS_SCRIPT,
     'the sidebar links',
   );
-  const hashes = Array.isArray(discovered)
-    ? [
-        ...new Set(
-          discovered.filter(
-            (href) => typeof href === 'string' && href.startsWith('#/'),
-          ),
-        ),
-      ]
+  const links = Array.isArray(discovered)
+    ? discovered.filter(
+        (href) => typeof href === 'string' && href.startsWith('#/'),
+      )
     : [];
+  const hashes = [
+    ...new Set([...links, ...SECTION_ROUTES.map((route) => route.hash)]),
+  ];
 
   let ok = 0;
   for (const hash of hashes) {
     await visitRoute(browserWindow, hash);
+    await waitForSection(browserWindow, hash);
     await captureRoute(browserWindow, hash, shotsDir);
     ok += 1;
   }
@@ -1156,6 +1255,36 @@ async function visitNotFound(browserWindow, shotsDir) {
     );
   }
   await captureRoute(browserWindow, '#/nope', shotsDir);
+}
+
+/**
+ * Visits the categories section of the settings, requires it to be the shown
+ * section and checks that every default category the API returns is listed.
+ *
+ * @param {object} browserWindow window hosting the renderer
+ * @returns {Promise<string>} probe result
+ */
+async function checkCategorySettings(browserWindow) {
+  await visitRoute(browserWindow, CATEGORY_SETTINGS_ROUTE.hash);
+  const state = await waitForValue(
+    browserWindow,
+    CATEGORY_SETTINGS_SCRIPT,
+    'the categories settings section',
+    (value) =>
+      isPlainObject(value) && value.loading === false && value.rows > 0,
+  );
+  if (state.present !== true || state.visible !== true) {
+    throw new SmokeFailure(
+      'the settings view did not show the categories section',
+    );
+  }
+  if (!(state.defaults > 0) || state.listedDefaults !== state.defaults) {
+    throw new SmokeFailure(
+      `the categories section lists ${String(state.listedDefaults)} of ` +
+        `${String(state.defaults)} default categories`,
+    );
+  }
+  return 'ok';
 }
 
 /**
@@ -1687,6 +1816,9 @@ async function executeChecks({
   await mkdir(shotsDir, { recursive: true });
 
   const tour = await tourRoutes(browserWindow, shotsDir);
+  // Runs before the not-found visit because the tour leaves the categories
+  // section open, so the check reads it without another navigation.
+  const categories = await checkCategorySettings(browserWindow);
   await visitNotFound(browserWindow, shotsDir);
   const responsive = await sweepResponsive(
     browserWindow,
@@ -1789,6 +1921,7 @@ async function executeChecks({
     `probeCspRefusals=${block.cspRefusals}`,
     `probeMessages=${probeEntries.length}`,
     'notFound=ok',
+    `categoriesSettings=${categories}`,
     `routes=${tour.routes} ok=${tour.ok}`,
     `responsive=${responsive.total} ok=${responsive.ok}`,
     `transactionForm=${transactions.form}`,
