@@ -161,6 +161,16 @@ export const api = {
     move: (month, body) => post(`/api/budgets/${segment(month)}/move`, body),
   },
 
+  forecast: {
+    get: (month) => read('/api/forecast', { month }),
+    whatIf: (body, month) =>
+      request('/api/forecast/what-if', {
+        method: 'POST',
+        body,
+        ...(month === undefined ? {} : { query: { month } }),
+      }),
+  },
+
   goals: {
     list: (query) => readPage('/api/goals', query),
     create: (body) => create('/api/goals', body),

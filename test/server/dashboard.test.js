@@ -406,7 +406,7 @@ describe('dashboard aggregate', () => {
 
   it('serves the dashboard insights from the same rules as /api/insights', async () => {
     const data = createEmptyStore();
-    for (let index = 0; index < 6; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       data.accounts.push(
         account({
           id: cardId(index),
@@ -421,14 +421,33 @@ describe('dashboard aggregate', () => {
         }),
       );
     }
+    data.accounts.push(account({ initialBalance: 10000 }));
+    data.budgets.push({
+      id: BUDGET_ID,
+      month: JUNE,
+      scopeType: 'category',
+      scopeId: GROCERIES.id,
+      amount: 5000,
+      currency: 'USD',
+      createdAt: TIMESTAMP,
+      updatedAt: TIMESTAMP,
+    });
+    data.transactions.push(transaction({ amount: 6000 }));
+    data.goals.push(goal({ targetAmount: 100 }));
+    data.contributions.push(contribution({ amount: 100 }));
 
     await withServer(data, async (server) => {
       const standalone = await server.api('/api/insights');
       const dashboard = await server.api('/api/dashboard');
 
-      assert.equal(standalone.body.length, 6);
+      assert.ok(standalone.body.length > 5);
       assert.equal(dashboard.body.insights.length, 5);
       assert.deepEqual(dashboard.body.insights, standalone.body.slice(0, 5));
+      assert.ok(
+        dashboard.body.insights.some(
+          (item) => item.id === 'forecast-overspend',
+        ),
+      );
     });
   });
 
@@ -446,6 +465,34 @@ describe('dashboard aggregate', () => {
 });
 
 describe('insight rules', () => {
+  it('warns once for each budget projected below zero', async () => {
+    const data = createEmptyStore();
+    data.accounts.push(account({ initialBalance: 100000 }));
+    data.budgets.push({
+      id: BUDGET_ID,
+      month: JUNE,
+      scopeType: 'category',
+      scopeId: GROCERIES.id,
+      amount: 5000,
+      currency: 'USD',
+      createdAt: TIMESTAMP,
+      updatedAt: TIMESTAMP,
+    });
+    data.transactions.push(transaction({ amount: 6000 }));
+
+    await withServer(data, async (server) => {
+      const { body } = await server.api('/api/insights');
+      const forecasts = body.filter((item) => item.id === 'forecast-overspend');
+
+      assert.equal(forecasts.length, 1);
+      assert.equal(forecasts[0].severity, 'warning');
+      assert.deepEqual(forecasts[0].action, {
+        label: 'View budgets',
+        route: '/budgets',
+      });
+    });
+  });
+
   it('warns when card utilization is above 30 percent', async () => {
     const data = createEmptyStore();
     data.accounts.push(

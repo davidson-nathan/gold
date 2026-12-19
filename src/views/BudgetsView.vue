@@ -11,6 +11,7 @@ import { useToast } from '../composables/useToast.js';
 import BudgetEditor from '../components/budgets/BudgetEditor.vue';
 import MoveBudgetModal from '../components/budgets/MoveBudgetModal.vue';
 import BudgetRow from '../components/budgets/BudgetRow.vue';
+import WhatIfDrawer from '../components/budgets/WhatIfDrawer.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -40,6 +41,7 @@ const editorOpen = ref(false);
 const editorPrefill = ref(null);
 const moveOpen = ref(false);
 const moveSource = ref(null);
+const whatIfOpen = ref(false);
 
 /**
  * @param {unknown} value raw query value
@@ -374,6 +376,9 @@ onMounted(async () => {
           <Icon name="plus" :size="16" />
           Add budget
         </Button>
+        <Button variant="secondary" @click="whatIfOpen = true">
+          What if
+        </Button>
       </div>
     </header>
 
@@ -534,6 +539,11 @@ onMounted(async () => {
       :items="items"
       @close="closeMove"
       @moved="onBudgetMoved"
+    />
+    <WhatIfDrawer
+      :open="whatIfOpen"
+      :month="month"
+      @close="whatIfOpen = false"
     />
   </section>
 </template>

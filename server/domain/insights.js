@@ -8,6 +8,7 @@ import {
   today as todayOf,
 } from './dates.js';
 import { goalMetrics } from './goals.js';
+import { projectedBudgets } from './forecast.js';
 import { accountBalances } from './ledger.js';
 import { currencyExponent, fromMinor, toBase } from './money.js';
 import { expand } from './recurring.js';
@@ -159,6 +160,23 @@ export function budgetProjectionRule(store, settings, now = new Date()) {
   return results;
 }
 
+/** Warns when a budget's month-end forecast exceeds its allowance. */
+export function forecastOverspendRule(store, settings, now = new Date()) {
+  const month = monthOf(resolveToday(now));
+  const { items } = projectedBudgets(store, month, settings, now);
+  return items
+    .filter((item) => item.projectedRemaining < 0)
+    .map((item) =>
+      insight(
+        'forecast-overspend',
+        'warning',
+        `${item.scopeName} budget is projected to overspend`,
+        `Projected spending exceeds the budget by ${formatMoney(-item.projectedRemaining, settings.currency)} ${settings.currency}.`,
+        { label: 'View budgets', route: '/budgets' },
+      ),
+    );
+}
+
 /**
  * Subscriptions whose latest amount history entry is below the current
  * amount, meaning the price was raised.
@@ -287,6 +305,7 @@ export const INSIGHT_RULES = Object.freeze([
   subscriptionIncreaseRule,
   goalStatusRule,
   duplicateTransactionsRule,
+  forecastOverspendRule,
 ]);
 
 /**

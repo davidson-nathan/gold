@@ -7,7 +7,8 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 ## Features
 
 - **Dashboard**: net worth with 30-day change and per-currency breakdown, month summary, net worth
-  trend, recent transactions, upcoming bills, budget and goal snapshots, insights.
+  trend, recent transactions, upcoming bills, budget and goal snapshots, insights including budget
+  overspend warnings, and a spending forecast with projected month-end expenses and liquid balance.
 - **Transactions**: filterable, sortable, paginated ledger; create, edit, duplicate, clear and
   delete; cross-currency transfers with an explicit destination amount; typing a payee in the
   drawer suggests a category from a saved payee rule or the most used category, with an

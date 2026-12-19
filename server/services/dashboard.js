@@ -3,7 +3,11 @@ import { addDays, monthOf, today as todayOf } from '../domain/dates.js';
 import { goalMetrics } from '../domain/goals.js';
 import { MAX_DASHBOARD_INSIGHTS, runInsightRules } from '../domain/insights.js';
 import { priceAt, quantityAt } from '../domain/investments.js';
-import { accountBalances, netWorthParts } from '../domain/ledger.js';
+import {
+  accountBalances,
+  CASH_ACCOUNT_TYPES,
+  netWorthParts,
+} from '../domain/ledger.js';
 import { mulRound, toBase } from '../domain/money.js';
 import { cashFlowReport, netWorthHistory } from '../domain/reports.js';
 import { upcoming } from './recurring.js';
@@ -23,8 +27,6 @@ const UPCOMING_DAYS = 14;
 const NEAR_LIMIT_COUNT = 4;
 const HISTORY_MONTHS = 12;
 const CHANGE_WINDOW_DAYS = 30;
-const CASH_ACCOUNT_TYPES = new Set(['checking', 'savings', 'cash', 'other']);
-
 function resolveToday(now) {
   return todayOf(typeof now === 'function' ? now() : now);
 }

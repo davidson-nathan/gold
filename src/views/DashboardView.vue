@@ -9,6 +9,7 @@ import { useDate } from '../composables/useDate.js';
 import { useMoney } from '../composables/useMoney.js';
 import { useToast } from '../composables/useToast.js';
 import BudgetsSnapshot from '../components/dashboard/BudgetsSnapshot.vue';
+import ForecastCard from '../components/dashboard/ForecastCard.vue';
 import GoalsSnapshot from '../components/dashboard/GoalsSnapshot.vue';
 import InsightsList from '../components/dashboard/InsightsList.vue';
 import MonthSummary from '../components/dashboard/MonthSummary.vue';
@@ -272,6 +273,7 @@ async function skip(ruleId) {
       </div>
 
       <div class="dashboard-grid">
+        <ForecastCard />
         <BudgetsSnapshot :budgets="dashboard.budgetsNearLimit" />
         <GoalsSnapshot :goals="dashboard.goals" />
       </div>

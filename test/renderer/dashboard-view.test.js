@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
+  forecast: { get: vi.fn() },
   recurring: { post: vi.fn(), skip: vi.fn() },
 }));
 
@@ -125,6 +126,20 @@ const EMPTY = {
   insights: [],
 };
 
+const FORECAST = {
+  month: '2026-12',
+  currency: 'USD',
+  expenses: {
+    spent: 320000,
+    committed: 150000,
+    runRate: 10000,
+    projected: 480000,
+    daysLeft: 15,
+  },
+  liquid: { current: 300000, projected: 275000 },
+  budgets: { month: '2026-12', currency: 'USD', items: [], unbudgeted: [] },
+};
+
 function makeRouter() {
   return createRouter({
     history: createMemoryHistory(),
@@ -171,6 +186,7 @@ beforeEach(() => {
   api.recurring.post.mockResolvedValue({});
   api.recurring.skip.mockResolvedValue({});
   api.dashboard.get.mockResolvedValue(DASHBOARD);
+  api.forecast.get.mockResolvedValue(FORECAST);
 });
 
 describe('DashboardView', () => {
@@ -218,6 +234,36 @@ describe('DashboardView', () => {
       '$1,500.00',
     );
     expect(wrapper.get('[data-month="savings-rate"]').text()).toBe('36.0%');
+  });
+
+  it('renders projected expenses and liquid balance', async () => {
+    const wrapper = await mountView();
+
+    expect(wrapper.get('[data-forecast="expenses"]').text()).toContain(
+      '$4,800.00',
+    );
+    expect(wrapper.get('[data-forecast="liquid"]').text()).toContain(
+      '$2,750.00',
+    );
+  });
+
+  it('renders zero forecasts without an error for an empty store', async () => {
+    api.forecast.get.mockResolvedValue({
+      ...FORECAST,
+      expenses: {
+        spent: 0,
+        committed: 0,
+        runRate: 0,
+        projected: 0,
+        daysLeft: 31,
+      },
+      liquid: { current: 0, projected: 0 },
+    });
+    const wrapper = await mountView(EMPTY);
+
+    expect(wrapper.get('[data-forecast="expenses"]').text()).toContain('$0.00');
+    expect(wrapper.get('[data-forecast="liquid"]').text()).toContain('$0.00');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 
   it('links recent transactions to their edit routes', async () => {

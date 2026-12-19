@@ -440,10 +440,19 @@ const WELCOME_START_FRESH_SCRIPT = `
 `;
 
 const DASHBOARD_PROBE_SCRIPT = `
-  (() => ({
-    netWorth: Boolean(document.querySelector('[data-stat="net-worth"]')),
-    byCurrency: document.querySelectorAll('[data-by-currency]').length,
-  }))()
+  (() => {
+    const forecastText = (kind) => {
+      const element = document.querySelector('[data-forecast="' + kind + '"]');
+      const amount = element ? element.querySelector('strong') : null;
+      return amount ? amount.textContent.trim() : null;
+    };
+    return {
+      netWorth: Boolean(document.querySelector('[data-stat="net-worth"]')),
+      byCurrency: document.querySelectorAll('[data-by-currency]').length,
+      forecastExpenses: forecastText('expenses'),
+      forecastLiquid: forecastText('liquid'),
+    };
+  })()
 `;
 
 const INVESTMENTS_PROBE_SCRIPT = `
@@ -1846,7 +1855,8 @@ async function checkCardViews(browserWindow, fresh) {
 /**
  * Visits the dashboard, asserts the net worth stat and the per-currency line,
  * and captures the dashboard screenshot. A fresh empty run only asserts the
- * net worth stat because it holds a single currency.
+ * net worth stat because it holds a single currency, plus the zero forecast
+ * figures of the empty book.
  *
  * @param {object} browserWindow window hosting the renderer
  * @param {string} shotsDir directory of the screenshots
@@ -1862,11 +1872,24 @@ async function checkDashboard(browserWindow, shotsDir, fresh) {
     (value) =>
       isPlainObject(value) &&
       value.netWorth === true &&
-      (fresh || value.byCurrency > 0),
+      (fresh || value.byCurrency > 0) &&
+      (!fresh ||
+        (value.forecastExpenses === '$0.00' &&
+          value.forecastLiquid === '$0.00')),
   );
   if (!accepted.netWorth) {
     throw new SmokeFailure(
       'the dashboard rendered no [data-stat="net-worth"] element',
+    );
+  }
+  if (fresh && accepted.forecastExpenses !== '$0.00') {
+    throw new SmokeFailure(
+      'the fresh dashboard did not render [data-forecast="expenses"] as $0.00',
+    );
+  }
+  if (fresh && accepted.forecastLiquid !== '$0.00') {
+    throw new SmokeFailure(
+      'the fresh dashboard did not render [data-forecast="liquid"] as $0.00',
     );
   }
   await captureRoute(browserWindow, '#/dashboard', shotsDir);

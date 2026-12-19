@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   },
   categories: { list: vi.fn() },
   accounts: { list: vi.fn() },
+  forecast: { whatIf: vi.fn() },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
@@ -115,6 +116,10 @@ beforeEach(() => {
   api.budgets.replace.mockResolvedValue(makeResponse());
   api.budgets.copyPrevious.mockResolvedValue(makeResponse());
   api.budgets.move.mockResolvedValue(makeResponse());
+  api.forecast.whatIf.mockResolvedValue({
+    before: { currency: 'USD', liquid: { projected: 30000 } },
+    after: { currency: 'USD', liquid: { projected: 25000 } },
+  });
 });
 
 afterEach(() => {
@@ -430,5 +435,48 @@ describe('BudgetsView', () => {
 
     expect(wrapper.text()).toContain('No budgets yet');
     expect(wrapper.text()).toContain('Add first budget');
+  });
+
+  it('submits a what-if expense for the shown month and shows the result', async () => {
+    api.accounts.list.mockResolvedValue({
+      items: [
+        {
+          id: 'account-checking',
+          name: 'Checking',
+          currency: 'USD',
+          type: 'checking',
+        },
+      ],
+    });
+    const { wrapper } = await mountView();
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'What if')
+      .trigger('click');
+    await selectByLabel(wrapper, 'Account').setValue('account-checking');
+    await selectByLabel(wrapper, 'Expense category').setValue('cat-1');
+    await wrapper.get('input[aria-label="Amount"]').setValue('50.00');
+    await wrapper.get('input[type="date"]').setValue('2026-12-18');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Calculate')
+      .trigger('click');
+    await flushPromises();
+
+    expect(api.forecast.whatIf).toHaveBeenCalledTimes(1);
+    expect(api.forecast.whatIf).toHaveBeenCalledWith(
+      {
+        amount: 5000,
+        currency: 'USD',
+        accountId: 'account-checking',
+        categoryId: 'cat-1',
+        date: '2026-12-18',
+      },
+      '2026-12',
+    );
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('$300.00');
+    expect(wrapper.text()).toContain('$250.00');
   });
 });

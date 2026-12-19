@@ -20,6 +20,10 @@ const ASSET_ACCOUNT_TYPES = new Set([
  */
 const LIABILITY_ACCOUNT_TYPES = new Set(['credit', 'loan']);
 
+export const CASH_ACCOUNT_TYPES = Object.freeze(
+  new Set(['checking', 'savings', 'cash', 'other']),
+);
+
 /**
  * Transaction statuses that do not move money. Schema version 1 stores
  * `cleared` or `pending`; `cancelled` and `void` are tolerated so a future
