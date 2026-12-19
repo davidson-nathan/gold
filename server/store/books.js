@@ -77,6 +77,10 @@ async function initializeStore(store) {
     throw new Error(
       `The store at ${store.dbPath} cannot be opened without settings.`,
     );
+  } else if (!Object.hasOwn(store.data, 'categoryRules')) {
+    await store.update((draft) => {
+      draft.categoryRules = [];
+    });
   }
 }
 

@@ -19,6 +19,8 @@ const CUSTOM_CATEGORY_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BUDGET_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const UNKNOWN_ACCOUNT_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const SAMPLE_BATCH_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const CATEGORY_RULE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const UNKNOWN_CATEGORY_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const TEST_HOST = '127.0.0.1';
 
 const PROTECTED_ENDPOINTS = Object.freeze([
@@ -94,6 +96,18 @@ function customCategory(overrides = {}) {
     icon: 'tag',
     archived: false,
     isDefault: false,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function categoryRule(categoryId = CUSTOM_CATEGORY_ID, overrides = {}) {
+  return {
+    id: CATEGORY_RULE_ID,
+    payee: 'Example Payee',
+    kind: 'expense',
+    categoryId,
     createdAt: TIMESTAMP,
     updatedAt: TIMESTAMP,
     ...overrides,
@@ -494,7 +508,12 @@ describe('categories API', () => {
         createdAt: NOW().toISOString(),
         updatedAt: NOW().toISOString(),
       }),
-      inUse: { transactions: 0, budgets: 0, recurring: 0 },
+      inUse: {
+        transactions: 0,
+        budgets: 0,
+        recurring: 0,
+        categoryRules: 0,
+      },
     });
   });
 
@@ -516,6 +535,9 @@ describe('categories API', () => {
               budget.scopeType === 'category' && budget.scopeId === item.id,
           ).length,
           recurring: data.recurring.filter(
+            (rule) => rule.categoryId === item.id,
+          ).length,
+          categoryRules: data.categoryRules.filter(
             (rule) => rule.categoryId === item.id,
           ).length,
         },
@@ -757,6 +779,45 @@ describe('category deletion guards', () => {
     );
   });
 
+  it('rejects deletion when only a category rule references the category', async () => {
+    await expectInUse(
+      demoWithCategory((data) => {
+        data.categoryRules.push(categoryRule());
+      }),
+      'categoryRules',
+    );
+  });
+
+  it('rejects a kind change when a category rule references the category', async () => {
+    const server = await startTestServer({
+      dataset: demoWithCategory((data) => {
+        data.categoryRules.push(categoryRule());
+      }),
+      now: NOW,
+    });
+
+    try {
+      const response = await server.api(
+        `/api/categories/${CUSTOM_CATEGORY_ID}`,
+        { method: 'PUT', body: { kind: 'income' } },
+      );
+
+      assert.equal(response.status, 409);
+      assert.equal(response.body.error.code, 'IN_USE');
+      assert.deepEqual(detailFields(response), ['categoryRules']);
+      assert.equal(response.body.error.details[0].count, 1);
+
+      const list = await server.api('/api/categories');
+      const category = list.body.items.find(
+        (item) => item.id === CUSTOM_CATEGORY_ID,
+      );
+      assert.equal(category.kind, 'expense');
+      assert.equal(category.inUse.categoryRules, 1);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('refuses to delete a default category that nothing references', async () => {
     const server = await startTestServer({
       dataset: () => createEmptyStore(),
@@ -771,6 +832,7 @@ describe('category deletion guards', () => {
         transactions: 0,
         budgets: 0,
         recurring: 0,
+        categoryRules: 0,
       });
 
       const response = await server.api(`/api/categories/${seeded.id}`, {
@@ -900,6 +962,7 @@ describe('export and import', () => {
       holdings: exported.body.data.holdings.length,
       activities: exported.body.data.activities.length,
       sampleBatches: 1,
+      categoryRules: exported.body.data.categoryRules.length,
       prices: Object.keys(exported.body.data.prices).length,
     });
 
@@ -945,6 +1008,20 @@ describe('export and import', () => {
     assert.deepEqual(current.body.data, exported.body.data);
   });
 
+  it('rejects a category rule with an unknown category', async () => {
+    const invalid = structuredClone(exported.body.data);
+    invalid.categoryRules.push(categoryRule(UNKNOWN_CATEGORY_ID));
+
+    const result = await server.api('/api/import', {
+      method: 'POST',
+      body: { schemaVersion: 1, data: invalid },
+    });
+
+    assert.equal(result.status, 422);
+    assert.equal(result.body.error.code, 'UNPROCESSABLE');
+    assert.ok(detailFields(result).includes('categoryRules[0].categoryId'));
+  });
+
   it('rejects a currency mismatch and leaves the store unchanged', async () => {
     const invalid = structuredClone(exported.body.data);
     invalid.accounts[0].currency = 'BRL';
@@ -981,6 +1058,20 @@ describe('export and import', () => {
 
     const current = await server.api('/api/export');
     assert.deepEqual(current.body.data, exported.body.data);
+  });
+
+  it('imports a store without categoryRules as an empty collection', async () => {
+    const legacy = structuredClone(exported.body);
+    delete legacy.data.categoryRules;
+
+    const result = await server.api('/api/import', {
+      method: 'POST',
+      body: legacy,
+    });
+
+    assert.equal(result.status, 200);
+    const current = await server.api('/api/export');
+    assert.deepEqual(current.body.data.categoryRules, []);
   });
 
   it('rejects a payload without data', async () => {
@@ -1253,6 +1344,34 @@ describe('reset and demo', () => {
 });
 
 describe('data persistence', () => {
+  it('opens a book without categoryRules and accepts a write', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'gold-meta-category-rules-'));
+    let server;
+
+    try {
+      const legacy = createEmptyStore();
+      delete legacy.categoryRules;
+      const store = await openStore({ dataDir, now: NOW });
+      await store.replace(legacy);
+      await store.close();
+
+      server = await startTestServer({ dataDir, now: NOW });
+      const exported = await server.api('/api/export');
+      assert.equal(exported.status, 200);
+      assert.deepEqual(exported.body.data.categoryRules, []);
+
+      const update = await server.api('/api/settings', {
+        method: 'PUT',
+        body: { locale: 'pt-BR' },
+      });
+      assert.equal(update.status, 200);
+      assert.equal(update.body.locale, 'pt-BR');
+    } finally {
+      await server?.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('reopens with the state committed by every mutating call', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'gold-meta-persist-'));
     let categoryId;

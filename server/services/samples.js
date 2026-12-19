@@ -496,6 +496,9 @@ function removeBatches(draft, batches) {
           !removedBudgetIds.has(item.id) &&
           item.scopeType === 'category' &&
           item.scopeId === category.id,
+      ) ||
+      (draft.categoryRules ?? []).some(
+        (item) => item.categoryId === category.id,
       );
     if (referenced) {
       keptCategories += 1;

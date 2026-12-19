@@ -12,6 +12,11 @@ const api = vi.hoisted(() => ({
     remove: vi.fn(),
     payees: vi.fn(),
   },
+  categorization: {
+    suggest: vi.fn(),
+    saveRule: vi.fn(),
+    removeRule: vi.fn(),
+  },
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn() },
@@ -94,6 +99,18 @@ beforeEach(() => {
   api.transactions.create.mockReset();
   api.transactions.create.mockResolvedValue({ id: 'created' });
   api.transactions.payees.mockResolvedValue({ items: [] });
+  api.categorization.suggest.mockResolvedValue({
+    categoryId: null,
+    source: null,
+    rule: null,
+  });
+  api.categorization.saveRule.mockResolvedValue({
+    id: 'rule-1',
+    payee: 'Corner Market',
+    kind: 'expense',
+    categoryId: 'category-food',
+  });
+  api.categorization.removeRule.mockResolvedValue(undefined);
   api.transactions.list.mockResolvedValue({
     items: [],
     page: 1,
@@ -202,6 +219,24 @@ describe('TransactionDrawer', () => {
     credit: [USD_CARD],
     savings: [BRL_SAVINGS],
   };
+  const categories = [
+    { id: 'category-food', name: 'Food', kind: 'expense', archived: false },
+    { id: 'category-home', name: 'Home', kind: 'expense', archived: false },
+    { id: 'category-income', name: 'Salary', kind: 'income', archived: false },
+  ];
+
+  async function advanceSuggestion() {
+    await vi.advanceTimersByTimeAsync(150);
+    await flushPromises();
+  }
+
+  function deferred() {
+    let resolve;
+    const promise = new Promise((accept) => {
+      resolve = accept;
+    });
+    return { promise, resolve };
+  }
 
   it('hides the destination amount for same-currency accounts', async () => {
     const wrapper = mount(TransactionDrawer, {
@@ -381,6 +416,155 @@ describe('TransactionDrawer', () => {
       'Payee is too long.',
     );
     expect(api.transactions.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('suggests and preselects a category for a typed payee', async () => {
+    vi.useFakeTimers();
+    api.categorization.suggest.mockResolvedValue({
+      categoryId: 'category-food',
+      source: 'history',
+      rule: null,
+    });
+    const wrapper = mount(TransactionDrawer, {
+      props: { open: true, accountsByType, categories },
+    });
+    await selectByLabel(wrapper, 'Payee').setValue('Corner Market');
+    await advanceSuggestion();
+
+    expect(api.categorization.suggest).toHaveBeenCalledWith(
+      'Corner Market',
+      'expense',
+    );
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
+      'category-food',
+    );
+    vi.useRealTimers();
+  });
+
+  it('does not replace a stored category when opening the drawer', async () => {
+    vi.useFakeTimers();
+    api.categorization.suggest.mockResolvedValue({
+      categoryId: 'category-food',
+      source: 'history',
+      rule: null,
+    });
+    const wrapper = mount(TransactionDrawer, {
+      props: {
+        open: true,
+        accountsByType,
+        categories,
+        transaction: makeItem({
+          categoryId: 'category-home',
+          payee: 'Corner Market',
+        }),
+      },
+    });
+    await advanceSuggestion();
+
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
+      'category-home',
+    );
+    vi.useRealTimers();
+  });
+
+  it('does not replace a manually changed category with a later suggestion', async () => {
+    vi.useFakeTimers();
+    const result = deferred();
+    api.categorization.suggest.mockReturnValue(result.promise);
+    const wrapper = mount(TransactionDrawer, {
+      props: { open: true, accountsByType, categories },
+    });
+    await selectByLabel(wrapper, 'Payee').setValue('Corner Market');
+    await advanceSuggestion();
+    await selectByLabel(wrapper, 'Category').setValue('category-home');
+    result.resolve({
+      categoryId: 'category-food',
+      source: 'history',
+      rule: null,
+    });
+    await flushPromises();
+
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
+      'category-home',
+    );
+    vi.useRealTimers();
+  });
+
+  it('ignores a suggestion response for an earlier payee', async () => {
+    vi.useFakeTimers();
+    const first = deferred();
+    const second = deferred();
+    api.categorization.suggest
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const wrapper = mount(TransactionDrawer, {
+      props: { open: true, accountsByType, categories },
+    });
+    await selectByLabel(wrapper, 'Payee').setValue('First Payee');
+    await advanceSuggestion();
+    await selectByLabel(wrapper, 'Payee').setValue('Second Payee');
+    await advanceSuggestion();
+    second.resolve({
+      categoryId: 'category-home',
+      source: 'history',
+      rule: null,
+    });
+    await flushPromises();
+    first.resolve({
+      categoryId: 'category-food',
+      source: 'history',
+      rule: null,
+    });
+    await flushPromises();
+
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
+      'category-home',
+    );
+    vi.useRealTimers();
+  });
+
+  it('creates and removes a payee category rule from the pin toggle', async () => {
+    vi.useFakeTimers();
+    const rule = {
+      id: 'rule-1',
+      payee: 'Corner Market',
+      kind: 'expense',
+      categoryId: 'category-food',
+    };
+    api.categorization.saveRule.mockResolvedValue(rule);
+    api.categorization.suggest.mockResolvedValue({
+      categoryId: 'category-food',
+      source: 'rule',
+      rule: null,
+    });
+    const wrapper = mount(TransactionDrawer, {
+      props: {
+        open: true,
+        accountsByType,
+        categories,
+        prefill: { payee: 'Corner Market' },
+      },
+    });
+    await advanceSuggestion();
+    const toggle = () => wrapper.get('[role="switch"]');
+    expect(toggle().attributes('aria-label')).toBe(
+      'Always use this category for Corner Market',
+    );
+    await toggle().trigger('click');
+    await flushPromises();
+
+    expect(api.categorization.saveRule).toHaveBeenCalledWith({
+      payee: 'Corner Market',
+      kind: 'expense',
+      categoryId: 'category-food',
+    });
+    expect(toggle().attributes('aria-checked')).toBe('true');
+    await toggle().trigger('click');
+    await flushPromises();
+
+    expect(api.categorization.removeRule).toHaveBeenCalledWith('rule-1');
+    expect(toggle().attributes('aria-checked')).toBe('false');
+    vi.useRealTimers();
   });
 });
 

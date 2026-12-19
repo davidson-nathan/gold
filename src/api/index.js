@@ -132,6 +132,13 @@ export const api = {
     payees: (q) => read('/api/payees', { q }),
   },
 
+  categorization: {
+    suggest: (payee, kind) =>
+      read('/api/categorization/suggest', { payee, kind }),
+    saveRule: (body) => update('/api/categorization/rules', body),
+    removeRule: (id) => remove(`/api/categorization/rules/${segment(id)}`),
+  },
+
   recurring: {
     list: (query) => readPage('/api/recurring', query),
     create: (body) => create('/api/recurring', body),

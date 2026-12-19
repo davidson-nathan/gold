@@ -11,6 +11,7 @@ import SearchInput from '../ui/SearchInput.vue';
 import SegmentedControl from '../ui/SegmentedControl.vue';
 import SelectInput from '../ui/SelectInput.vue';
 import TextInput from '../ui/TextInput.vue';
+import Toggle from '../ui/Toggle.vue';
 
 /**
  * TransactionDrawer props.
@@ -72,6 +73,12 @@ const errors = ref({});
 const saving = ref(false);
 const payees = ref([]);
 const categorySearch = ref('');
+const categoryTouched = ref(false);
+const suggestedCategory = ref('');
+const latestSuggestion = ref(null);
+const pinning = ref(false);
+let suggestionTimer = null;
+let suggestionRequest = 0;
 let previousCrossCurrency = null;
 
 const accountList = computed(() =>
@@ -158,6 +165,18 @@ const payeeSuggestions = computed(() => {
 const title = computed(() =>
   props.transaction ? 'Edit transaction' : 'New transaction',
 );
+const canSuggestCategory = computed(
+  () =>
+    ['income', 'expense'].includes(form.kind) && form.payee.trim().length > 0,
+);
+const pinLabel = computed(
+  () => `Always use this category for ${form.payee.trim()}`,
+);
+const rulePinned = computed(
+  () =>
+    Boolean(form.categoryId) &&
+    latestSuggestion.value?.rule?.categoryId === form.categoryId,
+);
 
 /**
  * Reads a positive integer from a query value.
@@ -191,6 +210,9 @@ function parseText(value) {
 function init() {
   errors.value = {};
   categorySearch.value = '';
+  categoryTouched.value = false;
+  suggestedCategory.value = '';
+  latestSuggestion.value = null;
 
   if (props.transaction) {
     const item = props.transaction;
@@ -260,6 +282,103 @@ function init() {
 
   previousCrossCurrency = crossCurrency.value;
   loadPayees();
+  scheduleSuggestion();
+}
+
+/**
+ * Debounces category lookup and discards responses superseded by later form
+ * changes or drawer sessions.
+ *
+ * @returns {void}
+ */
+function scheduleSuggestion() {
+  clearTimeout(suggestionTimer);
+  const request = ++suggestionRequest;
+  latestSuggestion.value = null;
+  if (!canSuggestCategory.value) {
+    return;
+  }
+  const payee = form.payee.trim();
+  const kind = form.kind;
+  suggestionTimer = setTimeout(async () => {
+    try {
+      const response = await api.categorization.suggest(payee, kind);
+      if (request !== suggestionRequest || !props.open) {
+        return;
+      }
+      latestSuggestion.value = response;
+      const categoryId = response?.categoryId;
+      const offered = categoryEntries.value.some(
+        (entry) => entry.id === categoryId,
+      );
+      if (
+        offered &&
+        !categoryTouched.value &&
+        (!form.categoryId || form.categoryId === suggestedCategory.value)
+      ) {
+        form.categoryId = categoryId;
+        suggestedCategory.value = categoryId;
+      } else if (
+        !categoryId &&
+        !categoryTouched.value &&
+        form.categoryId === suggestedCategory.value
+      ) {
+        form.categoryId = '';
+        suggestedCategory.value = '';
+      }
+    } catch {
+      if (request === suggestionRequest && !props.open) {
+        latestSuggestion.value = null;
+      }
+    }
+  }, 150);
+}
+
+/**
+ * Persists the selected payee rule or removes the currently matching rule.
+ *
+ * @param {boolean} enabled requested pin state
+ * @returns {Promise<void>}
+ */
+async function setPinned(enabled) {
+  if (!canSuggestCategory.value || !form.categoryId || pinning.value) {
+    return;
+  }
+  pinning.value = true;
+  errors.value = {};
+  try {
+    if (enabled) {
+      const result = await api.categorization.saveRule({
+        payee: form.payee.trim(),
+        kind: form.kind,
+        categoryId: form.categoryId,
+      });
+      if (
+        props.open &&
+        result?.payee?.trim().toLowerCase() ===
+          form.payee.trim().toLowerCase() &&
+        result?.kind === form.kind
+      ) {
+        latestSuggestion.value = {
+          ...(latestSuggestion.value ?? {}),
+          rule: result,
+        };
+      }
+    } else {
+      const rule = latestSuggestion.value?.rule;
+      if (rule?.id) {
+        await api.categorization.removeRule(rule.id);
+        latestSuggestion.value = {
+          ...(latestSuggestion.value ?? {}),
+          rule: null,
+        };
+      }
+    }
+  } catch (error) {
+    applyError(error);
+  } finally {
+    pinning.value = false;
+  }
 }
 
 /**
@@ -283,6 +402,17 @@ async function loadPayees() {
  */
 function choosePayee(payee) {
   form.payee = payee;
+}
+
+/**
+ * Records an explicit category choice so later suggestions cannot replace it.
+ *
+ * @param {string} categoryId selected category
+ * @returns {void}
+ */
+function chooseCategory(categoryId) {
+  categoryTouched.value = true;
+  form.categoryId = categoryId;
 }
 
 /**
@@ -382,6 +512,10 @@ watch(
   (open) => {
     if (open) {
       init();
+    } else {
+      clearTimeout(suggestionTimer);
+      suggestionRequest += 1;
+      latestSuggestion.value = null;
     }
   },
   { immediate: true },
@@ -412,7 +546,13 @@ watch(
       }
     }
     categorySearch.value = '';
+    scheduleSuggestion();
   },
+);
+
+watch(
+  () => form.payee,
+  () => scheduleSuggestion(),
 );
 
 watch(
@@ -501,10 +641,18 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           placeholder="Find a category"
         />
         <SelectInput
-          v-model="form.categoryId"
+          :model-value="form.categoryId"
           :entries="categoryEntries"
           label="Category"
           placeholder="Choose a category"
+          @update:model-value="chooseCategory"
+        />
+        <Toggle
+          v-if="canSuggestCategory"
+          :model-value="rulePinned"
+          :label="pinLabel"
+          :disabled="!form.categoryId || pinning"
+          @update:model-value="setPinned"
         />
         <p v-if="errors.categoryId" class="field-error" role="alert">
           {{ errors.categoryId }}

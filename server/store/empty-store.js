@@ -26,6 +26,7 @@ export function createEmptyStore() {
     transactions: [],
     recurring: [],
     budgets: [],
+    categoryRules: [],
     goals: [],
     contributions: [],
     holdings: [],

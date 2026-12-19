@@ -34,6 +34,7 @@ export const STORE_COLLECTIONS = Object.freeze([
   'transactions',
   'recurring',
   'budgets',
+  'categoryRules',
   'goals',
   'contributions',
   'holdings',
@@ -48,6 +49,7 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'transactions',
   'recurring',
   'budgets',
+  'categoryRules',
   'goals',
   'contributions',
   'holdings',
@@ -330,6 +332,15 @@ export const BUDGET_SCHEMA = {
   scopeId: { type: 'string', maxLength: 60, nullable: true },
   amount: rules.money({ min: 1 }),
   currency: rules.currency(),
+  createdAt: timestampRule(),
+  updatedAt: timestampRule(),
+};
+
+export const CATEGORY_RULE_SCHEMA = {
+  id: rules.uuid(),
+  payee: rules.text(80),
+  kind: { type: 'string', required: true, enum: ['income', 'expense'] },
+  categoryId: rules.uuid(),
   createdAt: timestampRule(),
   updatedAt: timestampRule(),
 };
@@ -621,6 +632,10 @@ export function validateBudget(value) {
   return budget;
 }
 
+export function validateCategoryRule(value) {
+  return validate(value, CATEGORY_RULE_SCHEMA);
+}
+
 export function validateGoal(value) {
   return validate(value, GOAL_SCHEMA);
 }
@@ -668,6 +683,7 @@ const ENTITY_VALIDATORS = {
   transactions: validateTransaction,
   recurring: validateRecurring,
   budgets: validateBudget,
+  categoryRules: validateCategoryRule,
   goals: validateGoal,
   contributions: validateContribution,
   holdings: validateHolding,
@@ -888,6 +904,32 @@ function checkReferences(store, details) {
         message: `Expected an ${expectedKind} category.`,
       });
     }
+  });
+
+  const categoryRuleKeys = new Set();
+  store.categoryRules.forEach((rule, index) => {
+    const path = `categoryRules[${index}]`;
+    const category = categories.get(rule.categoryId);
+    if (!category) {
+      details.push({
+        field: `${path}.categoryId`,
+        message: 'Category does not exist.',
+      });
+    } else if (category.kind !== rule.kind) {
+      details.push({
+        field: `${path}.categoryId`,
+        message: `Expected a ${rule.kind} category.`,
+      });
+    }
+
+    const key = `${rule.payee.trim().toLowerCase()}|${rule.kind}`;
+    if (categoryRuleKeys.has(key)) {
+      details.push({
+        field: `${path}.payee`,
+        message: 'A category rule already exists for this payee and kind.',
+      });
+    }
+    categoryRuleKeys.add(key);
   });
 
   const budgetKeys = new Set();

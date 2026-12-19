@@ -9,7 +9,9 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Dashboard**: net worth with 30-day change and per-currency breakdown, month summary, net worth
   trend, recent transactions, upcoming bills, budget and goal snapshots, insights.
 - **Transactions**: filterable, sortable, paginated ledger; create, edit, duplicate, clear and
-  delete; cross-currency transfers with an explicit destination amount.
+  delete; cross-currency transfers with an explicit destination amount; typing a payee in the
+  drawer suggests a category from a saved payee rule or the most used category, with an
+  "Always use this category for <payee>" toggle to pin or replace the rule.
 - **Accounts**: checking, savings, cash, credit, investment, loan and other accounts, each with
   its own currency; native balances with base-currency equivalents; account detail view.
 - **Cards**: credit card utilization, statements, due dates, minimum payment and payment

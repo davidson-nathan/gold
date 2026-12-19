@@ -14,11 +14,13 @@ const REFERENCE_COLLECTIONS = Object.freeze([
   'transactions',
   'budgets',
   'recurring',
+  'categoryRules',
 ]);
 const REFERENCE_LABELS = Object.freeze({
   transactions: 'transaction',
   budgets: 'budget',
   recurring: 'recurring rule',
+  categoryRules: 'category rule',
 });
 
 function rulesFor(fields, required) {
@@ -64,6 +66,7 @@ function assignedReferences(store, categoryId) {
         budget.scopeType === 'category' && budget.scopeId === categoryId,
     ),
     recurring: countWhere(store.recurring, assigned),
+    categoryRules: countWhere(store.categoryRules, assigned),
   };
 }
 

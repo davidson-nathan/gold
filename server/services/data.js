@@ -19,6 +19,7 @@ const COUNTED_COLLECTIONS = Object.freeze([
   'transactions',
   'recurring',
   'budgets',
+  'categoryRules',
   'goals',
   'contributions',
   'holdings',
@@ -85,8 +86,11 @@ export async function importData({ store }, payload) {
     ]);
   }
 
-  validateStore(payload.data);
-  await store.replace(payload.data);
+  const data = Object.hasOwn(payload.data, 'categoryRules')
+    ? payload.data
+    : { ...payload.data, categoryRules: [] };
+  validateStore(data);
+  await store.replace(data);
   return { counts: collectionCounts(store.data) };
 }
 
