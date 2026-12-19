@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
+const api = vi.hoisted(() => ({
+  recurring: { reminders: vi.fn() },
+}));
+
+vi.mock('../../src/api/index.js', () => ({ default: api, api }));
+
 vi.mock('../../src/stores/books.js', async () => {
   const { reactive } = await import('vue');
   const state = reactive({ books: [], activeId: null });
@@ -111,6 +117,7 @@ beforeEach(() => {
   booksMock.state.activeId = 'book-mixed';
   booksMock.open.mockReset().mockResolvedValue({ id: 'book-brl' });
   booksMock.exit.mockReset().mockResolvedValue(undefined);
+  api.recurring.reminders.mockReset().mockResolvedValue({ items: [] });
 });
 
 afterEach(() => {
@@ -152,6 +159,7 @@ describe('sidebar navigation', () => {
       '/budgets',
       '/goals',
       '/income',
+      '/calendar',
       '/recurring',
       '/reports',
       '/settings',
@@ -160,6 +168,42 @@ describe('sidebar navigation', () => {
 });
 
 describe('AppShell', () => {
+  it('shows the reminder count when reminders are available', async () => {
+    api.recurring.reminders.mockResolvedValue({
+      items: [
+        {
+          ruleId: 'rule-1',
+          name: 'Rent',
+          type: 'bill',
+          date: '2026-12-20',
+          daysUntil: 1,
+          amount: 150000,
+          currency: 'USD',
+        },
+        {
+          ruleId: 'rule-2',
+          name: 'Internet',
+          type: 'subscription',
+          date: '2026-12-21',
+          daysUntil: 2,
+          amount: 5000,
+          currency: 'USD',
+        },
+      ],
+    });
+    const { wrapper } = await mountShell();
+    await flushPromises();
+
+    expect(wrapper.get('.reminders-count').text()).toBe('2');
+  });
+
+  it('hides the reminder count when there are no reminders', async () => {
+    const { wrapper } = await mountShell();
+    await flushPromises();
+
+    expect(wrapper.find('.reminders-count').exists()).toBe(false);
+  });
+
   it('renders cleanly without navigation entries', async () => {
     const { wrapper } = await mountShell();
 

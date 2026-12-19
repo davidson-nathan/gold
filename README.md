@@ -25,6 +25,9 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Goals**: savings targets, contributions (optionally as a transfer) and progress status.
 - **Income**: income rules with payday allocation across goals, posted paychecks and one-off
   income.
+- **Calendar**: month grid of bills, income and subscriptions per day with the expected running
+  liquid balance; in-app bill reminders within each rule's reminder days, in the shell bell menu
+  and as a dashboard snapshot.
 - **Bills and subscriptions**: upcoming bills, subscription costs, bill estimates; pause,
   resume, skip, edit and delete.
 - **Reports**: cash flow, spending, income and net worth reports plus insights.

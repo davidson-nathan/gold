@@ -149,6 +149,8 @@ export const api = {
     skip: (id) => post(`/api/recurring/${segment(id)}/skip`),
     postDue: () => post('/api/recurring/post-due'),
     upcoming: (days) => read('/api/recurring/upcoming', { days }),
+    calendar: (month) => read('/api/recurring/calendar', { month }),
+    reminders: () => read('/api/recurring/reminders'),
     applyAllocations: (id, body) =>
       post(`/api/recurring/${segment(id)}/apply-allocations`, body),
   },

@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, diffDays, today as todayOf } from '../domain/dates.js';
+import {
+  addDays,
+  diffDays,
+  monthOf,
+  monthRange,
+  today as todayOf,
+} from '../domain/dates.js';
+import { accountBalances, CASH_ACCOUNT_TYPES } from '../domain/ledger.js';
 import { splitAllocations } from '../domain/income.js';
 import { mulRound, toBase } from '../domain/money.js';
 import {
@@ -16,11 +23,12 @@ import {
   validateStore,
   validateTransaction,
 } from '../store/schema.js';
-import { validate } from '../validation.js';
+import { isValidMonth, validate } from '../validation.js';
 
 const MAX_DUE_OCCURRENCES = 60;
 const DEFAULT_UPCOMING_DAYS = 14;
 const MAX_UPCOMING_DAYS = 366;
+const NON_POSTING_STATUSES = new Set(['pending', 'cancelled', 'void']);
 const SCHEDULE_FIELDS = Object.freeze([
   'frequency',
   'startDate',
@@ -282,6 +290,189 @@ function queryInteger(value, field, { min, max, fallback }) {
     );
   }
   return parsed;
+}
+
+function resolveMonth(query, now) {
+  const value = firstValue(query?.month);
+  if (value === undefined || value === '') {
+    return monthOf(todayOf(now()));
+  }
+  if (!isValidMonth(value)) {
+    throw fieldError(
+      'Month is not valid.',
+      'month',
+      `Invalid month: ${String(value)}. Expected YYYY-MM.`,
+    );
+  }
+  return value;
+}
+
+function isPosted(data, rule, date) {
+  return (data.transactions ?? []).some(
+    (transaction) =>
+      transaction.recurringId === rule.id &&
+      transaction.date === date &&
+      !NON_POSTING_STATUSES.has(transaction.status),
+  );
+}
+
+function occurrenceItem(rule, date, from) {
+  return {
+    ruleId: rule.id,
+    name: rule.name,
+    type: rule.type,
+    date,
+    daysUntil: diffDays(date, from),
+    amount: rule.amount,
+    currency: rule.currency,
+    variable: rule.variable,
+    accountId: rule.accountId,
+    toAccountId: rule.toAccountId ?? null,
+    toAmount: rule.toAmount ?? null,
+    toCurrency: rule.toCurrency ?? null,
+    categoryId: rule.categoryId ?? null,
+    payee: rule.payee,
+    monthlyEquivalent: monthlyEquivalent(rule),
+  };
+}
+
+function sortOccurrences(items) {
+  items.sort((left, right) => {
+    if (left.date !== right.date) {
+      return left.date < right.date ? -1 : 1;
+    }
+    if (left.name !== right.name) {
+      return left.name < right.name ? -1 : 1;
+    }
+    return left.ruleId < right.ruleId ? -1 : left.ruleId > right.ruleId ? 1 : 0;
+  });
+}
+
+/** Returns a month of expected recurring activity and liquid balances. */
+export function calendar({ store, now = () => new Date() }, query = {}) {
+  const month = resolveMonth(query, now);
+  const range = monthRange(month);
+  const today = todayOf(now());
+  const data = store.data;
+  const settings = data.settings;
+  const deltaStart = today < range.start ? today : range.start;
+  const occurrences = [];
+  const deltaOccurrences = [];
+
+  for (const rule of data.recurring ?? []) {
+    if (!rule.active) {
+      continue;
+    }
+    for (const date of expand(
+      { ...rule, nextDue: null },
+      { from: range.start, to: range.end },
+    )) {
+      const posted = isPosted(data, rule, date);
+      if (!posted) {
+        occurrences.push({ rule, date });
+      }
+    }
+    for (const date of expand(rule, { from: deltaStart, to: range.end })) {
+      const posted = isPosted(data, rule, date);
+      if (!posted) {
+        deltaOccurrences.push({ rule, date });
+      }
+    }
+  }
+
+  const days = [];
+  for (let date = range.start; date <= range.end; date = addDays(date, 1)) {
+    const items = occurrences
+      .filter(
+        (occurrence) =>
+          occurrence.date === date &&
+          occurrence.date >= range.start &&
+          occurrence.date <= range.end,
+      )
+      .map(({ rule }) => occurrenceItem(rule, date, today));
+    sortOccurrences(items);
+
+    const balances = accountBalances(data, { upTo: date });
+    let expectedBalance = 0;
+    for (const account of data.accounts ?? []) {
+      if (CASH_ACCOUNT_TYPES.has(account.type)) {
+        expectedBalance += toBase(
+          balances[account.id] ?? 0,
+          account.currency,
+          settings,
+        );
+      }
+    }
+
+    if (date >= today) {
+      for (const occurrence of deltaOccurrences) {
+        if (occurrence.date < today || occurrence.date > date) {
+          continue;
+        }
+        const { rule } = occurrence;
+        if (rule.type === 'income') {
+          expectedBalance += toBase(rule.amount, rule.currency, settings);
+        } else if (rule.type === 'bill' || rule.type === 'subscription') {
+          expectedBalance -= toBase(rule.amount, rule.currency, settings);
+        } else if (rule.type === 'transfer') {
+          const source = (data.accounts ?? []).find(
+            (account) => account.id === rule.accountId,
+          );
+          const destination = (data.accounts ?? []).find(
+            (account) => account.id === rule.toAccountId,
+          );
+          if (destination && CASH_ACCOUNT_TYPES.has(destination.type)) {
+            expectedBalance += toBase(
+              rule.toAmount ?? 0,
+              rule.toCurrency,
+              settings,
+            );
+          }
+          if (source && CASH_ACCOUNT_TYPES.has(source.type)) {
+            expectedBalance -= toBase(rule.amount, rule.currency, settings);
+          }
+        }
+      }
+    }
+    days.push({ date, items, expectedBalance });
+  }
+
+  return { month, currency: settings.currency, days };
+}
+
+/** Returns active recurring occurrences within each rule's reminder window. */
+export function reminders({ store, now = () => new Date() }) {
+  const from = todayOf(now());
+  const items = [];
+
+  for (const rule of store.data.recurring ?? []) {
+    if (!rule.active) {
+      continue;
+    }
+    const to = addDays(from, rule.notifyDaysBefore);
+    for (const date of expand(rule, { from, to })) {
+      const daysUntil = diffDays(date, from);
+      if (
+        daysUntil < 0 ||
+        daysUntil > rule.notifyDaysBefore ||
+        isPosted(store.data, rule, date)
+      ) {
+        continue;
+      }
+      items.push({
+        ruleId: rule.id,
+        name: rule.name,
+        type: rule.type,
+        date,
+        daysUntil,
+        amount: rule.amount,
+        currency: rule.currency,
+      });
+    }
+  }
+
+  sortOccurrences(items);
+  return { items };
 }
 
 /**

@@ -14,6 +14,7 @@ import GoalsSnapshot from '../components/dashboard/GoalsSnapshot.vue';
 import InsightsList from '../components/dashboard/InsightsList.vue';
 import MonthSummary from '../components/dashboard/MonthSummary.vue';
 import NetWorthCard from '../components/dashboard/NetWorthCard.vue';
+import RemindersSnapshot from '../components/dashboard/RemindersSnapshot.vue';
 import UpcomingList from '../components/dashboard/UpcomingList.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
@@ -274,6 +275,7 @@ async function skip(ruleId) {
 
       <div class="dashboard-grid">
         <ForecastCard />
+        <RemindersSnapshot />
         <BudgetsSnapshot :budgets="dashboard.budgetsNearLimit" />
         <GoalsSnapshot :goals="dashboard.goals" />
       </div>

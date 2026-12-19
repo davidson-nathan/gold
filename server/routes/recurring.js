@@ -1,12 +1,14 @@
 import express from 'express';
 import {
   applyAllocations,
+  calendar,
   createRecurring,
   deleteRecurring,
   getRecurring,
   listRecurring,
   postDue,
   postRecurring,
+  reminders,
   skipRecurring,
   updateRecurring,
   upcoming,
@@ -30,6 +32,14 @@ export function createRecurringRouter({ store, now = () => new Date() }) {
 
   router.get('/recurring/upcoming', (req, res) => {
     res.status(200).json(upcoming({ store, now }, req.query));
+  });
+
+  router.get('/recurring/calendar', (req, res) => {
+    res.status(200).json(calendar({ store, now }, req.query));
+  });
+
+  router.get('/recurring/reminders', (req, res) => {
+    res.status(200).json(reminders({ store, now }));
   });
 
   router.get('/recurring/:id', (req, res) => {

@@ -68,6 +68,12 @@ export const routes = [
     meta: { title: 'Income' },
   },
   {
+    path: '/calendar',
+    name: 'calendar',
+    component: () => import('./views/CalendarView.vue'),
+    meta: { title: 'Calendar' },
+  },
+  {
     path: '/goals',
     name: 'goals',
     component: () => import('./views/GoalsView.vue'),

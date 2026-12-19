@@ -22,6 +22,7 @@ const TIMESTAMP = '2026-01-01T00:00:00.000Z';
 const USD_CHECKING = '11111111-1111-4111-8111-111111111111';
 const USD_SAVINGS = '22222222-2222-4222-8222-222222222222';
 const BRL_CHECKING = '33333333-3333-4333-8333-333333333333';
+const USD_INVESTMENT = '44444444-4444-4444-8444-444444444444';
 const RULE_ID = '66666666-6666-4666-8666-666666666661';
 const OTHER_RULE_ID = '66666666-6666-4666-8666-666666666662';
 const THIRD_RULE_ID = '66666666-6666-4666-8666-666666666663';
@@ -476,6 +477,240 @@ describe('recurring API reads', () => {
           query: { days: 'soon' },
         });
         assert.equal(invalid.status, 400);
+      },
+    );
+  });
+
+  it('returns calendar occurrences and projected balances by day', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.recurring.push(
+          recurring({
+            name: 'Rent',
+            nextDue: '2026-07-01',
+            startDate: '2026-01-01',
+            dayOfMonth: 1,
+          }),
+          recurring({
+            id: OTHER_RULE_ID,
+            type: 'income',
+            name: 'Salary',
+            amount: 50000,
+            currency: 'USD',
+            categoryId: SALARY.id,
+            payee: 'Employer',
+            startDate: '2026-01-05',
+            dayOfMonth: 5,
+            nextDue: '2026-07-05',
+          }),
+          recurring({
+            id: THIRD_RULE_ID,
+            name: 'Utilities',
+            amount: 20000,
+            startDate: '2026-01-20',
+            dayOfMonth: 20,
+            nextDue: '2026-07-20',
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/recurring/calendar', {
+          query: { month: '2026-07' },
+        });
+        assert.equal(response.status, 200);
+        assert.equal(response.body.month, '2026-07');
+        assert.equal(response.body.currency, 'USD');
+        assert.equal(response.body.days.length, 31);
+
+        const day = (date) =>
+          response.body.days.find((item) => item.date === date);
+        assert.deepEqual(
+          day('2026-07-01').items.map((item) => item.name),
+          ['Rent'],
+        );
+        assert.deepEqual(
+          day('2026-07-05').items.map((item) => item.name),
+          ['Salary'],
+        );
+        assert.equal(day('2026-07-01').expectedBalance, 100000);
+        assert.equal(day('2026-07-04').expectedBalance, 100000);
+        assert.equal(day('2026-07-05').expectedBalance, 150000);
+        assert.equal(day('2026-07-19').expectedBalance, 150000);
+        assert.equal(day('2026-07-20').expectedBalance, 130000);
+      },
+    );
+  });
+
+  it('does not repeat posted occurrences, but keeps matching pending ones unposted', async () => {
+    await withServer(
+      baseStore((data) => {
+        const postedRule = recurring({
+          nextDue: '2026-06-18',
+          startDate: '2026-01-18',
+          dayOfMonth: 18,
+        });
+        const pendingRule = recurring({
+          id: OTHER_RULE_ID,
+          name: 'Pending bill',
+          nextDue: '2026-06-19',
+          startDate: '2026-01-19',
+          dayOfMonth: 19,
+        });
+        data.recurring.push(postedRule, pendingRule);
+        data.transactions.push(
+          seededTransaction({
+            date: '2026-06-18',
+            amount: 10000,
+            recurringId: RULE_ID,
+          }),
+          seededTransaction({
+            id: '55555555-5555-4555-8555-555555555552',
+            date: '2026-06-19',
+            amount: 10000,
+            recurringId: OTHER_RULE_ID,
+            status: 'pending',
+          }),
+        );
+      }),
+      async (server) => {
+        const calendarResponse = await server.api('/api/recurring/calendar', {
+          query: { month: '2026-06' },
+        });
+        const calendarItems = calendarResponse.body.days.flatMap(
+          (day) => day.items,
+        );
+        assert.equal(
+          calendarItems.some((item) => item.date === '2026-06-18'),
+          false,
+        );
+        assert.equal(
+          calendarItems.some((item) => item.date === '2026-06-19'),
+          true,
+        );
+
+        const remindersResponse = await server.api('/api/recurring/reminders');
+        assert.equal(
+          remindersResponse.body.items.some((item) => item.ruleId === RULE_ID),
+          false,
+        );
+        assert.equal(
+          remindersResponse.body.items.some(
+            (item) => item.ruleId === OTHER_RULE_ID,
+          ),
+          false,
+        );
+      },
+    );
+  });
+
+  it('returns only reminders inside each active rule window', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.recurring.push(
+          recurring({
+            nextDue: addDays(TODAY, 4),
+            notifyDaysBefore: 3,
+          }),
+          recurring({
+            id: OTHER_RULE_ID,
+            name: 'Reminder bill',
+            nextDue: addDays(TODAY, 4),
+            notifyDaysBefore: 5,
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/recurring/reminders');
+        assert.equal(response.status, 200);
+        assert.deepEqual(
+          response.body.items.map((item) => [item.ruleId, item.daysUntil]),
+          [[OTHER_RULE_ID, 4]],
+        );
+      },
+    );
+  });
+
+  it('rejects an invalid calendar month', async () => {
+    await withServer(baseStore(), async (server) => {
+      const response = await server.api('/api/recurring/calendar', {
+        query: { month: '2026-13' },
+      });
+      assert.equal(response.status, 400);
+      assert.equal(response.body.error.code, 'VALIDATION_ERROR');
+      assert.deepEqual(detailFields(response), ['month']);
+    });
+  });
+
+  it('keeps liquid transfers neutral and excludes investment destinations', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.accounts.find((item) => item.id === USD_SAVINGS).initialBalance =
+          0;
+        data.accounts.push(
+          account({
+            id: USD_INVESTMENT,
+            name: 'Brokerage',
+            type: 'investment',
+          }),
+        );
+        data.recurring.push(
+          recurring({
+            type: 'transfer',
+            name: 'Savings transfer',
+            categoryId: null,
+            amount: 10000,
+            toAmount: 10000,
+            toAccountId: USD_SAVINGS,
+            toCurrency: 'USD',
+            nextDue: addDays(TODAY, 1),
+          }),
+          recurring({
+            id: OTHER_RULE_ID,
+            type: 'transfer',
+            name: 'Investment transfer',
+            categoryId: null,
+            amount: 10000,
+            toAmount: 10000,
+            toAccountId: USD_INVESTMENT,
+            toCurrency: 'USD',
+            nextDue: addDays(TODAY, 2),
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/recurring/calendar', {
+          query: { month: '2026-06' },
+        });
+        const day = (date) =>
+          response.body.days.find((item) => item.date === date);
+        assert.equal(day(addDays(TODAY, 1)).expectedBalance, 100000);
+        assert.equal(day(addDays(TODAY, 2)).expectedBalance, 90000);
+      },
+    );
+  });
+
+  it('shows actual liquid balances without projected past occurrences', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.recurring.push(
+          recurring({
+            name: 'Past bill',
+            amount: 50000,
+            nextDue: '2026-06-10',
+            startDate: '2026-01-10',
+            dayOfMonth: 10,
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/recurring/calendar', {
+          query: { month: '2026-06' },
+        });
+        const pastDay = response.body.days.find(
+          (item) => item.date === '2026-06-10',
+        );
+        assert.equal(pastDay.expectedBalance, 200000);
+        assert.equal(pastDay.items.length, 1);
       },
     );
   });

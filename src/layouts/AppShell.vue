@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import Icon from '../components/ui/Icon.vue';
 import BookSwitcher from '../components/books/BookSwitcher.vue';
+import RemindersMenu from '../components/shell/RemindersMenu.vue';
 import { navItems } from '../nav.js';
 import { useTheme } from '../composables/useTheme.js';
 
@@ -144,6 +145,7 @@ function toggleCollapsed() {
       <header class="shell-topbar">
         <h1 class="shell-title">{{ title }}</h1>
         <div class="shell-actions">
+          <RemindersMenu />
           <button
             type="button"
             class="shell-search"

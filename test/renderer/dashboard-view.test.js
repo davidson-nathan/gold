@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
   forecast: { get: vi.fn() },
-  recurring: { post: vi.fn(), skip: vi.fn() },
+  recurring: { post: vi.fn(), skip: vi.fn(), reminders: vi.fn() },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
@@ -185,6 +185,19 @@ beforeEach(() => {
   api.categories.list.mockResolvedValue({ items: [] });
   api.recurring.post.mockResolvedValue({});
   api.recurring.skip.mockResolvedValue({});
+  api.recurring.reminders.mockResolvedValue({
+    items: [
+      {
+        ruleId: 'rule-1',
+        name: 'Rent',
+        type: 'bill',
+        date: '2026-12-20',
+        daysUntil: 4,
+        amount: 150000,
+        currency: 'USD',
+      },
+    ],
+  });
   api.dashboard.get.mockResolvedValue(DASHBOARD);
   api.forecast.get.mockResolvedValue(FORECAST);
 });
@@ -273,6 +286,41 @@ describe('DashboardView', () => {
     expect(links).toHaveLength(2);
     expect(links[0].attributes('href')).toBe('#/transactions/tx-1/edit');
     expect(links[1].attributes('href')).toBe('#/transactions/tx-2/edit');
+  });
+
+  it('lists reminders in date order with links to recurring rules', async () => {
+    api.recurring.reminders.mockResolvedValue({
+      items: [
+        {
+          ruleId: 'rule-early',
+          name: 'Internet',
+          type: 'subscription',
+          date: '2026-12-19',
+          daysUntil: 3,
+          amount: 5000,
+          currency: 'USD',
+        },
+        {
+          ruleId: 'rule-late',
+          name: 'Rent',
+          type: 'bill',
+          date: '2026-12-22',
+          daysUntil: 6,
+          amount: 150000,
+          currency: 'USD',
+        },
+      ],
+    });
+    const wrapper = await mountView();
+
+    const rows = wrapper.findAll('.snapshot-row');
+    expect(rows.map((row) => row.text().match(/(Internet|Rent)/)?.[0])).toEqual(
+      ['Internet', 'Rent'],
+    );
+    expect(rows.map((row) => row.attributes('href'))).toEqual([
+      '#/recurring',
+      '#/recurring',
+    ]);
   });
 
   it('posts the rule and reloads when a bill is marked paid', async () => {

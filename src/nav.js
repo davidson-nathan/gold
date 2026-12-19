@@ -24,6 +24,7 @@ export const navItems = [
   { label: 'Budgets', icon: 'chart-column', route: '/budgets' },
   { label: 'Goals', icon: 'target', route: '/goals' },
   { label: 'Income', icon: 'briefcase', route: '/income' },
+  { label: 'Calendar', icon: 'calendar-days', route: '/calendar' },
   { label: 'Bills and subscriptions', icon: 'repeat', route: '/recurring' },
   { label: 'Reports', icon: 'chart-pie', route: '/reports' },
   { label: 'Settings', icon: 'settings', route: '/settings' },
