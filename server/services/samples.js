@@ -466,7 +466,9 @@ function removeBatches(draft, batches) {
       ) ||
       goals.some(
         (item) =>
-          !removedGoalIds.has(item.id) && item.linkedAccountId === account.id,
+          !removedGoalIds.has(item.id) &&
+          (item.linkedAccountId === account.id ||
+            item.roundUpAccountId === account.id),
       );
     if (referenced) {
       keptAccounts += 1;

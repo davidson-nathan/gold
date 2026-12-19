@@ -182,6 +182,9 @@ export const api = {
     addContribution: (id, body) =>
       create(`/api/goals/${segment(id)}/contributions`, body),
     removeContribution: (id) => remove(`/api/contributions/${segment(id)}`),
+    roundUp: (id) => read(`/api/goals/${segment(id)}/round-up`),
+    applyRoundUp: (id, body) =>
+      create(`/api/goals/${segment(id)}/round-up`, body),
   },
 
   income: {

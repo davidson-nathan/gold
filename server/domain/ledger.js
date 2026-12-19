@@ -162,7 +162,7 @@ function countWhere(items, predicate) {
  * - `recurring`: recurring rules whose `accountId` or `toAccountId` is the
  *   account.
  * - `holdings`: holdings whose `accountId` is the account.
- * - `goals`: goals whose `linkedAccountId` is the account.
+ * - `goals`: goals whose `linkedAccountId` or `roundUpAccountId` is the account.
  */
 export function accountReferences(store, accountId) {
   const onAccount = (record) =>
@@ -177,7 +177,9 @@ export function accountReferences(store, accountId) {
     ),
     goals: countWhere(
       store.goals,
-      (goal) => goal.linkedAccountId === accountId,
+      (goal) =>
+        goal.linkedAccountId === accountId ||
+        goal.roundUpAccountId === accountId,
     ),
   };
 }

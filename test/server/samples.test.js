@@ -895,6 +895,46 @@ describe('sample batch removal cascades', () => {
     }
   });
 
+  it('keeps a batch account referenced by a surviving goal round-up', async () => {
+    const server = await startTestServer({ dataset: demoDataset(), now: NOW });
+    try {
+      const before = (await server.api('/api/export')).body.data;
+      const loadedBatch = await server.api('/api/samples/family', {
+        method: 'POST',
+        body: { mode: 'append' },
+      });
+      const loaded = (await server.api('/api/export')).body.data;
+      const account = loaded.accounts.find(
+        (item) => !before.accounts.some((other) => other.id === item.id),
+      );
+      const goal = before.goals.find(
+        (item) => item.currency === account.currency,
+      );
+      const updated = await server.api(`/api/goals/${goal.id}`, {
+        method: 'PUT',
+        body: { roundUpStep: 100, roundUpAccountId: account.id },
+      });
+      assert.equal(updated.status, 200);
+
+      const response = await server.api(
+        `/api/samples/batches/${loadedBatch.body.batch.id}`,
+        { method: 'DELETE' },
+      );
+      assert.equal(response.status, 200);
+      assert.equal(response.body.kept.accounts, 1);
+
+      const after = (await server.api('/api/export')).body.data;
+      assert.ok(after.accounts.some((item) => item.id === account.id));
+      assert.equal(
+        after.goals.find((item) => item.id === goal.id).roundUpAccountId,
+        account.id,
+      );
+      assert.doesNotThrow(() => validateStore(after));
+    } finally {
+      await server.close();
+    }
+  });
+
   it('keeps a batch category that a user transaction still uses', async () => {
     const base = createEmptyStore();
     base.categories = [];

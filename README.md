@@ -22,7 +22,8 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Budgets**: monthly limits per category, group or total, pace tracking, copy from the
   previous month, and moving an amount between budgets of the same month from a row's Move
   action.
-- **Goals**: savings targets, contributions (optionally as a transfer) and progress status.
+- **Goals**: savings targets, contributions (optionally as a transfer), round-ups, challenges
+  and progress status.
 - **Income**: income rules with payday allocation across goals, posted paychecks and one-off
   income.
 - **Calendar**: month grid of bills, income and subscriptions per day with the expected running

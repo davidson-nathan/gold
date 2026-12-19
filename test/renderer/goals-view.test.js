@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
     contributions: vi.fn(),
     addContribution: vi.fn(),
     removeContribution: vi.fn(),
+    roundUp: vi.fn(),
+    applyRoundUp: vi.fn(),
   },
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
@@ -42,6 +44,9 @@ function makeGoal(overrides = {}) {
     remaining: 60000,
     monthsLeft: 6,
     requiredMonthly: 10000,
+    requiredWeekly: null,
+    predictedDate: null,
+    challengeStatus: null,
     status: 'on-track',
     targetBase: 100000,
     savedBase: 40000,
@@ -90,6 +95,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.goals.list.mockResolvedValue({ items: [] });
   api.goals.contributions.mockResolvedValue({ items: [] });
+  api.goals.roundUp.mockResolvedValue({
+    amount: 105,
+    currency: 'USD',
+    transactionCount: 3,
+    since: null,
+  });
+  api.goals.create.mockResolvedValue(makeGoal());
+  api.goals.update.mockResolvedValue(makeGoal());
   api.accounts.list.mockResolvedValue({ items: ACCOUNTS });
   api.categories.list.mockResolvedValue({ items: [] });
 });
@@ -110,6 +123,32 @@ describe('GoalCard', () => {
     expect(
       wrapper.get('[data-goal-id="goal-1"]').attributes('data-status'),
     ).toBe('on-track');
+  });
+
+  it('shows weekly requirement, estimated completion and challenge progress', () => {
+    const wrapper = mount(GoalCard, {
+      props: {
+        goal: makeGoal({
+          requiredWeekly: 2500,
+          predictedDate: '2026-08-07',
+          challengeStatus: {
+            period: 4,
+            periodsTotal: 52,
+            dueAmount: 400,
+            contributed: 0,
+            met: false,
+          },
+        }),
+      },
+    });
+
+    expect(wrapper.text()).toContain('Required weekly');
+    expect(wrapper.text()).toContain('$25.00');
+    expect(wrapper.text()).toContain('Estimated completion');
+    expect(wrapper.text()).toContain('estimate');
+    expect(wrapper.text()).toContain('Period 4 of 52');
+    expect(wrapper.text()).toContain('$4.00 due');
+    expect(wrapper.text()).toContain('Not met');
   });
 
   it('shows a base equivalent only for a non-base goal', () => {
@@ -153,6 +192,92 @@ describe('GoalFormModal', () => {
     expect(values).toContain('brl-account');
     expect(values).not.toContain('usd-account');
   });
+
+  it.each(['create', 'update'])(
+    'submits round-ups and challenge fields on %s',
+    async (operation) => {
+      const goal =
+        operation === 'update'
+          ? makeGoal({
+              roundUpStep: 100,
+              roundUpAccountId: 'usd-account',
+              challenge: {
+                kind: 'fixed-weekly',
+                startDate: '2026-06-01',
+                amount: 2500,
+              },
+            })
+          : null;
+      const wrapper = mount(GoalFormModal, {
+        props: {
+          open: true,
+          goal,
+          baseCurrency: 'USD',
+          accounts: ACCOUNTS,
+        },
+      });
+
+      if (operation === 'create') {
+        await selectByLabel(wrapper, 'Name').setValue('New goal');
+        await wrapper
+          .get('input[aria-label="Target amount"]')
+          .setValue('1000.00');
+        await selectByLabel(wrapper, 'Round-up account').setValue(
+          'usd-account',
+        );
+        await selectByLabel(wrapper, 'Challenge type').setValue('fixed-weekly');
+        await selectByLabel(wrapper, 'Challenge start date').setValue(
+          '2026-06-01',
+        );
+        await wrapper.get('input[aria-label="Round-up step"]').setValue('1.00');
+        await wrapper
+          .get('input[aria-label="Weekly challenge amount"]')
+          .setValue('25.00');
+      }
+
+      await wrapper.get('form[data-form="goal"]').trigger('submit');
+      await flushPromises();
+      const request =
+        operation === 'create' ? api.goals.create : api.goals.update;
+      const body = request.mock.calls[0][operation === 'create' ? 0 : 1];
+      expect(body.roundUpStep).toBe(100);
+      expect(body.roundUpAccountId).toBe('usd-account');
+      expect(body.challenge).toEqual({
+        kind: 'fixed-weekly',
+        startDate: '2026-06-01',
+        amount: 2500,
+      });
+    },
+  );
+
+  it('requires a round-up account when a step is set', async () => {
+    const wrapper = mount(GoalFormModal, {
+      props: { open: true, accounts: ACCOUNTS },
+    });
+    await selectByLabel(wrapper, 'Name').setValue('New goal');
+    await wrapper.get('input[aria-label="Round-up step"]').setValue('1.00');
+    await wrapper.get('form[data-form="goal"]').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Choose an account for round-ups.');
+    expect(api.goals.create).not.toHaveBeenCalled();
+  });
+
+  it('clears a round-up account that does not match the changed currency', async () => {
+    const wrapper = mount(GoalFormModal, {
+      props: {
+        open: true,
+        goal: makeGoal({
+          roundUpStep: 100,
+          roundUpAccountId: 'usd-account',
+        }),
+        accounts: ACCOUNTS,
+      },
+    });
+
+    await selectByLabel(wrapper, 'Currency').setValue('BRL');
+    expect(selectByLabel(wrapper, 'Round-up account').element.value).toBe('');
+  });
 });
 
 describe('ContributionDrawer', () => {
@@ -175,6 +300,59 @@ describe('ContributionDrawer', () => {
     );
     await flushPromises();
     expect(wrapper.text()).not.toContain('Source amount');
+  });
+
+  it('loads and applies a pending round-up', async () => {
+    const wrapper = mount(ContributionDrawer, {
+      props: {
+        open: true,
+        goal: makeGoal({ roundUpStep: 100, roundUpAccountId: 'usd-account' }),
+        accounts: ACCOUNTS,
+      },
+    });
+    await flushPromises();
+
+    expect(api.goals.roundUp).toHaveBeenCalledTimes(1);
+    expect(api.goals.roundUp).toHaveBeenCalledWith('goal-1');
+    expect(wrapper.text()).toContain('$1.05');
+    const applyButton = wrapper
+      .findAll('button')
+      .find((element) => element.text().includes('Apply round-ups'));
+    await applyButton.trigger('click');
+    await flushPromises();
+    expect(api.goals.applyRoundUp).toHaveBeenCalledWith('goal-1', {});
+  });
+
+  it('disables apply when the pending round-up is zero', async () => {
+    api.goals.roundUp.mockResolvedValue({
+      amount: 0,
+      currency: 'USD',
+      transactionCount: 0,
+      since: null,
+    });
+    const wrapper = mount(ContributionDrawer, {
+      props: {
+        open: true,
+        goal: makeGoal({ roundUpStep: 100 }),
+        accounts: ACCOUNTS,
+      },
+    });
+    await flushPromises();
+
+    const button = wrapper
+      .findAll('button')
+      .find((element) => element.text().includes('Apply round-ups'));
+    expect(button.attributes('disabled')).toBeDefined();
+    await button.trigger('click');
+    expect(api.goals.applyRoundUp).not.toHaveBeenCalled();
+  });
+
+  it('does not request round-ups for goals without a round-up step', async () => {
+    mount(ContributionDrawer, {
+      props: { open: true, goal: makeGoal(), accounts: ACCOUNTS },
+    });
+    await flushPromises();
+    expect(api.goals.roundUp).not.toHaveBeenCalled();
   });
 });
 

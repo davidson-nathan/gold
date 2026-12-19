@@ -157,6 +157,26 @@ function onMenu(action) {
           {{ money(goal.requiredMonthly, goal.currency) }}
         </dd>
       </div>
+      <div
+        v-if="goal.requiredWeekly !== null && goal.requiredWeekly !== undefined"
+        class="goal-figure"
+      >
+        <dt>Required weekly</dt>
+        <dd class="numeric">{{ money(goal.requiredWeekly, goal.currency) }}</dd>
+      </div>
+      <div v-if="goal.predictedDate" class="goal-figure">
+        <dt>Estimated completion</dt>
+        <dd class="numeric">{{ formatDate(goal.predictedDate) }} estimate</dd>
+      </div>
+      <div v-if="goal.challengeStatus" class="goal-figure">
+        <dt>Challenge</dt>
+        <dd class="numeric">
+          Period {{ goal.challengeStatus.period }} of
+          {{ goal.challengeStatus.periodsTotal }} ·
+          {{ money(goal.challengeStatus.dueAmount, goal.currency) }} due ·
+          {{ goal.challengeStatus.met ? 'Met' : 'Not met' }}
+        </dd>
+      </div>
       <div v-if="goal.targetDate" class="goal-figure">
         <dt>Target date</dt>
         <dd class="numeric">

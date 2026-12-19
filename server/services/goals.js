@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { goalMetrics } from '../domain/goals.js';
+import { challengeStatus, goalMetrics } from '../domain/goals.js';
+import { roundUpTotal } from '../domain/roundups.js';
+import { today } from '../domain/dates.js';
 import { AppError, notFound } from '../errors.js';
 import {
   CONTRIBUTION_SCHEMA,
@@ -20,6 +22,9 @@ const CREATE_SCHEMA = Object.freeze({
   currency: { ...GOAL_SCHEMA.currency, required: false },
   targetDate: GOAL_SCHEMA.targetDate,
   linkedAccountId: GOAL_SCHEMA.linkedAccountId,
+  roundUpStep: GOAL_SCHEMA.roundUpStep,
+  roundUpAccountId: GOAL_SCHEMA.roundUpAccountId,
+  challenge: GOAL_SCHEMA.challenge,
   color: { ...GOAL_SCHEMA.color, required: false },
   icon: { ...GOAL_SCHEMA.icon, required: false },
   archived: { type: 'boolean', required: false },
@@ -31,6 +36,9 @@ const UPDATE_SCHEMA = Object.freeze({
   currency: { ...GOAL_SCHEMA.currency, required: false },
   targetDate: GOAL_SCHEMA.targetDate,
   linkedAccountId: GOAL_SCHEMA.linkedAccountId,
+  roundUpStep: GOAL_SCHEMA.roundUpStep,
+  roundUpAccountId: GOAL_SCHEMA.roundUpAccountId,
+  challenge: GOAL_SCHEMA.challenge,
   color: { ...GOAL_SCHEMA.color, required: false },
   icon: { ...GOAL_SCHEMA.icon, required: false },
   archived: { type: 'boolean', required: false },
@@ -40,6 +48,12 @@ const CONTRIBUTION_BODY_SCHEMA = Object.freeze({
   date: CONTRIBUTION_SCHEMA.date,
   amount: CONTRIBUTION_SCHEMA.amount,
   note: CONTRIBUTION_SCHEMA.note,
+  transferFromAccountId: { type: 'uuid', required: false },
+  fromAmount: { type: 'number', int: true, min: 1, required: false },
+});
+
+const ROUND_UP_BODY_SCHEMA = Object.freeze({
+  date: { ...CONTRIBUTION_SCHEMA.date, required: false },
   transferFromAccountId: { type: 'uuid', required: false },
   fromAmount: { type: 'number', int: true, min: 1, required: false },
 });
@@ -86,10 +100,30 @@ function checkLinkedAccount(draft, goal) {
   return account;
 }
 
+function checkRoundUpAccount(draft, goal) {
+  if (goal.roundUpAccountId === null || goal.roundUpAccountId === undefined) {
+    return null;
+  }
+  const account = findAccount(draft, goal.roundUpAccountId, 'roundUpAccountId');
+  if (goal.currency !== account.currency) {
+    throw fieldError(
+      'Goal is not valid.',
+      'currency',
+      `Expected the round-up account currency (${account.currency}).`,
+    );
+  }
+  return account;
+}
+
 function goalView(data, goal, now) {
+  const instant = typeof now === 'function' ? now() : now;
+  const todayDate =
+    typeof instant === 'string' ? instant.slice(0, 10) : today(instant);
+  const contributions = data.contributions ?? [];
   return {
     ...structuredClone(goal),
-    ...goalMetrics(goal, data.contributions ?? [], data.settings, now),
+    ...goalMetrics(goal, contributions, data.settings, todayDate),
+    challengeStatus: challengeStatus(goal, contributions, todayDate),
   };
 }
 
@@ -149,6 +183,9 @@ export async function createGoal({ store, now = () => new Date() }, body) {
       currency: input.currency ?? draft.settings.currency,
       targetDate: input.targetDate ?? null,
       linkedAccountId: input.linkedAccountId ?? null,
+      roundUpStep: input.roundUpStep ?? null,
+      roundUpAccountId: input.roundUpAccountId ?? null,
+      challenge: input.challenge ?? null,
       color: input.color ?? DEFAULT_COLOR,
       icon: input.icon ?? DEFAULT_ICON,
       archived: input.archived ?? false,
@@ -156,6 +193,7 @@ export async function createGoal({ store, now = () => new Date() }, body) {
       updatedAt: timestamp,
     };
     checkLinkedAccount(draft, goal);
+    checkRoundUpAccount(draft, goal);
     created = validateGoal(goal);
     draft.goals.push(structuredClone(created));
     validateStore(draft);
@@ -185,6 +223,7 @@ export async function updateGoal({ store, now = () => new Date() }, id, body) {
       updatedAt: timestamp,
     };
     checkLinkedAccount(draft, next);
+    checkRoundUpAccount(draft, next);
     updated = validateGoal(next);
     draft.goals[index] = structuredClone(updated);
     validateStore(draft);
@@ -278,104 +317,179 @@ export async function addContribution(
   body,
 ) {
   const input = validate(body ?? {}, CONTRIBUTION_BODY_SCHEMA);
+  if (input.note === 'round-up') {
+    throw fieldError(
+      'Contribution is not valid.',
+      'note',
+      'The note is reserved for round-up contributions.',
+    );
+  }
+  const timestamp = now().toISOString();
+  let created;
+
+  await store.update((draft) => {
+    created = writeContribution(draft, goalId, input, timestamp);
+  });
+
+  return structuredClone(created);
+}
+
+function writeContribution(draft, goalId, input, timestamp) {
+  const goal = findGoal(draft, goalId);
+  if (goal.archived) {
+    throw new AppError('IN_USE', 409, 'Goal is archived.', [
+      { field: 'id', message: 'An archived goal accepts no contributions.' },
+    ]);
+  }
+
+  if (input.fromAmount !== undefined && !input.transferFromAccountId) {
+    throw fieldError(
+      'Contribution is not valid.',
+      'fromAmount',
+      'A source amount requires a source account.',
+    );
+  }
+
+  let transfer = null;
+  if (input.transferFromAccountId) {
+    if (!goal.linkedAccountId) {
+      throw fieldError(
+        'Contribution is not valid.',
+        'transferFromAccountId',
+        'The goal has no linked account to transfer into.',
+      );
+    }
+    const source = findAccount(
+      draft,
+      input.transferFromAccountId,
+      'transferFromAccountId',
+    );
+    const destination = findAccount(
+      draft,
+      goal.linkedAccountId,
+      'linkedAccountId',
+    );
+
+    let sourceAmount;
+    if (source.currency === destination.currency) {
+      if (input.fromAmount !== undefined && input.fromAmount !== input.amount) {
+        throw fieldError(
+          'Contribution is not valid.',
+          'fromAmount',
+          'A same-currency transfer must move the same amount on both legs.',
+        );
+      }
+      sourceAmount = input.amount;
+    } else {
+      if (input.fromAmount === undefined) {
+        throw fieldError(
+          'Contribution is not valid.',
+          'fromAmount',
+          'A source amount is required when the account currencies differ.',
+        );
+      }
+      sourceAmount = input.fromAmount;
+    }
+
+    transfer = validateTransaction({
+      id: randomUUID(),
+      date: input.date,
+      kind: 'transfer',
+      amount: sourceAmount,
+      currency: source.currency,
+      accountId: source.id,
+      toAccountId: destination.id,
+      toAmount: input.amount,
+      toCurrency: destination.currency,
+      categoryId: null,
+      payee: `Goal: ${goal.name}`.slice(0, 80),
+      note: input.note ?? null,
+      status: 'cleared',
+      recurringId: null,
+      tags: [],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    draft.transactions.push(structuredClone(transfer));
+  }
+
+  const created = validateContribution({
+    id: randomUUID(),
+    goalId,
+    date: input.date,
+    amount: input.amount,
+    currency: goal.currency,
+    note: input.note ?? null,
+    transactionId: transfer ? transfer.id : null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  draft.contributions.push(structuredClone(created));
+  validateStore(draft);
+  return created;
+}
+
+function roundUpUnavailable() {
+  throw new AppError(
+    'IN_USE',
+    409,
+    'Round-ups are not enabled for this goal.',
+    [{ field: 'roundUpStep', message: 'The goal has no round-up step.' }],
+  );
+}
+
+export function getRoundUp({ store, now = () => new Date() }, goalId) {
+  const data = store.data;
+  const goal = findGoal(data, goalId);
+  if (goal.roundUpStep === null || goal.roundUpStep === undefined) {
+    roundUpUnavailable();
+  }
+  return roundUpTotal(data, goal, today(now()));
+}
+
+export async function applyRoundUp(
+  { store, now = () => new Date() },
+  goalId,
+  body,
+) {
+  const input = validate(body ?? {}, ROUND_UP_BODY_SCHEMA);
+  const todayDate = today(now());
+  const date = input.date ?? todayDate;
   const timestamp = now().toISOString();
   let created;
 
   await store.update((draft) => {
     const goal = findGoal(draft, goalId);
+    if (goal.roundUpStep === null || goal.roundUpStep === undefined) {
+      roundUpUnavailable();
+    }
     if (goal.archived) {
       throw new AppError('IN_USE', 409, 'Goal is archived.', [
         { field: 'id', message: 'An archived goal accepts no contributions.' },
       ]);
     }
-
-    if (input.fromAmount !== undefined && !input.transferFromAccountId) {
+    const total = roundUpTotal(draft, goal, date);
+    if (date > todayDate || (total.since !== null && date < total.since)) {
       throw fieldError(
-        'Contribution is not valid.',
-        'fromAmount',
-        'A source amount requires a source account.',
+        'Round-up is not valid.',
+        'date',
+        'The date must be on or after the latest round-up and no later than today.',
       );
     }
-
-    let transfer = null;
-    if (input.transferFromAccountId) {
-      if (!goal.linkedAccountId) {
-        throw fieldError(
-          'Contribution is not valid.',
-          'transferFromAccountId',
-          'The goal has no linked account to transfer into.',
-        );
-      }
-      const source = findAccount(
-        draft,
-        input.transferFromAccountId,
-        'transferFromAccountId',
+    if (total.amount === 0) {
+      throw new AppError(
+        'IN_USE',
+        409,
+        'There is no round-up amount to apply.',
+        [{ field: 'amount', message: 'The round-up total is zero.' }],
       );
-      const destination = findAccount(
-        draft,
-        goal.linkedAccountId,
-        'linkedAccountId',
-      );
-
-      let sourceAmount;
-      if (source.currency === destination.currency) {
-        if (
-          input.fromAmount !== undefined &&
-          input.fromAmount !== input.amount
-        ) {
-          throw fieldError(
-            'Contribution is not valid.',
-            'fromAmount',
-            'A same-currency transfer must move the same amount on both legs.',
-          );
-        }
-        sourceAmount = input.amount;
-      } else {
-        if (input.fromAmount === undefined) {
-          throw fieldError(
-            'Contribution is not valid.',
-            'fromAmount',
-            'A source amount is required when the account currencies differ.',
-          );
-        }
-        sourceAmount = input.fromAmount;
-      }
-
-      transfer = validateTransaction({
-        id: randomUUID(),
-        date: input.date,
-        kind: 'transfer',
-        amount: sourceAmount,
-        currency: source.currency,
-        accountId: source.id,
-        toAccountId: destination.id,
-        toAmount: input.amount,
-        toCurrency: destination.currency,
-        categoryId: null,
-        payee: `Goal: ${goal.name}`.slice(0, 80),
-        note: input.note ?? null,
-        status: 'cleared',
-        recurringId: null,
-        tags: [],
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      });
-      draft.transactions.push(structuredClone(transfer));
     }
-
-    created = validateContribution({
-      id: randomUUID(),
+    created = writeContribution(
+      draft,
       goalId,
-      date: input.date,
-      amount: input.amount,
-      currency: goal.currency,
-      note: input.note ?? null,
-      transactionId: transfer ? transfer.id : null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    });
-    draft.contributions.push(structuredClone(created));
-    validateStore(draft);
+      { ...input, date, amount: total.amount, note: 'round-up' },
+      timestamp,
+    );
   });
 
   return structuredClone(created);

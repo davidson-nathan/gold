@@ -54,6 +54,8 @@ const formError = ref('');
 const contributions = ref([]);
 const loading = ref(false);
 const saving = ref(false);
+const roundUp = ref(null);
+const applyingRoundUp = ref(false);
 
 const accountEntries = computed(() =>
   props.accounts.map((account) => ({
@@ -102,6 +104,58 @@ async function loadContributions() {
   }
 }
 
+async function loadRoundUp() {
+  roundUp.value = null;
+  if (!props.goal?.roundUpStep) {
+    return;
+  }
+  try {
+    roundUp.value = await api.goals.roundUp(props.goal.id);
+  } catch (error) {
+    formError.value = error.message;
+    toast.error(error.message);
+  }
+}
+
+async function applyRoundUps() {
+  if (
+    applyingRoundUp.value ||
+    !props.goal?.roundUpStep ||
+    !roundUp.value?.amount
+  ) {
+    return;
+  }
+  formError.value = '';
+  const body = {};
+  if (form.sourceAccountId) {
+    body.transferFromAccountId = form.sourceAccountId;
+    if (needsSourceAmount.value) {
+      if (
+        form.fromAmount === null ||
+        form.fromAmount === undefined ||
+        form.fromAmount < 1
+      ) {
+        errors.value.fromAmount = 'Enter the source amount.';
+        return;
+      }
+      body.fromAmount = form.fromAmount;
+    }
+  }
+  applyingRoundUp.value = true;
+  try {
+    await api.goals.applyRoundUp(props.goal.id, body);
+    toast.success('Round-ups applied.');
+    roundUp.value = { ...roundUp.value, amount: 0 };
+    await loadContributions();
+    emit('changed');
+  } catch (error) {
+    formError.value = error.message;
+    toast.error(error.message);
+  } finally {
+    applyingRoundUp.value = false;
+  }
+}
+
 /**
  * @param {object} contribution stored contribution
  * @returns {string} accessible name of its delete button
@@ -126,7 +180,9 @@ watch(
     form.fromAmount = null;
     errors.value = {};
     formError.value = '';
+    roundUp.value = null;
     loadContributions();
+    loadRoundUp();
   },
   { immediate: true },
 );
@@ -313,6 +369,27 @@ async function removeContribution(contribution) {
         </Button>
       </form>
 
+      <section
+        v-if="goal.roundUpStep"
+        class="round-up-panel"
+        aria-label="Round-ups"
+      >
+        <div>
+          <h3>Round-ups</h3>
+          <p v-if="roundUp" class="muted">
+            Pending: {{ money(roundUp.amount, roundUp.currency) }}
+          </p>
+          <p v-else class="muted">Loading pending round-ups...</p>
+        </div>
+        <Button
+          variant="secondary"
+          :disabled="applyingRoundUp || !roundUp || roundUp.amount <= 0"
+          @click="applyRoundUps"
+        >
+          {{ applyingRoundUp ? 'Applying...' : 'Apply round-ups' }}
+        </Button>
+      </section>
+
       <section class="history" aria-label="Contribution history">
         <h3>History</h3>
         <p v-if="!loading && contributions.length === 0" class="muted">
@@ -381,6 +458,23 @@ async function removeContribution(contribution) {
 
 .contribution-submit {
   align-self: flex-start;
+}
+
+.round-up-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+}
+
+.round-up-panel h3,
+.round-up-panel p {
+  margin: 0;
 }
 
 .history {

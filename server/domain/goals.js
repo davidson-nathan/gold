@@ -1,4 +1,10 @@
-import { monthOf, toDayNumber, today as todayOf } from './dates.js';
+import {
+  addDays,
+  diffDays,
+  monthOf,
+  toDayNumber,
+  today as todayOf,
+} from './dates.js';
 import { toBase } from './money.js';
 
 function round4(value) {
@@ -65,6 +71,63 @@ export function savedForGoal(contributions, goalId) {
   return total;
 }
 
+/** Current installment and contribution state for an optional goal challenge. */
+export function challengeStatus(goal, contributions, todayDate) {
+  const challenge = goal.challenge;
+  if (!challenge) {
+    return null;
+  }
+
+  let periodsTotal;
+  switch (challenge.kind) {
+    case 'weekly-52':
+      periodsTotal = 52;
+      break;
+    case 'envelope-100':
+      periodsTotal = 100;
+      break;
+    case 'fixed-weekly':
+      periodsTotal = Math.ceil(goal.targetAmount / challenge.amount);
+      break;
+    default:
+      return null;
+  }
+
+  const elapsed = diffDays(todayDate, challenge.startDate);
+  if (elapsed < 0) {
+    return {
+      period: 0,
+      periodsTotal,
+      dueAmount: 0,
+      contributed: 0,
+      met: true,
+    };
+  }
+
+  const period = Math.min(periodsTotal, Math.floor(elapsed / 7) + 1);
+  const periodStart = addDays(challenge.startDate, 7 * (period - 1));
+  const periodEnd = addDays(challenge.startDate, 7 * period - 1);
+  const contributed = (contributions ?? []).reduce(
+    (total, contribution) =>
+      contribution.goalId === goal.id &&
+      contribution.date >= periodStart &&
+      contribution.date <= periodEnd
+        ? total + contribution.amount
+        : total,
+    0,
+  );
+  const dueAmount =
+    challenge.kind === 'fixed-weekly' ? challenge.amount : 100 * period;
+
+  return {
+    period,
+    periodsTotal,
+    dueAmount,
+    contributed,
+    met: contributed >= dueAmount,
+  };
+}
+
 /**
  * Computed figures of one goal, all derived on read.
  *
@@ -95,6 +158,33 @@ export function goalMetrics(goal, contributions, settings, now = new Date()) {
   const requiredMonthly = monthsLeft
     ? Math.round(remaining / monthsLeft)
     : null;
+  const weeksLeft = goal.targetDate
+    ? Math.max(1, Math.ceil(diffDays(goal.targetDate, todayDate) / 7))
+    : null;
+  const requiredWeekly =
+    weeksLeft === null ? null : Math.ceil(remaining / weeksLeft);
+  const qualifyingContributions = (contributions ?? []).filter(
+    (contribution) =>
+      contribution.goalId === goal.id && contribution.date <= todayDate,
+  );
+  let predictedDate = null;
+  if (saved < target && qualifyingContributions.length >= 3) {
+    const savedToDate = qualifyingContributions.reduce(
+      (total, contribution) => total + contribution.amount,
+      0,
+    );
+    const earliestDate = qualifyingContributions.reduce(
+      (earliest, contribution) =>
+        contribution.date < earliest ? contribution.date : earliest,
+      qualifyingContributions[0].date,
+    );
+    const elapsedWeeks = Math.max(1, diffDays(todayDate, earliestDate) / 7);
+    const averageWeekly = savedToDate / elapsedWeeks;
+    predictedDate = addDays(
+      todayDate,
+      Math.ceil((remaining / averageWeekly) * 7),
+    );
+  }
   const fraction = elapsedFraction(goal, todayDate);
 
   let status;
@@ -112,6 +202,8 @@ export function goalMetrics(goal, contributions, settings, now = new Date()) {
     remaining,
     monthsLeft,
     requiredMonthly,
+    requiredWeekly,
+    predictedDate,
     status,
     targetBase: toBase(target, goal.currency, settings),
     savedBase: toBase(saved, goal.currency, settings),

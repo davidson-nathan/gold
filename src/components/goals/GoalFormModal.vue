@@ -67,6 +67,11 @@ const form = reactive({
   currency: props.baseCurrency,
   targetDate: '',
   linkedAccountId: '',
+  roundUpStep: null,
+  roundUpAccountId: '',
+  challengeKind: '',
+  challengeStartDate: '',
+  challengeAmount: null,
   color: DEFAULT_COLOR,
   icon: DEFAULT_ICON,
 });
@@ -109,6 +114,11 @@ function reset() {
   form.currency = goal?.currency ?? props.baseCurrency;
   form.targetDate = goal?.targetDate ?? '';
   form.linkedAccountId = goal?.linkedAccountId ?? '';
+  form.roundUpStep = goal?.roundUpStep ?? null;
+  form.roundUpAccountId = goal?.roundUpAccountId ?? '';
+  form.challengeKind = goal?.challenge?.kind ?? '';
+  form.challengeStartDate = goal?.challenge?.startDate ?? '';
+  form.challengeAmount = goal?.challenge?.amount ?? null;
   form.color = goal?.color ?? DEFAULT_COLOR;
   form.icon = goal?.icon ?? DEFAULT_ICON;
   errors.value = {};
@@ -142,8 +152,17 @@ function setCurrency(value) {
       form.linkedAccountId = '';
     }
   }
+  if (form.roundUpAccountId) {
+    const account = props.accounts.find(
+      (item) => item.id === form.roundUpAccountId,
+    );
+    if (!account || account.currency !== value) {
+      form.roundUpAccountId = '';
+    }
+  }
   errors.value.currency = '';
   errors.value.linkedAccountId = '';
+  errors.value.roundUpAccountId = '';
 }
 
 /**
@@ -170,6 +189,25 @@ async function submit() {
   ) {
     errors.value.targetAmount = 'Enter a target greater than zero.';
   }
+  if (form.roundUpStep !== null && form.roundUpStep !== undefined) {
+    if (form.roundUpStep < 1) {
+      errors.value.roundUpStep = 'Enter a round-up step greater than zero.';
+    }
+    if (!form.roundUpAccountId) {
+      errors.value.roundUpAccountId = 'Choose an account for round-ups.';
+    }
+  }
+  if (form.challengeKind && !form.challengeStartDate) {
+    errors.value.challengeStartDate = 'Choose a challenge start date.';
+  }
+  if (
+    form.challengeKind === 'fixed-weekly' &&
+    (form.challengeAmount === null ||
+      form.challengeAmount === undefined ||
+      form.challengeAmount < 1)
+  ) {
+    errors.value.challengeAmount = 'Enter a weekly amount greater than zero.';
+  }
   if (Object.keys(errors.value).length > 0) {
     return;
   }
@@ -180,6 +218,16 @@ async function submit() {
     currency: form.currency,
     targetDate: form.targetDate || null,
     linkedAccountId: form.linkedAccountId || null,
+    roundUpStep: form.roundUpStep ?? null,
+    roundUpAccountId: form.roundUpAccountId || null,
+    challenge: form.challengeKind
+      ? {
+          kind: form.challengeKind,
+          startDate: form.challengeStartDate,
+          amount:
+            form.challengeKind === 'fixed-weekly' ? form.challengeAmount : null,
+        }
+      : null,
     color: form.color,
     icon: form.icon,
   };
@@ -289,6 +337,74 @@ async function submit() {
           </p>
         </div>
       </div>
+
+      <fieldset class="field-block">
+        <legend class="field-label">Round-ups</legend>
+        <div class="form-grid">
+          <div class="field-block">
+            <AmountInput
+              v-model="form.roundUpStep"
+              :currency="form.currency"
+              label="Round-up step"
+            />
+            <p v-if="errors.roundUpStep" class="field-error" role="alert">
+              {{ errors.roundUpStep }}
+            </p>
+          </div>
+          <div class="field-block">
+            <SelectInput
+              v-model="form.roundUpAccountId"
+              :entries="accountEntries"
+              label="Round-up account"
+              :placeholder="accountPlaceholder"
+            />
+            <p v-if="errors.roundUpAccountId" class="field-error" role="alert">
+              {{ errors.roundUpAccountId }}
+            </p>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="field-block">
+        <legend class="field-label">Challenge</legend>
+        <div class="form-grid">
+          <div class="field-block">
+            <SelectInput
+              v-model="form.challengeKind"
+              :entries="[
+                { id: 'weekly-52', label: '52-week challenge' },
+                { id: 'envelope-100', label: '100-envelope challenge' },
+                { id: 'fixed-weekly', label: 'Fixed weekly amount' },
+              ]"
+              label="Challenge type"
+              placeholder="No challenge"
+            />
+          </div>
+          <div v-if="form.challengeKind" class="field-block">
+            <DateInput
+              v-model="form.challengeStartDate"
+              label="Challenge start date"
+            />
+            <p
+              v-if="errors.challengeStartDate"
+              class="field-error"
+              role="alert"
+            >
+              {{ errors.challengeStartDate }}
+            </p>
+          </div>
+          <div v-if="form.challengeKind === 'fixed-weekly'" class="field-block">
+            <AmountInput
+              v-model="form.challengeAmount"
+              :currency="form.currency"
+              label="Weekly challenge amount"
+            />
+            <p v-if="errors.challengeAmount" class="field-error" role="alert">
+              {{ errors.challengeAmount }}
+            </p>
+          </div>
+        </div>
+      </fieldset>
 
       <fieldset class="field-block">
         <legend class="field-label">Icon</legend>

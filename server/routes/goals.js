@@ -1,10 +1,12 @@
 import express from 'express';
 import {
   addContribution,
+  applyRoundUp,
   createGoal,
   deleteContribution,
   deleteGoal,
   getGoal,
+  getRoundUp,
   listContributions,
   listGoals,
   updateGoal,
@@ -35,6 +37,16 @@ export function createGoalsRouter({ store, now = () => new Date() }) {
   router.delete('/goals/:id', async (req, res) => {
     await deleteGoal({ store }, req.params.id);
     res.status(204).end();
+  });
+
+  router.get('/goals/:id/round-up', (req, res) => {
+    res.status(200).json(getRoundUp({ store, now }, req.params.id));
+  });
+
+  router.post('/goals/:id/round-up', async (req, res) => {
+    res
+      .status(201)
+      .json(await applyRoundUp({ store, now }, req.params.id, req.body));
   });
 
   router.get('/goals/:id/contributions', (req, res) => {

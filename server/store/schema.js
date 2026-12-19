@@ -352,6 +352,21 @@ export const GOAL_SCHEMA = {
   currency: rules.currency(),
   targetDate: { type: 'date', nullable: true },
   linkedAccountId: { type: 'uuid', nullable: true },
+  roundUpStep: rules.money({ min: 1, nullable: true, required: false }),
+  roundUpAccountId: { type: 'uuid', nullable: true },
+  challenge: {
+    type: 'object',
+    nullable: true,
+    schema: {
+      kind: {
+        type: 'string',
+        required: true,
+        enum: ['weekly-52', 'envelope-100', 'fixed-weekly'],
+      },
+      startDate: rules.date(),
+      amount: rules.money({ min: 1, required: false, nullable: true }),
+    },
+  },
   color: colorRule(),
   icon: rules.text(60),
   archived: { type: 'boolean', required: true },
@@ -637,7 +652,38 @@ export function validateCategoryRule(value) {
 }
 
 export function validateGoal(value) {
-  return validate(value, GOAL_SCHEMA);
+  const goal = validate(value, GOAL_SCHEMA);
+  const hasRoundUpStep =
+    goal.roundUpStep !== undefined && goal.roundUpStep !== null;
+  const hasRoundUpAccount =
+    goal.roundUpAccountId !== undefined && goal.roundUpAccountId !== null;
+  if (hasRoundUpStep && !hasRoundUpAccount) {
+    throw entityError(
+      'roundUpAccountId',
+      'A round-up step requires a round-up account.',
+    );
+  }
+  if (!hasRoundUpStep && hasRoundUpAccount) {
+    throw entityError('roundUpStep', 'A round-up account requires a step.');
+  }
+  if (goal.challenge) {
+    const fixedWeekly = goal.challenge.kind === 'fixed-weekly';
+    const hasAmount =
+      goal.challenge.amount !== undefined && goal.challenge.amount !== null;
+    if (fixedWeekly && !hasAmount) {
+      throw entityError(
+        'challenge.amount',
+        'A fixed-weekly challenge requires an amount.',
+      );
+    }
+    if (!fixedWeekly && hasAmount) {
+      throw entityError(
+        'challenge.amount',
+        'This challenge kind does not accept an amount.',
+      );
+    }
+  }
+  return goal;
 }
 
 export function validateContribution(value) {
@@ -978,6 +1024,20 @@ function checkReferences(store, details) {
         details.push({
           field: `${path}.currency`,
           message: `Expected the linked account currency (${account.currency}).`,
+        });
+      }
+    }
+    if (goal.roundUpAccountId !== null && goal.roundUpAccountId !== undefined) {
+      const account = accounts.get(goal.roundUpAccountId);
+      if (!account) {
+        details.push({
+          field: `${path}.roundUpAccountId`,
+          message: 'Round-up account does not exist.',
+        });
+      } else if (goal.currency !== account.currency) {
+        details.push({
+          field: `${path}.currency`,
+          message: `Expected the round-up account currency (${account.currency}).`,
         });
       }
     }

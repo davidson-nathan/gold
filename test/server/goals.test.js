@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { challengeStatus } from '../../server/domain/goals.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
 import { validateStore } from '../../server/store/schema.js';
 import { openStore } from '../../server/store/sqlite-store.js';
@@ -27,6 +28,7 @@ function categoryByName(name) {
 }
 
 const SALARY = categoryByName('Salary');
+const GROCERIES = categoryByName('Groceries');
 
 let idCounter = 0;
 function nextId() {
@@ -71,6 +73,9 @@ function goal(overrides = {}) {
     currency: 'USD',
     targetDate: '2026-12-31',
     linkedAccountId: null,
+    roundUpStep: null,
+    roundUpAccountId: null,
+    challenge: null,
     color: '#c9951b',
     icon: 'target',
     archived: false,
@@ -108,6 +113,29 @@ function transfer(overrides = {}) {
     toCurrency: 'USD',
     categoryId: null,
     payee: 'Goal: Vacation',
+    note: null,
+    status: 'cleared',
+    recurringId: null,
+    tags: [],
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function expense(overrides = {}) {
+  return {
+    id: nextId(),
+    date: '2026-06-01',
+    kind: 'expense',
+    amount: 420,
+    currency: 'USD',
+    accountId: USD_CHECKING,
+    toAccountId: null,
+    toAmount: null,
+    toCurrency: null,
+    categoryId: GROCERIES.id,
+    payee: 'Shop',
     note: null,
     status: 'cleared',
     recurringId: null,
@@ -176,6 +204,162 @@ async function createGoal(server, body = {}) {
 }
 
 describe('goals API', () => {
+  it('returns null challenge status when a goal has no challenge', async () => {
+    await withServer(baseStore(), async (server) => {
+      const response = await createGoal(server);
+      assert.equal(response.challenge, null);
+      assert.equal(response.challengeStatus, null);
+    });
+  });
+
+  it('exposes computed challenge status without replacing its configuration', async () => {
+    await withServer(baseStore(), async (server) => {
+      const challenge = {
+        kind: 'weekly-52',
+        startDate: '2026-05-25',
+        amount: null,
+      };
+      const response = await createGoal(server, { challenge });
+      assert.deepEqual(response.challenge, challenge);
+      assert.deepEqual(response.challengeStatus, {
+        period: 4,
+        periodsTotal: 52,
+        dueAmount: 400,
+        contributed: 0,
+        met: false,
+      });
+    });
+  });
+
+  it('computes the current weekly-52 installment and its met state', () => {
+    const challenged = goal({
+      challenge: { kind: 'weekly-52', startDate: '2026-05-25', amount: null },
+    });
+    const priorPeriod = contribution({
+      goalId: challenged.id,
+      date: '2026-06-14',
+      amount: 400,
+    });
+    assert.deepEqual(challengeStatus(challenged, [priorPeriod], '2026-06-15'), {
+      period: 4,
+      periodsTotal: 52,
+      dueAmount: 400,
+      contributed: 0,
+      met: false,
+    });
+    for (const [amount, met] of [
+      [300, false],
+      [400, true],
+    ]) {
+      assert.deepEqual(
+        challengeStatus(
+          challenged,
+          [contribution({ goalId: challenged.id, date: '2026-06-15', amount })],
+          '2026-06-15',
+        ),
+        {
+          period: 4,
+          periodsTotal: 52,
+          dueAmount: 400,
+          contributed: amount,
+          met,
+        },
+      );
+    }
+  });
+
+  it('computes ascending envelope and fixed-weekly installments', () => {
+    const envelope = goal({
+      challenge: {
+        kind: 'envelope-100',
+        startDate: '2026-06-08',
+        amount: null,
+      },
+    });
+    assert.deepEqual(challengeStatus(envelope, [], '2026-06-15'), {
+      period: 2,
+      periodsTotal: 100,
+      dueAmount: 200,
+      contributed: 0,
+      met: false,
+    });
+
+    for (const [
+      amount,
+      targetAmount,
+      startDate,
+      todayDate,
+      periodsTotal,
+      period,
+    ] of [
+      [2500, 100000, '2026-06-15', '2026-06-15', 40, 1],
+      [2500, 100000, '2026-06-15', '2027-03-15', 40, 40],
+      [3000, 100000, '2026-06-15', '2026-06-15', 34, 1],
+    ]) {
+      const fixed = goal({
+        targetAmount,
+        challenge: { kind: 'fixed-weekly', startDate, amount },
+      });
+      const status = challengeStatus(fixed, [], todayDate);
+      assert.deepEqual(status, {
+        period,
+        periodsTotal,
+        dueAmount: amount,
+        contributed: 0,
+        met: false,
+      });
+    }
+  });
+
+  it('honors challenge start boundaries and clamps the final period', () => {
+    const atStart = goal({
+      challenge: {
+        kind: 'weekly-52',
+        startDate: '2026-06-15',
+        amount: null,
+      },
+    });
+    assert.deepEqual(challengeStatus(atStart, [], '2026-06-15'), {
+      period: 1,
+      periodsTotal: 52,
+      dueAmount: 100,
+      contributed: 0,
+      met: false,
+    });
+
+    const beforeStart = goal({
+      challenge: {
+        kind: 'weekly-52',
+        startDate: '2026-06-16',
+        amount: null,
+      },
+    });
+    assert.deepEqual(challengeStatus(beforeStart, [], '2026-06-15'), {
+      period: 0,
+      periodsTotal: 52,
+      dueAmount: 0,
+      contributed: 0,
+      met: true,
+    });
+
+    const finalWeek = goal({
+      challenge: {
+        kind: 'weekly-52',
+        startDate: '2025-06-16',
+        amount: null,
+      },
+    });
+    for (const date of ['2026-06-15', '2026-06-16']) {
+      assert.deepEqual(challengeStatus(finalWeek, [], date), {
+        period: 52,
+        periodsTotal: 52,
+        dueAmount: 5200,
+        contributed: 0,
+        met: false,
+      });
+    }
+  });
+
   it('creates a goal with the base currency default and stores it', async () => {
     await withServer(baseStore(), async (server) => {
       const created = await createGoal(server, { name: 'New bike' });
@@ -235,6 +419,194 @@ describe('goals API', () => {
       assert.equal(response.status, 400);
       assert.deepEqual(detailFields(response), ['currency']);
     });
+  });
+
+  it('validates optional round-up and challenge fields', async () => {
+    const legacy = baseStore();
+    const legacyGoal = goal();
+    delete legacyGoal.roundUpStep;
+    delete legacyGoal.roundUpAccountId;
+    delete legacyGoal.challenge;
+    legacy.goals.push(legacyGoal);
+    assert.doesNotThrow(() => validateStore(legacy));
+
+    await withServer(baseStore(), async (server) => {
+      const stepWithoutAccount = await server.api('/api/goals', {
+        method: 'POST',
+        body: { name: 'Round-up', targetAmount: 1000, roundUpStep: 100 },
+      });
+      assert.equal(stepWithoutAccount.status, 400);
+      assert.deepEqual(detailFields(stepWithoutAccount), ['roundUpAccountId']);
+
+      const accountWithoutStep = await server.api('/api/goals', {
+        method: 'POST',
+        body: {
+          name: 'Round-up',
+          targetAmount: 1000,
+          roundUpAccountId: USD_CHECKING,
+        },
+      });
+      assert.equal(accountWithoutStep.status, 400);
+      assert.deepEqual(detailFields(accountWithoutStep), ['roundUpStep']);
+
+      const missingAmount = await server.api('/api/goals', {
+        method: 'POST',
+        body: {
+          name: 'Challenge',
+          targetAmount: 100000,
+          challenge: { kind: 'fixed-weekly', startDate: '2026-06-01' },
+        },
+      });
+      assert.equal(missingAmount.status, 400);
+      assert.deepEqual(detailFields(missingAmount), ['challenge.amount']);
+
+      const invalidAmount = await server.api('/api/goals', {
+        method: 'POST',
+        body: {
+          name: 'Challenge',
+          targetAmount: 100000,
+          challenge: {
+            kind: 'weekly-52',
+            startDate: '2026-06-01',
+            amount: 2500,
+          },
+        },
+      });
+      assert.equal(invalidAmount.status, 400);
+      assert.deepEqual(detailFields(invalidAmount), ['challenge.amount']);
+    });
+  });
+
+  it('checks round-up account references and currency on goal writes', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: goalId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+      }),
+      async (server) => {
+        const missing = await server.api('/api/goals', {
+          method: 'POST',
+          body: {
+            name: 'Missing account',
+            targetAmount: 1000,
+            roundUpStep: 100,
+            roundUpAccountId: UNKNOWN_ID,
+          },
+        });
+        assert.equal(missing.status, 400);
+        assert.deepEqual(detailFields(missing), ['roundUpAccountId']);
+
+        const mismatch = await server.api('/api/goals', {
+          method: 'POST',
+          body: {
+            name: 'Currency mismatch',
+            targetAmount: 1000,
+            roundUpStep: 100,
+            roundUpAccountId: BRL_CHECKING,
+          },
+        });
+        assert.equal(mismatch.status, 400);
+        assert.deepEqual(detailFields(mismatch), ['currency']);
+
+        const currencyMismatch = await server.api(`/api/goals/${goalId}`, {
+          method: 'PUT',
+          body: { currency: 'BRL' },
+        });
+        assert.equal(currencyMismatch.status, 400);
+        assert.deepEqual(detailFields(currencyMismatch), ['currency']);
+
+        const currencyUpdate = await server.api(`/api/goals/${goalId}`, {
+          method: 'PUT',
+          body: { currency: 'BRL', roundUpAccountId: BRL_CHECKING },
+        });
+        assert.equal(currencyUpdate.status, 200);
+        assert.equal(currencyUpdate.body.currency, 'BRL');
+        assert.equal(currencyUpdate.body.roundUpAccountId, BRL_CHECKING);
+      },
+    );
+  });
+
+  it('creates and clears round-up and challenge settings', async () => {
+    await withServer(baseStore(), async (server) => {
+      const created = await createGoal(server, {
+        roundUpStep: 100,
+        roundUpAccountId: USD_CHECKING,
+        challenge: {
+          kind: 'fixed-weekly',
+          startDate: '2026-06-01',
+          amount: 2500,
+        },
+      });
+      assert.equal(created.roundUpStep, 100);
+      assert.equal(created.roundUpAccountId, USD_CHECKING);
+      assert.deepEqual(created.challenge, {
+        kind: 'fixed-weekly',
+        startDate: '2026-06-01',
+        amount: 2500,
+      });
+
+      const updated = await server.api(`/api/goals/${created.id}`, {
+        method: 'PUT',
+        body: {
+          roundUpStep: null,
+          roundUpAccountId: null,
+          challenge: null,
+        },
+      });
+      assert.equal(updated.status, 200);
+      assert.equal(updated.body.roundUpStep, null);
+      assert.equal(updated.body.roundUpAccountId, null);
+      assert.equal(updated.body.challenge, null);
+    });
+  });
+
+  it('guards account deletion and currency changes for round-up references', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: goalId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+      }),
+      async (server) => {
+        const deleted = await server.api(`/api/accounts/${USD_CHECKING}`, {
+          method: 'DELETE',
+        });
+        assert.equal(deleted.status, 409);
+        assert.equal(deleted.body.error.code, 'IN_USE');
+        assert.deepEqual(
+          deleted.body.error.details.map(({ field, count }) => ({
+            field,
+            count,
+          })),
+          [{ field: 'goals', count: 1 }],
+        );
+
+        const changed = await server.api(`/api/accounts/${USD_CHECKING}`, {
+          method: 'PUT',
+          body: { currency: 'BRL' },
+        });
+        assert.equal(changed.status, 409);
+        assert.equal(changed.body.error.code, 'IN_USE');
+        assert.deepEqual(
+          changed.body.error.details.map(({ field, count }) => ({
+            field,
+            count,
+          })),
+          [{ field: 'goals', count: 1 }],
+        );
+      },
+    );
   });
 
   it('updates a goal and toggles its archived state', async () => {
@@ -308,6 +680,8 @@ describe('goals API', () => {
         assert.equal(onTrackGoal.body.remaining, 50000);
         assert.equal(onTrackGoal.body.monthsLeft, 6);
         assert.equal(onTrackGoal.body.requiredMonthly, 8333);
+        assert.equal(onTrackGoal.body.requiredWeekly, 1725);
+        assert.equal(onTrackGoal.body.predictedDate, null);
         assert.equal(onTrackGoal.body.status, 'on-track');
         assert.equal(onTrackGoal.body.targetBase, 100000);
         assert.equal(onTrackGoal.body.savedBase, 50000);
@@ -380,7 +754,89 @@ describe('goals API', () => {
         const response = await server.api(`/api/goals/${goalId}`);
         assert.equal(response.body.monthsLeft, null);
         assert.equal(response.body.requiredMonthly, null);
+        assert.equal(response.body.requiredWeekly, null);
+        assert.equal(response.body.predictedDate, null);
         assert.equal(response.body.status, 'on-track');
+      },
+    );
+  });
+
+  it('computes required weekly amounts for future, distant and past targets', async () => {
+    await withServer(baseStore(), async (server) => {
+      for (const [targetDate, expected] of [
+        ['2026-09-07', 5000],
+        ['2026-09-08', 4616],
+        ['2026-06-01', 60000],
+      ]) {
+        const created = await createGoal(server, {
+          targetAmount: 60000,
+          targetDate,
+        });
+        assert.equal(created.requiredWeekly, expected);
+      }
+    });
+  });
+
+  it('predicts completion from three past-or-current contributions only', async () => {
+    const enough = nextId();
+    const two = nextId();
+    const futureThird = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({ id: enough, targetAmount: 105000, targetDate: null }),
+          goal({ id: two, targetAmount: 105000, targetDate: null }),
+          goal({ id: futureThird, targetAmount: 105000, targetDate: null }),
+        );
+        data.contributions.push(
+          ...['2026-05-25', '2026-06-01', '2026-06-08'].map((date) =>
+            contribution({ goalId: enough, date, amount: 10000 }),
+          ),
+          ...['2026-06-01', '2026-06-08'].map((date) =>
+            contribution({ goalId: two, date, amount: 10000 }),
+          ),
+          ...['2026-05-25', '2026-06-01'].map((date) =>
+            contribution({ goalId: futureThird, date, amount: 10000 }),
+          ),
+          contribution({
+            goalId: futureThird,
+            date: '2026-06-16',
+            amount: 10000,
+          }),
+        );
+      }),
+      async (server) => {
+        assert.equal(
+          (await server.api(`/api/goals/${enough}`)).body.predictedDate,
+          '2026-08-07',
+        );
+        assert.equal(
+          (await server.api(`/api/goals/${two}`)).body.predictedDate,
+          null,
+        );
+        assert.equal(
+          (await server.api(`/api/goals/${futureThird}`)).body.predictedDate,
+          null,
+        );
+      },
+    );
+  });
+
+  it('returns no predicted date for an achieved goal', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId, targetAmount: 30000 }));
+        data.contributions.push(
+          ...['2026-06-01', '2026-06-08', '2026-06-15'].map((date) =>
+            contribution({ goalId, date, amount: 10000 }),
+          ),
+        );
+      }),
+      async (server) => {
+        const response = await server.api(`/api/goals/${goalId}`);
+        assert.equal(response.body.status, 'achieved');
+        assert.equal(response.body.predictedDate, null);
       },
     );
   });
@@ -418,6 +874,308 @@ describe('goal contributions', () => {
       const goalResponse = await server.api(`/api/goals/${created.id}`);
       assert.equal(goalResponse.body.saved, 25000);
     });
+  });
+
+  it('computes round-up totals from posted expenses through today', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: goalId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+        data.transactions.push(
+          expense({ amount: 420 }),
+          expense({ amount: 1075, date: '2026-06-14' }),
+          expense({ amount: 300, date: '2026-06-15' }),
+          expense({ amount: 500, status: 'pending' }),
+          expense({ amount: 600, date: '2026-06-16' }),
+          expense({ amount: 420, kind: 'income' }),
+          expense({
+            amount: 1075,
+            kind: 'transfer',
+            toAccountId: USD_SAVINGS,
+            toAmount: 1075,
+            toCurrency: 'USD',
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api(`/api/goals/${goalId}/round-up`);
+        assert.equal(response.status, 200);
+        assert.deepEqual(response.body, {
+          amount: 105,
+          currency: 'USD',
+          transactionCount: 3,
+          since: null,
+        });
+      },
+    );
+  });
+
+  it('starts the round-up window strictly after the latest marker date', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: goalId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+        data.contributions.push(
+          contribution({ goalId, note: 'round-up', date: '2026-06-10' }),
+        );
+        data.transactions.push(
+          expense({ date: '2026-06-09' }),
+          expense({ date: '2026-06-10', amount: 1075 }),
+          expense({ date: '2026-06-11', amount: 420 }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api(`/api/goals/${goalId}/round-up`);
+        assert.deepEqual(response.body, {
+          amount: 80,
+          currency: 'USD',
+          transactionCount: 1,
+          since: '2026-06-10',
+        });
+      },
+    );
+  });
+
+  it('does not apply expenses after a back-dated round-up date', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: goalId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+        data.contributions.push(
+          contribution({ goalId, note: 'round-up', date: '2026-06-10' }),
+        );
+        data.transactions.push(expense({ amount: 1070, date: '2026-06-13' }));
+      }),
+      async (server) => {
+        const applied = await server.api(`/api/goals/${goalId}/round-up`, {
+          method: 'POST',
+          body: { date: '2026-06-12' },
+        });
+        assert.equal(applied.status, 409);
+        assert.equal(applied.body.error.code, 'IN_USE');
+
+        const available = await server.api(`/api/goals/${goalId}/round-up`);
+        assert.equal(available.body.amount, 30);
+        assert.equal(available.body.since, '2026-06-10');
+
+        const appliedAvailable = await server.api(
+          `/api/goals/${goalId}/round-up`,
+          {
+            method: 'POST',
+            body: {},
+          },
+        );
+        assert.equal(appliedAvailable.status, 201);
+        assert.equal(appliedAvailable.body.amount, 30);
+
+        const empty = await server.api(`/api/goals/${goalId}/round-up`);
+        assert.equal(empty.body.amount, 0);
+      },
+    );
+  });
+
+  it('applies round-ups once and supports a linked-account transfer', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: goalId,
+            linkedAccountId: USD_SAVINGS,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+        data.transactions.push(
+          expense({ amount: 420 }),
+          expense({ amount: 1075, date: '2026-06-14' }),
+          expense({ amount: 300, date: '2026-06-15' }),
+        );
+      }),
+      async (server) => {
+        const applied = await server.api(`/api/goals/${goalId}/round-up`, {
+          method: 'POST',
+          body: {},
+        });
+        assert.equal(applied.status, 201);
+        assert.equal(applied.body.date, '2026-06-15');
+        assert.equal(applied.body.note, 'round-up');
+        assert.equal(applied.body.amount, 105);
+
+        const saved = await server.api(`/api/goals/${goalId}`);
+        assert.equal(saved.body.saved, 105);
+        const empty = await server.api(`/api/goals/${goalId}/round-up`);
+        assert.equal(empty.body.amount, 0);
+        assert.equal(empty.body.since, '2026-06-15');
+
+        const sameDayExpense = await server.api('/api/transactions', {
+          method: 'POST',
+          body: {
+            date: '2026-06-15',
+            kind: 'expense',
+            amount: 500,
+            accountId: USD_CHECKING,
+            categoryId: GROCERIES.id,
+            payee: 'Later purchase',
+          },
+        });
+        assert.equal(sameDayExpense.status, 201);
+        const afterSameDayExpense = await server.api(
+          `/api/goals/${goalId}/round-up`,
+        );
+        assert.equal(afterSameDayExpense.body.amount, 0);
+        const appliedAgain = await server.api(`/api/goals/${goalId}/round-up`, {
+          method: 'POST',
+          body: {},
+        });
+        assert.equal(appliedAgain.status, 409);
+
+        const createdGoal = await createGoal(server, {
+          linkedAccountId: USD_SAVINGS,
+          roundUpStep: 100,
+          roundUpAccountId: USD_CHECKING,
+        });
+        const transferResult = await server.api(
+          `/api/goals/${createdGoal.id}/round-up`,
+          {
+            method: 'POST',
+            body: { transferFromAccountId: USD_CHECKING },
+          },
+        );
+        assert.equal(transferResult.status, 201);
+        const transferExport = await server.api('/api/export');
+        const linked = transferExport.body.data.transactions.find(
+          (transaction) => transaction.id === transferResult.body.transactionId,
+        );
+        assert.equal(linked.accountId, USD_CHECKING);
+        assert.equal(linked.toAccountId, USD_SAVINGS);
+        assert.equal(linked.amount, 105);
+        assert.equal(linked.toAmount, 105);
+      },
+    );
+  });
+
+  it('validates round-up dates, zero totals, unavailable goals and reserved notes', async () => {
+    const enabledId = nextId();
+    const markedId = nextId();
+    const emptyId = nextId();
+    const disabledId = nextId();
+    const archivedId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(
+          goal({
+            id: enabledId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+          goal({
+            id: markedId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+          goal({
+            id: emptyId,
+            roundUpStep: 100,
+            roundUpAccountId: USD_SAVINGS,
+          }),
+          goal({ id: disabledId }),
+          goal({
+            id: archivedId,
+            archived: true,
+            roundUpStep: 100,
+            roundUpAccountId: USD_CHECKING,
+          }),
+        );
+        data.contributions.push(
+          contribution({
+            goalId: markedId,
+            note: 'round-up',
+            date: '2026-06-10',
+          }),
+        );
+        data.transactions.push(expense({ amount: 420 }));
+      }),
+      async (server) => {
+        const future = await server.api(`/api/goals/${enabledId}/round-up`, {
+          method: 'POST',
+          body: { date: '2026-06-16' },
+        });
+        assert.equal(future.status, 400);
+        assert.ok(detailFields(future).includes('date'));
+        const earlier = await server.api(`/api/goals/${markedId}/round-up`, {
+          method: 'POST',
+          body: { date: '2026-06-09' },
+        });
+        assert.equal(earlier.status, 400);
+        assert.ok(detailFields(earlier).includes('date'));
+
+        const zero = await server.api(`/api/goals/${emptyId}/round-up`, {
+          method: 'POST',
+          body: {},
+        });
+        assert.equal(zero.status, 409);
+        assert.equal(zero.body.error.code, 'IN_USE');
+
+        for (const method of ['GET', 'POST']) {
+          const unavailable = await server.api(
+            `/api/goals/${disabledId}/round-up`,
+            {
+              method,
+              body: method === 'POST' ? {} : undefined,
+            },
+          );
+          assert.equal(unavailable.status, 409);
+          assert.equal(unavailable.body.error.code, 'IN_USE');
+        }
+        const archived = await server.api(`/api/goals/${archivedId}/round-up`, {
+          method: 'POST',
+          body: {},
+        });
+        assert.equal(archived.status, 409);
+        assert.equal(archived.body.error.code, 'IN_USE');
+
+        for (const method of ['GET', 'POST']) {
+          const missing = await server.api(
+            `/api/goals/${UNKNOWN_ID}/round-up`,
+            {
+              method,
+              body: method === 'POST' ? {} : undefined,
+            },
+          );
+          assert.equal(missing.status, 404);
+          assert.equal(missing.body.error.code, 'NOT_FOUND');
+        }
+
+        const collision = await server.api(
+          `/api/goals/${enabledId}/contributions`,
+          {
+            method: 'POST',
+            body: { date: '2026-06-15', amount: 100, note: 'round-up' },
+          },
+        );
+        assert.equal(collision.status, 400);
+        assert.deepEqual(detailFields(collision), ['note']);
+      },
+    );
   });
 
   it('rejects a non-positive contribution amount', async () => {
