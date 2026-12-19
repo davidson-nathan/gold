@@ -465,6 +465,72 @@ describe('dashboard aggregate', () => {
 });
 
 describe('insight rules', () => {
+  it('warns for liquid shortfalls only with at least 30 days of history', async () => {
+    const enoughHistory = createEmptyStore();
+    enoughHistory.accounts.push(account({ initialBalance: 100000 }));
+    enoughHistory.transactions.push(
+      transaction({ date: '2026-05-01', amount: 2000000 }),
+    );
+
+    await withServer(enoughHistory, async (server) => {
+      const { body } = await server.api('/api/insights');
+      const warnings = body.filter((item) => item.id === 'balance-shortfall');
+
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0].severity, 'warning');
+      assert.match(warnings[0].title, /Everyday Checking/);
+      assert.match(warnings[0].message, /USD/);
+      assert.match(warnings[0].message, /2026-/);
+      assert.deepEqual(warnings[0].action, {
+        label: 'View forecast',
+        route: `/reports?tab=forecast&accountId=${USD_CHECKING}`,
+      });
+    });
+
+    const shortHistory = createEmptyStore();
+    shortHistory.accounts.push(account({ initialBalance: 100000 }));
+    shortHistory.transactions.push(
+      transaction({ date: '2026-06-06', amount: 2000000 }),
+    );
+    await withServer(shortHistory, async (server) => {
+      const { body } = await server.api('/api/insights');
+      assert.equal(
+        body.filter((item) => item.id === 'balance-shortfall').length,
+        0,
+      );
+    });
+  });
+
+  it('does not report a credit card projected beyond its limit as a cash shortfall', async () => {
+    const data = createEmptyStore();
+    data.accounts.push(
+      account({
+        id: CREDIT_CARD,
+        name: 'Rewards Card',
+        type: 'credit',
+        initialBalance: -100000,
+        creditLimit: 50000,
+        statementDay: 5,
+        dueDay: 25,
+      }),
+    );
+    data.transactions.push(
+      transaction({
+        date: '2026-05-01',
+        amount: 200000,
+        accountId: CREDIT_CARD,
+      }),
+    );
+
+    await withServer(data, async (server) => {
+      const { body } = await server.api('/api/insights');
+      assert.equal(
+        body.filter((item) => item.id === 'balance-shortfall').length,
+        0,
+      );
+    });
+  });
+
   it('warns once for each budget projected below zero', async () => {
     const data = createEmptyStore();
     data.accounts.push(account({ initialBalance: 100000 }));

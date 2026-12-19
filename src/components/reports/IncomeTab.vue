@@ -13,9 +13,14 @@ import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
 import EmptyState from '../ui/EmptyState.vue';
 import Icon from '../ui/Icon.vue';
+import SegmentedControl from '../ui/SegmentedControl.vue';
+import StatCard from '../ui/StatCard.vue';
 
-const INCOME_MONTHS = 6;
-const CASH_FLOW_MONTHS = 12;
+const PERIOD_OPTIONS = Object.freeze([
+  { value: '6', label: '6 months' },
+  { value: '12', label: '12 months' },
+  { value: '24', label: '24 months' },
+]);
 
 const app = useAppStore();
 const { money, percent } = useMoney();
@@ -51,20 +56,21 @@ const PALETTE = Object.freeze([
 ]);
 
 const ready = ref(false);
+const monthsToShow = ref('12');
 
 const {
   data,
   error,
   loading: incomeLoading,
   reload,
-} = useAsync(() => api.reports.income(INCOME_MONTHS));
+} = useAsync(() => api.reports.income(Number(monthsToShow.value)));
 
 const {
   data: cashFlowData,
   error: cashFlowError,
   loading: cashFlowLoading,
   reload: reloadCashFlow,
-} = useAsync(() => api.reports.cashFlow(CASH_FLOW_MONTHS));
+} = useAsync(() => api.reports.cashFlow(Number(monthsToShow.value)));
 
 const loading = computed(
   () => !ready.value || incomeLoading.value || cashFlowLoading.value,
@@ -107,6 +113,7 @@ const stackedSeries = computed(() =>
 const latestMonth = computed(() => months.value.at(-1) ?? null);
 const latestSources = computed(() => latestMonth.value?.bySource ?? []);
 const latestTotal = computed(() => latestMonth.value?.total ?? 0);
+const latestChange = computed(() => latestMonth.value?.changePct ?? null);
 
 const savingsPoints = computed(() =>
   (cashFlowData.value?.items ?? [])
@@ -130,12 +137,39 @@ watch([error, cashFlowError], (errors) => {
   }
 });
 
+watch(monthsToShow, () => {
+  void Promise.allSettled([reload(), reloadCashFlow()]);
+});
+
 /**
  * @param {{ amount: number }} source income source of the latest month
  * @returns {number} fraction of the latest month total
  */
 function sourceShare(source) {
   return latestTotal.value > 0 ? source.amount / latestTotal.value : 0;
+}
+
+/**
+ * @param {number|null|undefined} change fraction change from the prior month
+ * @returns {string} signed percentage or a dash without a comparison
+ */
+function changeLabel(change) {
+  if (change === null || change === undefined) {
+    return '-';
+  }
+  const value = percent(change);
+  return change > 0 ? `+${value}` : value;
+}
+
+/**
+ * @param {number|null|undefined} change fraction change from the prior month
+ * @returns {'neutral'|'success'|'danger'} badge tone
+ */
+function changeTone(change) {
+  if (change === null || change === undefined || change === 0) {
+    return 'neutral';
+  }
+  return change > 0 ? 'success' : 'danger';
 }
 
 /**
@@ -167,6 +201,12 @@ onMounted(async () => {
       <Badge tone="neutral">Amounts in {{ currency }}</Badge>
     </header>
 
+    <SegmentedControl
+      v-model="monthsToShow"
+      :options="PERIOD_OPTIONS"
+      label="Income reporting period"
+    />
+
     <div
       v-if="error || cashFlowError"
       class="report-error"
@@ -189,6 +229,22 @@ onMounted(async () => {
     />
 
     <template v-else>
+      <div class="summary-grid">
+        <StatCard
+          label="Latest month income"
+          :value="money(latestTotal, currency)"
+          :hint="latestMonth ? monthLabel(latestMonth.month) : ''"
+          icon="arrow-down"
+          data-summary="income"
+        >
+          <template #footer>
+            <Badge :tone="changeTone(latestChange)">
+              {{ changeLabel(latestChange) }} vs previous month
+            </Badge>
+          </template>
+        </StatCard>
+      </div>
+
       <div class="chart-grid">
         <Card
           title="Income sources"
@@ -209,6 +265,7 @@ onMounted(async () => {
                   <th scope="col">Source</th>
                   <th scope="col" class="numeric">Amount</th>
                   <th scope="col" class="numeric">Share</th>
+                  <th scope="col" class="numeric">Change</th>
                 </tr>
               </thead>
               <tbody>
@@ -220,6 +277,7 @@ onMounted(async () => {
                   <td class="row-name">{{ source.name }}</td>
                   <td class="numeric">{{ money(source.amount, currency) }}</td>
                   <td class="numeric">{{ percent(sourceShare(source)) }}</td>
+                  <td class="numeric">{{ changeLabel(source.changePct) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -229,7 +287,7 @@ onMounted(async () => {
 
         <Card
           title="Income by source"
-          :subtitle="`Stacked monthly totals, last ${INCOME_MONTHS} months`"
+          :subtitle="`Stacked monthly totals, last ${monthsToShow} months`"
         >
           <div
             class="chart-frame chart-scroll"
@@ -253,7 +311,7 @@ onMounted(async () => {
 
       <Card
         title="Savings rate"
-        :subtitle="`Net income over income, last ${CASH_FLOW_MONTHS} months (%)`"
+        :subtitle="`Net income over income, last ${monthsToShow} months (%)`"
       >
         <div
           v-if="savingsPoints.length > 0"
@@ -320,6 +378,12 @@ onMounted(async () => {
 
 .chart-grid > * {
   min-width: 0;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
 }
 
 .chart-frame {

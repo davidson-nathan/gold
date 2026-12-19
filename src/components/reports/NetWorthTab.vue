@@ -12,23 +12,29 @@ import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
 import EmptyState from '../ui/EmptyState.vue';
 import Icon from '../ui/Icon.vue';
+import SegmentedControl from '../ui/SegmentedControl.vue';
 import StatCard from '../ui/StatCard.vue';
 
-const HISTORY_MONTHS = 12;
+const PERIOD_OPTIONS = Object.freeze([
+  { value: '6', label: '6 months' },
+  { value: '12', label: '12 months' },
+  { value: '24', label: '24 months' },
+]);
 
 const app = useAppStore();
-const { money } = useMoney();
+const { money, percent } = useMoney();
 const { monthLabel } = useDate();
 const { toast } = useToast();
 
 const ready = ref(false);
+const monthsToShow = ref('12');
 
 const {
   data,
   error,
   loading: historyLoading,
   reload,
-} = useAsync(() => api.reports.netWorth(HISTORY_MONTHS));
+} = useAsync(() => api.reports.netWorth(Number(monthsToShow.value)));
 
 const loading = computed(() => !ready.value || historyLoading.value);
 const currency = computed(() => data.value?.currency ?? app.baseCurrency);
@@ -37,6 +43,16 @@ const items = computed(() => data.value?.items ?? []);
 const latest = computed(
   () => items.value.at(-1) ?? { assets: 0, liabilities: 0, netWorth: 0 },
 );
+const sinceLabel = computed(() =>
+  data.value?.since ? monthLabel(data.value.since) : 'start of period',
+);
+const change = computed(() => data.value?.change ?? 0);
+const previousChange = computed(() => data.value?.previousChange ?? 0);
+const previousChangePct = computed(() => data.value?.previousChangePct ?? null);
+
+watch(monthsToShow, () => {
+  void reload();
+});
 
 /** Assets, liabilities and net worth over the same months, one line each. */
 const chartSeries = computed(() => [
@@ -91,10 +107,18 @@ onMounted(async () => {
     <header class="tab-header">
       <div>
         <h3>Net worth</h3>
-        <p class="muted">Assets, liabilities and net worth, last 12 months.</p>
+        <p class="muted">
+          Assets, liabilities and net worth, last {{ monthsToShow }} months.
+        </p>
       </div>
       <Badge tone="neutral">Amounts in {{ currency }}</Badge>
     </header>
+
+    <SegmentedControl
+      v-model="monthsToShow"
+      :options="PERIOD_OPTIONS"
+      label="Net worth reporting period"
+    />
 
     <div v-if="error" class="report-error" role="alert" data-report-error>
       <Icon name="circle-alert" :size="16" />
@@ -135,9 +159,41 @@ onMounted(async () => {
           icon="chart-line"
           data-summary="net-worth"
         />
+        <StatCard
+          :label="`Change since ${sinceLabel}`"
+          :value="money(change, currency)"
+          :tone="change < 0 ? 'down' : 'up'"
+          icon="trending-up"
+          data-summary="change-since"
+        />
+        <StatCard
+          label="Change vs last month"
+          :value="money(previousChange, currency)"
+          :tone="previousChange < 0 ? 'down' : 'up'"
+          icon="clock"
+          data-summary="change-previous"
+        >
+          <template v-if="previousChangePct !== null" #footer>
+            <Badge
+              :tone="
+                previousChangePct > 0
+                  ? 'success'
+                  : previousChangePct < 0
+                    ? 'danger'
+                    : 'neutral'
+              "
+            >
+              {{ previousChangePct > 0 ? '+' : ''
+              }}{{ percent(previousChangePct) }}
+            </Badge>
+          </template>
+        </StatCard>
       </div>
 
-      <Card title="Net worth history" subtitle="Month end, last 12 months">
+      <Card
+        title="Net worth history"
+        :subtitle="`Month end, last ${monthsToShow} months`"
+      >
         <div
           class="chart-frame"
           data-report-chart="net-worth"

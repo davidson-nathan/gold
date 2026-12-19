@@ -10,15 +10,29 @@ const api = vi.hoisted(() => ({
     spendingTrend: vi.fn(),
     income: vi.fn(),
     netWorth: vi.fn(),
+    performance: vi.fn(),
     health: vi.fn(),
+  },
+  forecast: {
+    get: vi.fn(),
+    whatIf: vi.fn(),
+    balances: vi.fn(),
+    balancesWhatIf: vi.fn(),
   },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
 
 import { resetToastState } from '../../src/composables/useToast.js';
-import { addMonths, monthOf, monthRange, today } from '../../src/lib/date.js';
+import {
+  addMonths,
+  monthOf,
+  monthRange,
+  quarterRange,
+  today,
+} from '../../src/lib/date.js';
 import { useAppStore } from '../../src/stores/app.js';
+import { useReferenceStore } from '../../src/stores/reference.js';
 import ReportsView from '../../src/views/ReportsView.vue';
 
 const CASH_FLOW = {
@@ -99,9 +113,20 @@ const INCOME = {
     {
       month: '2026-12',
       total: 600000,
+      changePct: 0.5,
       bySource: [
-        { categoryId: 'salary', name: 'Salary', amount: 500000 },
-        { categoryId: 'bonus', name: 'Bonus', amount: 100000 },
+        {
+          categoryId: 'salary',
+          name: 'Salary',
+          amount: 500000,
+          changePct: 0.25,
+        },
+        {
+          categoryId: 'bonus',
+          name: 'Bonus',
+          amount: 100000,
+          changePct: null,
+        },
       ],
     },
   ],
@@ -142,6 +167,104 @@ const HEALTH = {
       score: 80,
       label: 'Upcoming bills',
       value: { balance: 300000, expected: 60000 },
+    },
+  ],
+};
+
+const PERFORMANCE = {
+  currency: 'USD',
+  months: 12,
+  from: '2025-01',
+  to: '2025-12',
+  portfolio: {
+    items: [
+      {
+        month: '2025-12',
+        value: 100000,
+        flows: 0,
+        gain: 10000,
+        return: 0.1,
+      },
+    ],
+    return: 0.1,
+    annualized: null,
+    gain: 10000,
+    netFlows: 0,
+    lastPriceDate: '2025-12-20',
+    unpricedHoldings: 0,
+  },
+  budgets: {
+    items: [
+      { month: '2025-10', budgets: [], over: 0, worst: null, current: false },
+      { month: '2025-11', budgets: [], over: 0, worst: null, current: false },
+      { month: '2025-12', budgets: [], over: 0, worst: null, current: true },
+    ],
+    monthsWithBudgets: 3,
+    monthsOnBudget: 2,
+  },
+  savingsRate: {
+    average: 0.4,
+    latest: 0.5,
+    items: [
+      { month: '2025-12', income: 100000, expenses: 50000, savingsRate: 0.5 },
+    ],
+  },
+  goals: { items: [], total: 0, onTrack: 0, behind: 0, achieved: 0 },
+};
+
+const FORECAST_BALANCES = {
+  currency: 'USD',
+  from: today(),
+  to: today(),
+  days: 90,
+  assumptions: {
+    historyDays: 30,
+    dailyRates: [{ accountId: 'checking-id', amount: 125 }],
+    overdue: 1,
+    estimated: 1,
+  },
+  accounts: [
+    {
+      id: 'checking-id',
+      name: 'Checking',
+      currency: 'USD',
+      current: 10000,
+      end: 8000,
+      lowest: { date: today(), balance: 7000 },
+      flag: null,
+      series: [{ date: today(), balance: 10000 }],
+    },
+  ],
+  liquid: {
+    current: 10000,
+    end: 8000,
+    lowest: { date: today(), balance: 7000 },
+    negative: false,
+    series: [{ date: today(), balance: 10000 }],
+    monthEnds: [{ month: monthOf(today()), date: today(), balance: 8000 }],
+  },
+  flows: [
+    {
+      date: today(),
+      name: 'Past rent',
+      accountId: 'checking-id',
+      accountName: 'Checking',
+      amount: 2500,
+      currency: 'USD',
+      source: 'recurring',
+      overdue: true,
+      estimated: false,
+    },
+    {
+      date: today(),
+      name: 'Variable bill',
+      accountId: 'checking-id',
+      accountName: 'Checking',
+      amount: 1200,
+      currency: 'USD',
+      source: 'pending',
+      overdue: false,
+      estimated: true,
     },
   ],
 };
@@ -212,7 +335,32 @@ beforeEach(() => {
   api.reports.spendingTrend.mockResolvedValue(TREND);
   api.reports.income.mockResolvedValue(INCOME);
   api.reports.netWorth.mockResolvedValue(NET_WORTH);
+  api.reports.performance.mockResolvedValue(PERFORMANCE);
   api.reports.health.mockResolvedValue(HEALTH);
+  api.forecast.get.mockResolvedValue({
+    currency: 'USD',
+    expenses: { projected: 0 },
+    liquid: { projected: 0 },
+  });
+  api.forecast.balances.mockResolvedValue(FORECAST_BALANCES);
+  api.forecast.balancesWhatIf.mockResolvedValue({
+    before: {
+      currency: 'USD',
+      liquid: {
+        lowest: { date: today(), balance: 7000 },
+        end: 8000,
+        negative: false,
+      },
+    },
+    after: {
+      currency: 'USD',
+      liquid: {
+        lowest: { date: today(), balance: 2000 },
+        end: 3000,
+        negative: false,
+      },
+    },
+  });
 });
 
 afterEach(() => {
@@ -262,6 +410,8 @@ describe('ReportsView', () => {
       'income',
       'net-worth',
       'health',
+      'performance',
+      'forecast',
     ]) {
       const { wrapper } = await mountView(`/reports?tab=${tab}`);
       expect(wrapper.text(), tab).toContain('Amounts in USD');
@@ -276,6 +426,255 @@ describe('ReportsView', () => {
     expect(wrapper.findAll('.factor-row')).toHaveLength(5);
     expect(wrapper.text()).toContain('Savings rate');
     expect(wrapper.text()).toContain('Balance $3,000.00, upcoming $600.00');
+  });
+
+  it('renders performance figures, charts and budget coverage', async () => {
+    const { wrapper } = await mountView('/reports?tab=performance');
+
+    expect(wrapper.get('[data-report-tab="performance"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Amounts in USD');
+    expect(wrapper.get('[data-performance="return"]').text()).toContain(
+      '10.0%',
+    );
+    expect(wrapper.get('[data-performance="annualized"]').text()).toContain(
+      'Needs a year of history',
+    );
+    expect(wrapper.get('[data-performance="budgets"]').text()).toContain(
+      '2 of 3 months on budget',
+    );
+    expect(
+      wrapper
+        .find('[data-report-chart="portfolio-returns"] .bar-stub canvas')
+        .exists(),
+    ).toBe(true);
+    expect(
+      wrapper
+        .find('[data-report-chart="savings-rate"] .line-stub canvas')
+        .exists(),
+    ).toBe(true);
+  });
+
+  it('loads the selected performance window and renders an empty state', async () => {
+    const { wrapper } = await mountView('/reports?tab=performance');
+
+    expect(api.reports.performance).toHaveBeenCalledWith(12);
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '6 months')
+      .trigger('click');
+    await flushPromises();
+    expect(api.reports.performance).toHaveBeenLastCalledWith(6);
+
+    api.reports.performance.mockResolvedValue({
+      ...PERFORMANCE,
+      portfolio: {
+        ...PERFORMANCE.portfolio,
+        items: PERFORMANCE.portfolio.items.map((item) => ({
+          ...item,
+          value: 0,
+          flows: 0,
+          gain: 0,
+          return: 0,
+        })),
+        return: 0,
+        gain: 0,
+        netFlows: 0,
+      },
+      budgets: {
+        items: PERFORMANCE.budgets.items.map((item) => ({
+          ...item,
+          budgets: [],
+        })),
+        monthsWithBudgets: 0,
+        monthsOnBudget: 0,
+      },
+      savingsRate: {
+        average: null,
+        latest: null,
+        items: PERFORMANCE.savingsRate.items.map((item) => ({
+          ...item,
+          income: 0,
+          expenses: 0,
+          savingsRate: null,
+        })),
+      },
+      goals: { items: [], total: 0, onTrack: 0, behind: 0, achieved: 0 },
+    });
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '12 months')
+      .trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-report-empty]').exists()).toBe(true);
+  });
+
+  it('renders forecast balances and marked upcoming flows', async () => {
+    const { wrapper } = await mountView('/reports?tab=forecast');
+    const rows = wrapper
+      .findAll('[data-report-tab="forecast"] .table-scroll')
+      .at(0)
+      .findAll('tbody tr');
+
+    expect(wrapper.text()).toContain('Amounts in USD');
+    expect(wrapper.get('[data-balance="now"]').text()).toContain('$100.00');
+    expect(wrapper.get('[data-balance="end"]').text()).toContain('$80.00');
+    expect(wrapper.get('[data-balance="lowest"]').text()).toContain('$70.00');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].text()).toContain('Overdue');
+    expect(rows[1].text()).toContain('Estimate');
+  });
+
+  it('loads the selected horizon and account filters', async () => {
+    const reference = useReferenceStore();
+    reference.accounts = [{ id: 'checking-id', name: 'Checking' }];
+    const { wrapper } = await mountView('/reports?tab=forecast');
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '30 days')
+      .trigger('click');
+    await flushPromises();
+    expect(api.forecast.balances).toHaveBeenLastCalledWith({ days: 30 });
+
+    await wrapper.get('select').setValue('checking-id');
+    await flushPromises();
+    expect(api.forecast.balances).toHaveBeenLastCalledWith({
+      days: 30,
+      accountId: 'checking-id',
+    });
+  });
+
+  it('loads day and account filters from the route query', async () => {
+    const { wrapper } = await mountView(
+      '/reports?tab=forecast&days=180&accountId=checking-id',
+    );
+
+    expect(wrapper.get('[data-report-tab="forecast"]').exists()).toBe(true);
+    expect(api.forecast.balances).toHaveBeenCalledWith({
+      days: 180,
+      accountId: 'checking-id',
+    });
+  });
+
+  it('renders an empty forecast as zero balances', async () => {
+    api.forecast.balances.mockResolvedValue({
+      ...FORECAST_BALANCES,
+      accounts: [],
+      liquid: {
+        current: 0,
+        end: 0,
+        lowest: { date: today(), balance: 0 },
+        negative: false,
+        series: [],
+        monthEnds: [],
+      },
+      flows: [],
+    });
+    const { wrapper } = await mountView('/reports?tab=forecast');
+
+    expect(wrapper.get('[data-balance="now"]').text()).toContain('$0.00');
+    expect(wrapper.get('[data-balance="end"]').text()).toContain('$0.00');
+    expect(wrapper.get('[data-balance="lowest"]').text()).toContain('$0.00');
+    expect(wrapper.text()).toContain('No upcoming flows.');
+  });
+
+  it('submits a what-if and shows before and after balances', async () => {
+    const reference = useReferenceStore();
+    reference.accounts = [
+      { id: 'checking-id', name: 'Checking', currency: 'USD' },
+    ];
+    api.forecast.balancesWhatIf.mockResolvedValue({
+      before: {
+        currency: 'USD',
+        liquid: {
+          lowest: { date: today(), balance: 7000 },
+          end: 8000,
+          negative: false,
+        },
+      },
+      after: {
+        currency: 'USD',
+        liquid: {
+          lowest: { date: today(), balance: -3000 },
+          end: -2000,
+          negative: true,
+        },
+      },
+    });
+    const { wrapper } = await mountView('/reports?tab=forecast&days=180');
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'What if')
+      .trigger('click');
+    await wrapper.get('.drawer-panel select').setValue('checking-id');
+    await wrapper.get('.amount-input').setValue('50.00');
+    await wrapper
+      .findAll('.drawer-panel button')
+      .find((button) => button.text() === 'Income')
+      .trigger('click');
+    await wrapper
+      .findAll('.drawer-panel button')
+      .find((button) => button.text() === 'Monthly')
+      .trigger('click');
+    await wrapper.get('form.what-if-form').trigger('submit');
+    await flushPromises();
+
+    expect(api.forecast.balancesWhatIf).toHaveBeenCalledOnce();
+    expect(api.forecast.balancesWhatIf).toHaveBeenCalledWith(
+      {
+        kind: 'income',
+        amount: 5000,
+        currency: 'USD',
+        accountId: 'checking-id',
+        date: today(),
+        repeat: 'monthly',
+      },
+      { days: 180 },
+    );
+    expect(wrapper.get('.comparison').text()).toContain('$70.00');
+    expect(wrapper.get('.comparison').text()).toContain('-$30.00');
+    expect(wrapper.get('.shortfall-warning').text()).toContain(
+      'could take your liquid balance below zero',
+    );
+  });
+
+  it('omits the shortfall warning when the forecast is already negative', async () => {
+    const reference = useReferenceStore();
+    reference.accounts = [
+      { id: 'checking-id', name: 'Checking', currency: 'USD' },
+    ];
+    api.forecast.balancesWhatIf.mockResolvedValue({
+      before: {
+        currency: 'USD',
+        liquid: {
+          lowest: { date: today(), balance: -1000 },
+          end: -500,
+          negative: true,
+        },
+      },
+      after: {
+        currency: 'USD',
+        liquid: {
+          lowest: { date: today(), balance: -2000 },
+          end: -1500,
+          negative: true,
+        },
+      },
+    });
+    const { wrapper } = await mountView('/reports?tab=forecast');
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'What if')
+      .trigger('click');
+    await wrapper.get('.drawer-panel select').setValue('checking-id');
+    await wrapper.get('.amount-input').setValue('10.00');
+    await wrapper.get('form.what-if-form').trigger('submit');
+    await flushPromises();
+
+    expect(api.forecast.balancesWhatIf).toHaveBeenCalledOnce();
+    expect(wrapper.find('.shortfall-warning').exists()).toBe(false);
   });
 
   it('explains why the health score is unavailable when it is null', async () => {
@@ -317,6 +716,55 @@ describe('ReportsView', () => {
     expect(api.reports.spending.mock.calls.at(-1)[0].groupBy).toBe('group');
   });
 
+  it('uses the current and previous calendar quarter spending ranges', async () => {
+    const { wrapper } = await mountView('/reports?tab=spending');
+    const current = today();
+    const currentQuarter = quarterRange(monthOf(current));
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'This quarter')
+      .trigger('click');
+    await flushPromises();
+
+    expect(api.reports.spending.mock.calls.at(-1)[0]).toMatchObject({
+      from: currentQuarter.start,
+      to: current,
+    });
+
+    const previousQuarterMonth = monthOf(addMonths(currentQuarter.start, -1));
+    const previousQuarter = quarterRange(previousQuarterMonth);
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Last quarter')
+      .trigger('click');
+    await flushPromises();
+
+    expect(api.reports.spending.mock.calls.at(-1)[0]).toMatchObject({
+      from: previousQuarter.start,
+      to: previousQuarter.end,
+    });
+  });
+
+  it('filters spending by account and omits the account for all accounts', async () => {
+    const reference = useReferenceStore();
+    reference.accounts = [{ id: 'checking-id', name: 'Checking' }];
+    const { wrapper } = await mountView('/reports?tab=spending');
+    const select = wrapper.get('select');
+
+    await select.setValue('checking-id');
+    await flushPromises();
+    expect(api.reports.spending.mock.calls.at(-1)[0].accountId).toBe(
+      'checking-id',
+    );
+
+    await select.setValue('');
+    await flushPromises();
+    expect(api.reports.spending.mock.calls.at(-1)[0]).not.toHaveProperty(
+      'accountId',
+    );
+  });
+
   it('shows the amount, the share and the change of a spending row', async () => {
     const { wrapper } = await mountView('/reports?tab=spending');
 
@@ -332,6 +780,54 @@ describe('ReportsView', () => {
     expect(wrapper.get('.bar-stub').attributes('data-series')).toBe(
       'Salary,Bonus',
     );
+  });
+
+  it('uses one income period for both reports and displays monthly changes', async () => {
+    const { wrapper } = await mountView('/reports?tab=income');
+
+    expect(api.reports.income).toHaveBeenCalledWith(12);
+    expect(api.reports.cashFlow).toHaveBeenCalledWith(12);
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '6 months')
+      .trigger('click');
+    await flushPromises();
+    expect(api.reports.income).toHaveBeenLastCalledWith(6);
+    expect(api.reports.cashFlow).toHaveBeenLastCalledWith(6);
+
+    expect(wrapper.get('[data-summary="income"]').text()).toContain('+50.0%');
+    expect(wrapper.get('[data-summary="income"] .badge').exists()).toBe(true);
+    expect(wrapper.get('[data-income-source="bonus"]').text()).toContain('-');
+  });
+
+  it('uses the selected net worth window and renders period changes', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...NET_WORTH,
+      since: '2025-07',
+      change: 50000,
+      changePct: 0.1,
+      previousChange: 10000,
+      previousChangePct: null,
+    });
+    const { wrapper } = await mountView('/reports?tab=net-worth');
+
+    expect(api.reports.netWorth).toHaveBeenCalledWith(12);
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '24 months')
+      .trigger('click');
+    await flushPromises();
+    expect(api.reports.netWorth).toHaveBeenLastCalledWith(24);
+    expect(wrapper.text()).toContain('last 24 months');
+    expect(wrapper.get('[data-summary="change-since"]').text()).toContain(
+      'Change since Jul 2025',
+    );
+    expect(wrapper.get('[data-summary="change-since"]').text()).toContain(
+      '$500.00',
+    );
+    expect(
+      wrapper.find('[data-summary="change-previous"] .badge').exists(),
+    ).toBe(false);
   });
 
   it('renders the empty state when a report has no activity', async () => {

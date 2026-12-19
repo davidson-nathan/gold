@@ -55,7 +55,7 @@ function toSafeNumber(value, field) {
 }
 
 /** Rounds a ratio to four decimals. */
-function roundRatio(numerator, denominator) {
+export function roundRatio(numerator, denominator) {
   if (denominator <= 0) {
     return 0;
   }

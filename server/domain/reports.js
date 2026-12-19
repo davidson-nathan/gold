@@ -56,7 +56,7 @@ function transactionCurrency(accounts, transaction) {
 }
 
 /** The `months` YYYY-MM strings ending with `month`, oldest first. */
-function monthsEndingAt(month, count) {
+export function monthsEndingAt(month, count) {
   const months = [];
   for (let offset = count - 1; offset >= 0; offset -= 1) {
     months.push(monthOf(addMonths(`${month}-01`, -offset)));
@@ -164,7 +164,7 @@ function addSpending(entries, key, amount) {
  */
 export function spendingReport(
   store,
-  { from, to, groupBy = 'category', settings } = {},
+  { from, to, groupBy = 'category', accountId = null, settings } = {},
 ) {
   const activeSettings = resolveSettings(store, settings);
   const categories = categoryMap(store);
@@ -177,6 +177,9 @@ export function spendingReport(
 
   for (const transaction of store.transactions ?? []) {
     if (!isPosted(transaction) || transaction.kind !== 'expense') {
+      continue;
+    }
+    if (accountId !== null && transaction.accountId !== accountId) {
       continue;
     }
     let target;
@@ -233,6 +236,7 @@ export function spendingReport(
     from,
     to,
     groupBy,
+    accountId,
     total,
     previousTotal,
     items,
@@ -324,7 +328,7 @@ export function spendingTrendReport(
 export function incomeReport(store, { months = 12, now, settings } = {}) {
   const activeSettings = resolveSettings(store, settings);
   const today = resolveToday(now);
-  const monthList = monthsEndingAt(monthOf(today), months);
+  const monthList = monthsEndingAt(monthOf(today), months + 1);
   const categories = categoryMap(store);
   const accounts = accountMap(store);
   const buckets = new Map(monthList.map((month) => [month, new Map()]));
@@ -349,26 +353,50 @@ export function incomeReport(store, { months = 12, now, settings } = {}) {
     bucket.set(id, (bucket.get(id) ?? 0) + amount);
   }
 
-  return {
-    currency: activeSettings.currency,
-    items: monthList.map((month) => {
-      const bySource = [...buckets.get(month).entries()]
-        .map(([categoryId, amount]) => ({
-          categoryId,
-          name: categories.get(categoryId)?.name ?? UNCATEGORIZED,
-          amount,
-        }))
-        .sort(
-          (left, right) =>
-            right.amount - left.amount || left.name.localeCompare(right.name),
-        );
-      return {
-        month,
-        total: bySource.reduce((sum, source) => sum + source.amount, 0),
-        bySource,
-      };
-    }),
-  };
+  const allItems = monthList.map((month) => {
+    const bySource = [...buckets.get(month).entries()]
+      .map(([categoryId, amount]) => ({
+        categoryId,
+        name: categories.get(categoryId)?.name ?? UNCATEGORIZED,
+        amount,
+      }))
+      .sort(
+        (left, right) =>
+          right.amount - left.amount || left.name.localeCompare(right.name),
+      );
+    return {
+      month,
+      total: bySource.reduce((sum, source) => sum + source.amount, 0),
+      bySource,
+    };
+  });
+  const items = allItems.slice(1).map((item, index) => {
+    const previous = allItems[index];
+    const previousSources = new Map(
+      previous.bySource.map((source) => [source.categoryId, source.amount]),
+    );
+    return {
+      ...item,
+      previousTotal: previous.total,
+      changePct:
+        previous.total === 0
+          ? null
+          : round4((item.total - previous.total) / previous.total),
+      bySource: item.bySource.map((source) => {
+        const previousAmount = previousSources.get(source.categoryId) ?? 0;
+        return {
+          ...source,
+          previousAmount,
+          changePct:
+            previousAmount === 0
+              ? null
+              : round4((source.amount - previousAmount) / previousAmount),
+        };
+      }),
+    };
+  });
+
+  return { currency: activeSettings.currency, items };
 }
 
 function applyTransaction(balances, transaction) {
@@ -474,5 +502,23 @@ export function netWorthHistory(store, { months = 12, now, settings } = {}) {
     });
   }
 
-  return { currency: activeSettings.currency, items };
+  const first = items[0];
+  const last = items.at(-1);
+  const prior = items.at(-2);
+  const change = last.netWorth - first.netWorth;
+  const previousChange = prior ? last.netWorth - prior.netWorth : 0;
+
+  return {
+    currency: activeSettings.currency,
+    since: first.month,
+    change,
+    changePct:
+      first.netWorth === 0 ? null : round4(change / Math.abs(first.netWorth)),
+    previousChange,
+    previousChangePct:
+      !prior || prior.netWorth === 0
+        ? null
+        : round4(previousChange / Math.abs(prior.netWorth)),
+    items,
+  };
 }

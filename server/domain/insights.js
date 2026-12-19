@@ -9,7 +9,8 @@ import {
 } from './dates.js';
 import { goalMetrics } from './goals.js';
 import { projectedBudgets } from './forecast.js';
-import { accountBalances } from './ledger.js';
+import { balanceForecast } from './balance-forecast.js';
+import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
 import { currencyExponent, fromMinor, toBase } from './money.js';
 import { expand, monthlyEquivalent } from './recurring.js';
 
@@ -552,6 +553,36 @@ export function recommendationRule(store, settings, now = new Date()) {
   return results;
 }
 
+/** Warns when recent spending projects a liquid account below zero. */
+export function balanceShortfallRule(store, settings, now = new Date()) {
+  const projection = balanceForecast(store, {
+    days: 90,
+    settings,
+    now,
+  });
+  if (projection.assumptions.historyDays < 30) {
+    return [];
+  }
+
+  return projection.accounts
+    .filter(
+      (account) =>
+        CASH_ACCOUNT_TYPES.has(account.type) && account.flag === 'negative',
+    )
+    .map((account) =>
+      insight(
+        'balance-shortfall',
+        'warning',
+        `${account.name} is projected to go below zero`,
+        `Lowest projected balance is ${formatMoney(account.lowest.balance, account.currency)} ${account.currency} on ${account.lowest.date}.`,
+        {
+          label: 'View forecast',
+          route: `/reports?tab=forecast&accountId=${account.id}`,
+        },
+      ),
+    );
+}
+
 /** Every rule in evaluation order. */
 export const INSIGHT_RULES = Object.freeze([
   cardUtilizationRule,
@@ -564,6 +595,7 @@ export const INSIGHT_RULES = Object.freeze([
   unusualSpendingRule,
   unusualChargeRule,
   recommendationRule,
+  balanceShortfallRule,
 ]);
 
 /**

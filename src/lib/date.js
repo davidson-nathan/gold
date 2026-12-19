@@ -173,6 +173,17 @@ export function monthRange(month) {
   };
 }
 
+/** First and last calendar date of the quarter containing a YYYY-MM month. */
+export function quarterRange(month) {
+  const { year, month: monthNumber } = parseMonth(month);
+  const firstMonth = Math.floor((monthNumber - 1) / 3) * 3 + 1;
+  const lastMonth = firstMonth + 2;
+  return {
+    start: `${pad(year, 4)}-${pad(firstMonth, 2)}-01`,
+    end: monthRange(`${pad(year, 4)}-${pad(lastMonth, 2)}`).end,
+  };
+}
+
 /** YYYY-MM of a calendar date. */
 export function monthOf(date) {
   const { year, month } = parseDate(date);

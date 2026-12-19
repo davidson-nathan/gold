@@ -341,6 +341,7 @@ describe('spending report', () => {
       assert.equal(response.status, 200);
       assert.equal(response.body.currency, 'USD');
       assert.equal(response.body.groupBy, 'category');
+      assert.equal(response.body.accountId, null);
       assert.equal(response.body.total, 11000);
       assert.equal(response.body.previousTotal, 3000);
       assert.equal(response.body.items.length, 2);
@@ -358,6 +359,78 @@ describe('spending report', () => {
       assert.equal(second.previousAmount, 2000);
       assert.equal(second.changePct, 1.5);
     });
+  });
+
+  it('filters current and previous totals by account and validates the account id', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.transactions.push(
+          transaction({
+            date: '2026-06-12',
+            amount: 6000,
+            accountId: USD_CHECKING,
+          }),
+          transaction({
+            date: '2026-06-20',
+            amount: 5000,
+            accountId: USD_CHECKING,
+          }),
+          transaction({
+            date: '2026-05-12',
+            amount: 1000,
+            accountId: USD_CHECKING,
+          }),
+          transaction({
+            date: '2026-05-20',
+            amount: 2000,
+            accountId: USD_CHECKING,
+          }),
+          transaction({
+            date: '2026-06-12',
+            amount: 9000,
+            accountId: USD_CREDIT,
+          }),
+          transaction({
+            date: '2026-05-12',
+            amount: 8000,
+            accountId: USD_CREDIT,
+          }),
+        );
+      }),
+      async (server) => {
+        const filtered = await server.api('/api/reports/spending', {
+          query: {
+            from: '2026-06-01',
+            to: '2026-06-30',
+            accountId: USD_CHECKING,
+          },
+        });
+        assert.equal(filtered.status, 200);
+        assert.equal(filtered.body.accountId, USD_CHECKING);
+        assert.equal(filtered.body.total, 11000);
+        assert.equal(filtered.body.previousTotal, 3000);
+
+        const unknown = await server.api('/api/reports/spending', {
+          query: {
+            from: '2026-06-01',
+            to: '2026-06-30',
+            accountId: '55555555-5555-4555-8555-555555555555',
+          },
+        });
+        assert.equal(unknown.status, 400);
+        assert.deepEqual(detailFields(unknown), ['accountId']);
+
+        const malformed = await server.api('/api/reports/spending', {
+          query: {
+            from: '2026-06-01',
+            to: '2026-06-30',
+            accountId: 'not-a-uuid',
+          },
+        });
+        assert.equal(malformed.status, 400);
+        assert.deepEqual(detailFields(malformed), ['accountId']);
+      },
+    );
   });
 
   it('reports a null change when the previous amount is zero', async () => {
@@ -593,13 +666,78 @@ describe('income report', () => {
         const june = response.body.items[2];
         assert.equal(june.total, 15000);
         assert.deepEqual(june.bySource, [
-          { categoryId: SALARY.id, name: 'Salary', amount: 10000 },
-          { categoryId: FREELANCE.id, name: 'Freelance', amount: 5000 },
+          {
+            categoryId: SALARY.id,
+            name: 'Salary',
+            amount: 10000,
+            previousAmount: 7000,
+            changePct: 0.4286,
+          },
+          {
+            categoryId: FREELANCE.id,
+            name: 'Freelance',
+            amount: 5000,
+            previousAmount: 0,
+            changePct: null,
+          },
         ]);
       },
     );
   });
 
+  it('compares totals and sources with the month before the visible window', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.transactions.push(
+          transaction({
+            date: '2026-03-10',
+            kind: 'income',
+            amount: 80000,
+            categoryId: SALARY.id,
+          }),
+          transaction({
+            date: '2026-04-10',
+            kind: 'income',
+            amount: 10000,
+            categoryId: SALARY.id,
+          }),
+          transaction({
+            date: '2026-05-10',
+            kind: 'income',
+            amount: 40000,
+            categoryId: SALARY.id,
+          }),
+          transaction({
+            date: '2026-06-10',
+            kind: 'income',
+            amount: 55000,
+            categoryId: SALARY.id,
+          }),
+          transaction({
+            date: '2026-06-11',
+            kind: 'income',
+            amount: 5000,
+            categoryId: FREELANCE.id,
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/reports/income', {
+          query: { months: 3 },
+        });
+        assert.deepEqual(
+          response.body.items.map((item) => item.month),
+          ['2026-04', '2026-05', JUNE],
+        );
+        assert.equal(response.body.items[0].previousTotal, 80000);
+        assert.equal(response.body.items[1].total, 40000);
+        assert.equal(response.body.items[2].total, 60000);
+        assert.equal(response.body.items[2].previousTotal, 40000);
+        assert.equal(response.body.items[2].changePct, 0.5);
+        assert.equal(response.body.items[2].bySource[1].changePct, null);
+      },
+    );
+  });
   it('converts a BRL income into the base currency', async () => {
     await withServer(
       baseStore((data) => {
@@ -644,6 +782,11 @@ describe('net worth history', () => {
         assert.equal(response.body.items.length, 12);
         assert.equal(response.body.items[0].month, '2025-07');
         assert.equal(response.body.items[11].month, JUNE);
+        assert.equal(response.body.since, '2025-07');
+        assert.equal(response.body.change, 0);
+        assert.equal(response.body.changePct, 0);
+        assert.equal(response.body.previousChange, 0);
+        assert.equal(response.body.previousChangePct, 0);
         for (const item of response.body.items) {
           assert.equal(item.assets, 20000);
           assert.equal(item.liabilities, 2000);
@@ -796,6 +939,64 @@ describe('insights route', () => {
       assert.ok(Array.isArray(response.body));
       assert.deepEqual(response.body, []);
     });
+  });
+
+  it('reports window changes and handles single-month or zero starting values', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.accounts[0].initialBalance = 10000;
+        data.transactions.push(
+          transaction({
+            date: '2026-06-10',
+            kind: 'income',
+            amount: 5000,
+            categoryId: SALARY.id,
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/reports/net-worth', {
+          query: { months: 3 },
+        });
+        assert.equal(response.body.change, 5000);
+        assert.equal(response.body.changePct, 0.5);
+      },
+    );
+
+    await withServer(
+      baseStore((data) => {
+        data.transactions.push(
+          transaction({
+            date: '2026-06-10',
+            kind: 'income',
+            amount: 10000,
+            categoryId: SALARY.id,
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/reports/net-worth', {
+          query: { months: 3 },
+        });
+        const first = response.body.items[0];
+        const last = response.body.items.at(-1);
+        assert.equal(response.body.since, first.month);
+        assert.equal(response.body.change, last.netWorth - first.netWorth);
+        assert.equal(response.body.changePct, null);
+
+        const single = await server.api('/api/reports/net-worth', {
+          query: { months: 1 },
+        });
+        assert.equal(single.body.previousChange, 0);
+        assert.equal(single.body.previousChangePct, null);
+
+        const zeroStart = await server.api('/api/reports/net-worth', {
+          query: { months: 3 },
+        });
+        assert.equal(zeroStart.body.items[0].netWorth, 0);
+        assert.equal(zeroStart.body.changePct, null);
+      },
+    );
   });
 
   it('flags an expense outside the category spending pattern', async () => {

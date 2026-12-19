@@ -8,8 +8,9 @@ import {
   spendingReport,
   spendingTrendReport,
 } from '../domain/reports.js';
+import { performanceReport } from '../domain/performance.js';
 import { AppError } from '../errors.js';
-import { isValidDate } from '../validation.js';
+import { isValidDate, isValidUuid } from '../validation.js';
 
 const DEFAULT_MONTHS = 12;
 const MIN_MONTHS = 1;
@@ -115,10 +116,28 @@ export function getSpending({ store, now = () => new Date() }, query = {}) {
     );
   }
   const groupBy = parseGroupBy(query.groupBy);
+  const accountId = queryString(query.accountId) ?? null;
+  if (accountId !== null) {
+    if (!isValidUuid(accountId)) {
+      throw fieldError(
+        'Query is not valid.',
+        'accountId',
+        'Expected a valid UUID v4.',
+      );
+    }
+    if (!store.data.accounts?.some((account) => account.id === accountId)) {
+      throw fieldError(
+        'Query is not valid.',
+        'accountId',
+        'Account not found.',
+      );
+    }
+  }
   return spendingReport(store.data, {
     from,
     to,
     groupBy,
+    accountId,
     settings: store.data.settings,
   });
 }
@@ -155,6 +174,16 @@ export function getIncome({ store, now = () => new Date() }, query = {}) {
 export function getNetWorth({ store, now = () => new Date() }, query = {}) {
   const months = monthsQuery(query);
   return netWorthHistory(store.data, {
+    months,
+    now,
+    settings: store.data.settings,
+  });
+}
+
+/** Portfolio, budget, savings-rate and goal performance for a reporting window. */
+export function getPerformance({ store, now = () => new Date() }, query = {}) {
+  const months = monthsQuery(query);
+  return performanceReport(store.data, {
     months,
     now,
     settings: store.data.settings,

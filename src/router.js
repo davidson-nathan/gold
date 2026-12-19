@@ -20,6 +20,12 @@ export const routes = [
     meta: { title: 'Dashboard' },
   },
   {
+    path: '/overview',
+    name: 'overview',
+    component: () => import('./views/OverviewView.vue'),
+    meta: { title: 'Overview' },
+  },
+  {
     path: '/transactions',
     name: 'transactions',
     component: () => import('./views/TransactionsView.vue'),

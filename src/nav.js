@@ -17,6 +17,7 @@
  */
 export const navItems = [
   { label: 'Dashboard', icon: 'layout-dashboard', route: '/dashboard' },
+  { label: 'Overview', icon: 'chart-line', route: '/overview' },
   { label: 'Transactions', icon: 'receipt-text', route: '/transactions' },
   { label: 'Accounts', icon: 'wallet', route: '/accounts' },
   { label: 'Cards', icon: 'credit-card', route: '/cards' },

@@ -9,6 +9,8 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Dashboard**: net worth with 30-day change and per-currency breakdown, month summary, net worth
   trend, recent transactions, upcoming bills, budget and goal snapshots, insights including budget
   overspend warnings, and a spending forecast with projected month-end expenses and liquid balance.
+- **Overview**: one screen with the net worth, investment performance and balance forecast
+  headline figures for a chosen window plus the current insights, each linking to its full view.
 - **Transactions**: filterable, sortable, paginated ledger; create, edit, duplicate, clear and
   delete; cross-currency transfers with an explicit destination amount; typing a payee in the
   drawer suggests a category from a saved payee rule or the most used category, with an
@@ -31,7 +33,8 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   and as a dashboard snapshot.
 - **Bills and subscriptions**: upcoming bills, subscription costs, bill estimates; pause,
   resume, skip, edit and delete.
-- **Reports**: cash flow, spending, income and net worth reports plus insights and a financial health score.
+- **Reports**: cash flow, spending, income and net worth reports, Performance and Forecast
+  tabs, plus insights and a financial health score.
 - **Books**: separate ledgers, each with its own accounts, transactions and settings; create an
   empty book or start one from a sample, then enter, switch, rename or delete it.
 - **Settings**: locale, first day of week, theme and accent, base currency, manual exchange rate,

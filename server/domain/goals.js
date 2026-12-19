@@ -47,7 +47,7 @@ function monthsUntil(todayDate, targetDate) {
  * Share of the goal schedule that has elapsed, from the goal creation date to
  * its target date, clamped to 0..1. Null when the goal has no target date.
  */
-function elapsedFraction(goal, todayDate) {
+export function elapsedFraction(goal, todayDate) {
   if (!goal.targetDate) {
     return null;
   }

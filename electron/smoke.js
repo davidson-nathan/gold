@@ -475,6 +475,13 @@ const REPORTS_PROBE_SCRIPT = `
   })()
 `;
 
+const OVERVIEW_PROBE_SCRIPT = `
+  (() => {
+    const netWorth = document.querySelector('[data-overview="net-worth"]');
+    return netWorth ? netWorth.textContent.trim() : '';
+  })()
+`;
+
 const SETTINGS_PROBE_SCRIPT = `
   (() => ({
     section: Boolean(document.querySelector('[data-settings-section="currency"]')),
@@ -1936,6 +1943,54 @@ async function checkReports(browserWindow, shotsDir) {
     (value) => isPlainObject(value) && value.canvases >= 2,
   );
   await captureRoute(browserWindow, '#/reports', shotsDir);
+
+  await visitRoute(browserWindow, '#/reports?tab=performance');
+  await waitForValue(
+    browserWindow,
+    `(() => {
+      const chart = document.querySelector('[data-report-chart]');
+      return {
+        metric: Boolean(document.querySelector('[data-performance="return"]')),
+        canvas: Boolean(chart && chart.querySelector('canvas')),
+      };
+    })()`,
+    'the performance report tab',
+    (value) => isPlainObject(value) && value.metric && value.canvas,
+  );
+
+  await visitRoute(browserWindow, '#/reports?tab=forecast');
+  await waitForValue(
+    browserWindow,
+    `(() => {
+      const chart = document.querySelector('[data-report-chart]');
+      return {
+        metric: Boolean(document.querySelector('[data-balance="now"]')),
+        canvas: Boolean(chart && chart.querySelector('canvas')),
+      };
+    })()`,
+    'the forecast report tab',
+    (value) => isPlainObject(value) && value.metric && value.canvas,
+  );
+  return 'ok';
+}
+
+/**
+ * Captures the overview once its net-worth figure has rendered, including
+ * the zero balance shown by an empty book.
+ *
+ * @param {object} browserWindow window hosting the renderer
+ * @param {string} shotsDir directory of the screenshots
+ * @returns {Promise<string>} probe result
+ */
+async function checkOverview(browserWindow, shotsDir) {
+  await visitRoute(browserWindow, '#/overview');
+  await waitForValue(
+    browserWindow,
+    OVERVIEW_PROBE_SCRIPT,
+    'the overview net-worth figure',
+    (value) => typeof value === 'string' && value.length > 0,
+  );
+  await captureRoute(browserWindow, '#/overview', shotsDir, 'overview.png');
   return 'ok';
 }
 
@@ -2355,6 +2410,7 @@ async function executeChecks({
   const reports = fresh
     ? 'skipped'
     : await checkReports(browserWindow, shotsDir);
+  const overview = await checkOverview(browserWindow, shotsDir);
   const printPdf = await checkPrintPdf(browserWindow, shotsDir);
   const investments = fresh ? 'skipped' : await checkInvestments(browserWindow);
   const dashboard = await checkDashboard(browserWindow, shotsDir, fresh);
@@ -2424,6 +2480,7 @@ async function executeChecks({
     `dashboard=${dashboard}`,
     `investments=${investments}`,
     `reports=${reports}`,
+    `overview=${overview}`,
     `printPdf=${printPdf}`,
     `settings=${settings.settings}`,
     `books=${settings.books}`,

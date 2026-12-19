@@ -152,6 +152,7 @@ describe('sidebar navigation', () => {
   it('lists the views in display order', () => {
     expect(NAV_ORDER).toEqual([
       '/dashboard',
+      '/overview',
       '/transactions',
       '/accounts',
       '/cards',

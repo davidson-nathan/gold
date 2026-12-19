@@ -6,6 +6,7 @@ import { useDate } from '../../composables/useDate.js';
 import { useMoney } from '../../composables/useMoney.js';
 import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
+import { useReferenceStore } from '../../stores/reference.js';
 import LineChart from '../charts/LineChart.vue';
 import Badge from '../ui/Badge.vue';
 import Button from '../ui/Button.vue';
@@ -13,12 +14,22 @@ import Card from '../ui/Card.vue';
 import DateInput from '../ui/DateInput.vue';
 import EmptyState from '../ui/EmptyState.vue';
 import Icon from '../ui/Icon.vue';
+import SelectInput from '../ui/SelectInput.vue';
 import SegmentedControl from '../ui/SegmentedControl.vue';
 import StatCard from '../ui/StatCard.vue';
+import {
+  addMonths,
+  monthOf,
+  monthRange,
+  quarterRange,
+  today,
+} from '../../lib/date.js';
 
 const PRESET_OPTIONS = Object.freeze([
   { value: 'this-month', label: 'This month' },
   { value: 'last-month', label: 'Last month' },
+  { value: 'this-quarter', label: 'This quarter' },
+  { value: 'last-quarter', label: 'Last quarter' },
   { value: 'this-year', label: 'This year' },
   { value: 'last-12-months', label: 'Last 12 months' },
   { value: 'custom', label: 'Custom' },
@@ -33,14 +44,15 @@ const TREND_MONTHS = 6;
 const TREND_TOP = 6;
 
 const app = useAppStore();
+const reference = useReferenceStore();
 const { money, percent } = useMoney();
-const { addMonths, formatDate, monthLabel, monthOf, monthRange, today } =
-  useDate();
+const { formatDate, monthLabel } = useDate();
 const { toast } = useToast();
 
 const ready = ref(false);
 const preset = ref('this-month');
 const groupBy = ref('category');
+const accountId = ref('');
 const customFrom = ref(monthRange(monthOf(today())).start);
 const customTo = ref(today());
 
@@ -64,6 +76,14 @@ const range = computed(() => {
       const previous = monthOf(addMonths(`${currentMonth}-01`, -1));
       return monthRange(previous);
     }
+    case 'this-quarter':
+      return { start: quarterRange(currentMonth).start, end: current };
+    case 'last-quarter': {
+      const previousQuarterMonth = monthOf(
+        addMonths(quarterRange(currentMonth).start, -1),
+      );
+      return quarterRange(previousQuarterMonth);
+    }
     case 'this-year':
       return { start: `${current.slice(0, 4)}-01-01`, end: current };
     case 'last-12-months':
@@ -86,6 +106,14 @@ const rangeLabel = computed(() => {
   return `${formatDate(range.value.start)} to ${formatDate(range.value.end)}`;
 });
 
+const accountOptions = computed(() => [
+  { id: '', label: 'All accounts' },
+  ...reference.accounts.map((account) => ({
+    id: account.id,
+    label: account.name,
+  })),
+]);
+
 const {
   data,
   error,
@@ -96,6 +124,7 @@ const {
     from: range.value.start,
     to: range.value.end,
     groupBy: groupBy.value,
+    ...(accountId.value ? { accountId: accountId.value } : {}),
   }),
 );
 
@@ -141,7 +170,7 @@ watch([error, trendError], (errors) => {
   }
 });
 
-watch([preset, groupBy, customFrom, customTo], () => {
+watch([preset, groupBy, customFrom, customTo, accountId], () => {
   if (preset.value === 'custom' && !customValid.value) {
     return;
   }
@@ -230,6 +259,11 @@ onMounted(async () => {
         v-model="groupBy"
         :options="GROUP_OPTIONS"
         label="Spending grouping"
+      />
+      <SelectInput
+        v-model="accountId"
+        :entries="accountOptions"
+        label="Spending account"
       />
     </div>
 

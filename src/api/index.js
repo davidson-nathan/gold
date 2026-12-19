@@ -171,6 +171,13 @@ export const api = {
         body,
         ...(month === undefined ? {} : { query: { month } }),
       }),
+    balances: (query) => read('/api/forecast/balances', query),
+    balancesWhatIf: (body, query) =>
+      request('/api/forecast/balances/what-if', {
+        method: 'POST',
+        body,
+        ...(query === undefined ? {} : { query: clean(query) }),
+      }),
   },
 
   goals: {
@@ -232,6 +239,7 @@ export const api = {
     spendingTrend: (query) => read('/api/reports/spending/trend', query),
     income: (months) => read('/api/reports/income', { months }),
     netWorth: (months) => read('/api/reports/net-worth', { months }),
+    performance: (months) => read('/api/reports/performance', { months }),
     insights: () => read('/api/insights'),
     health: () => read('/api/reports/health'),
   },

@@ -4,6 +4,7 @@ import {
   getHealth,
   getIncome,
   getNetWorth,
+  getPerformance,
   getSpending,
   getSpendingTrend,
   listInsights,
@@ -31,6 +32,10 @@ export function createReportsRouter({ store, now = () => new Date() }) {
 
   router.get('/reports/net-worth', (req, res) => {
     res.status(200).json(getNetWorth({ store, now }, req.query));
+  });
+
+  router.get('/reports/performance', (req, res) => {
+    res.status(200).json(getPerformance({ store, now }, req.query));
   });
 
   router.get('/reports/health', (req, res) => {

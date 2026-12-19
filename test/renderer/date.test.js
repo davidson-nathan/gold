@@ -9,6 +9,7 @@ import {
   monthLabel,
   monthOf,
   monthRange,
+  quarterRange,
   relativeDays,
   toDayNumber,
   today,
@@ -90,6 +91,22 @@ describe('monthRange', () => {
 
   it('throws for an invalid month', () => {
     expect(() => monthRange('2026-00')).toThrow(RangeError);
+  });
+});
+
+describe('quarterRange', () => {
+  it('returns the quarter containing a month in the middle of the year', () => {
+    expect(quarterRange('2026-06')).toEqual({
+      start: '2026-04-01',
+      end: '2026-06-30',
+    });
+  });
+
+  it('returns a quarter crossing the year boundary', () => {
+    expect(quarterRange('2026-01')).toEqual({
+      start: '2026-01-01',
+      end: '2026-03-31',
+    });
   });
 });
 

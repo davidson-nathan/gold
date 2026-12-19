@@ -1,10 +1,12 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import ForecastTab from '../components/reports/ForecastTab.vue';
 import HealthTab from '../components/reports/HealthTab.vue';
 import IncomeTab from '../components/reports/IncomeTab.vue';
 import NetWorthTab from '../components/reports/NetWorthTab.vue';
 import OverviewTab from '../components/reports/OverviewTab.vue';
+import PerformanceTab from '../components/reports/PerformanceTab.vue';
 import SpendingTab from '../components/reports/SpendingTab.vue';
 import { useToast } from '../composables/useToast.js';
 import Button from '../components/ui/Button.vue';
@@ -20,6 +22,8 @@ const TABS = Object.freeze([
   { id: 'income', label: 'Income', icon: 'briefcase' },
   { id: 'net-worth', label: 'Net worth', icon: 'chart-line' },
   { id: 'health', label: 'Health', icon: 'heart-pulse' },
+  { id: 'performance', label: 'Performance', icon: 'trending-up' },
+  { id: 'forecast', label: 'Forecast', icon: 'clock' },
 ]);
 
 const route = useRoute();
@@ -96,7 +100,9 @@ async function exportPdf() {
     <SpendingTab v-else-if="tab === 'spending'" />
     <IncomeTab v-else-if="tab === 'income'" />
     <NetWorthTab v-else-if="tab === 'net-worth'" />
-    <HealthTab v-else />
+    <HealthTab v-else-if="tab === 'health'" />
+    <PerformanceTab v-else-if="tab === 'performance'" />
+    <ForecastTab v-else-if="tab === 'forecast'" />
   </section>
 </template>
 

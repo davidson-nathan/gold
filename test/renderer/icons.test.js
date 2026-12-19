@@ -16,6 +16,7 @@ const ROOT = process.cwd();
 /** Sidebar icons of the application navigation. */
 const NAV_ICONS = [
   'layout-dashboard',
+  'chart-line',
   'receipt-text',
   'wallet',
   'credit-card',
