@@ -233,6 +233,7 @@ export const api = {
     income: (months) => read('/api/reports/income', { months }),
     netWorth: (months) => read('/api/reports/net-worth', { months }),
     insights: () => read('/api/insights'),
+    health: () => read('/api/reports/health'),
   },
 
   dashboard: {

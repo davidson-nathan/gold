@@ -75,6 +75,55 @@ function transaction(overrides = {}) {
   };
 }
 
+function budget(overrides = {}) {
+  return {
+    id: nextId(),
+    month: JUNE,
+    scopeType: 'category',
+    scopeId: GROCERIES.id,
+    amount: 10000,
+    currency: 'USD',
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function recurring(overrides = {}) {
+  return {
+    id: nextId(),
+    type: 'bill',
+    name: 'Internet',
+    amount: 2000,
+    currency: 'USD',
+    variable: false,
+    frequency: 'monthly',
+    startDate: '2026-01-01',
+    dayOfMonth: 1,
+    secondDayOfMonth: null,
+    endDate: null,
+    autoPost: true,
+    notifyDaysBefore: 3,
+    accountId: USD_CHECKING,
+    toAccountId: null,
+    toAmount: null,
+    toCurrency: null,
+    categoryId: GROCERIES.id,
+    payee: 'Internet',
+    note: null,
+    url: null,
+    allocations: [],
+    amountHistory: [{ date: '2026-01-01', amount: 2000 }],
+    nextDue: '2026-07-01',
+    lastPostedDate: null,
+    postedCount: 0,
+    active: true,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
 function baseStore(mutator = () => {}) {
   const data = createEmptyStore();
   data.accounts.push(account());
@@ -746,6 +795,195 @@ describe('insights route', () => {
       assert.equal(response.status, 200);
       assert.ok(Array.isArray(response.body));
       assert.deepEqual(response.body, []);
+    });
+  });
+
+  it('flags an expense outside the category spending pattern', async () => {
+    const unusualTransactionId = nextId();
+    const dataset = baseStore((data) => {
+      for (let index = 0; index < 6; index += 1) {
+        data.transactions.push(
+          transaction({
+            id: nextId(),
+            date: `2026-06-${String(index + 1).padStart(2, '0')}`,
+            amount: 2000,
+          }),
+        );
+      }
+      const unusual = transaction({
+        id: unusualTransactionId,
+        date: '2026-06-10',
+        amount: 20000,
+      });
+      data.transactions.push(unusual);
+    });
+
+    await withServer(dataset, async (server) => {
+      const response = await server.api('/api/insights');
+      const unusual = response.body.filter(
+        (item) => item.id === 'unusual-spending',
+      );
+
+      assert.equal(unusual.length, 1);
+      assert.equal(
+        unusual[0].action.route,
+        `/transactions/${unusualTransactionId}`,
+      );
+    });
+  });
+
+  it('does not flag a category with only five posted expenses', async () => {
+    await withServer(
+      baseStore((data) => {
+        for (let index = 0; index < 5; index += 1) {
+          data.transactions.push(
+            transaction({
+              date: `2026-06-${String(index + 1).padStart(2, '0')}`,
+              amount: 20000,
+            }),
+          );
+        }
+      }),
+      async (server) => {
+        const response = await server.api('/api/insights');
+        assert.equal(
+          response.body.some((item) => item.id === 'unusual-spending'),
+          false,
+        );
+      },
+    );
+  });
+
+  it('flags a fixed recurring charge above its amount, not a variable charge', async () => {
+    await withServer(
+      baseStore((data) => {
+        const fixed = recurring();
+        const variable = recurring({
+          id: nextId(),
+          name: 'Variable power',
+          variable: true,
+        });
+        data.recurring.push(fixed, variable);
+        data.transactions.push(
+          transaction({
+            amount: 2500,
+            recurringId: fixed.id,
+            payee: fixed.name,
+          }),
+          transaction({
+            amount: 2500,
+            recurringId: variable.id,
+            payee: variable.name,
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/insights');
+        const charges = response.body.filter(
+          (item) => item.id === 'unusual-charge',
+        );
+
+        assert.equal(charges.length, 1);
+        assert.match(charges[0].title, /Internet/);
+      },
+    );
+  });
+
+  it('places info insights after alert and warning insights', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.accounts.push(
+          account({
+            id: USD_CREDIT,
+            name: 'Credit card',
+            type: 'credit',
+            creditLimit: 10000,
+            statementDay: 5,
+            dueDay: 25,
+            minPaymentRate: 0.02,
+            minPaymentFloor: 2500,
+          }),
+        );
+        data.budgets.push(budget({ amount: 20000 }));
+        data.transactions.push(
+          transaction({
+            date: '2026-06-01',
+            amount: 9500,
+            accountId: USD_CREDIT,
+          }),
+          transaction({
+            date: '2026-06-05',
+            amount: 1000,
+            payee: 'Same store',
+          }),
+          transaction({
+            date: '2026-06-06',
+            amount: 1000,
+            payee: 'Same store',
+          }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api('/api/insights');
+        const alertIndex = response.body.findIndex(
+          (item) => item.severity === 'alert',
+        );
+        const warningIndex = response.body.findIndex(
+          (item) => item.severity === 'warning',
+        );
+        const infoIndex = response.body.findIndex(
+          (item) => item.severity === 'info',
+        );
+
+        assert.ok(alertIndex >= 0);
+        assert.ok(warningIndex > alertIndex);
+        assert.ok(infoIndex > warningIndex);
+      },
+    );
+  });
+
+  it('recommends unused budget room and includes its amount', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.budgets.push(budget());
+        data.transactions.push(transaction({ amount: 2500 }));
+      }),
+      async (server) => {
+        const response = await server.api('/api/insights');
+        const recommendation = response.body.find(
+          (item) => item.id === 'recommendation',
+        );
+
+        assert.ok(recommendation);
+        assert.match(recommendation.message, /75\.00 USD/);
+        assert.equal(recommendation.action.route, '/budgets');
+      },
+    );
+  });
+
+  it('does not recommend unused room for a fully spent budget', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.budgets.push(budget());
+        data.transactions.push(transaction({ amount: 10000 }));
+      }),
+      async (server) => {
+        const response = await server.api('/api/insights');
+        assert.equal(
+          response.body.some((item) => item.id === 'recommendation'),
+          false,
+        );
+      },
+    );
+  });
+
+  it('returns no recommendations without budgets, subscriptions or history', async () => {
+    await withServer(undefined, async (server) => {
+      const response = await server.api('/api/insights');
+      assert.equal(
+        response.body.some((item) => item.id === 'recommendation'),
+        false,
+      );
     });
   });
 });

@@ -11,7 +11,7 @@ import { goalMetrics } from './goals.js';
 import { projectedBudgets } from './forecast.js';
 import { accountBalances } from './ledger.js';
 import { currencyExponent, fromMinor, toBase } from './money.js';
-import { expand } from './recurring.js';
+import { expand, monthlyEquivalent } from './recurring.js';
 
 /**
  * Pure insight rules over a store snapshot.
@@ -30,6 +30,8 @@ const BILL_WINDOW_DAYS = 7;
 const DUPLICATE_WINDOW_DAYS = 3;
 const UTILIZATION_WARNING = 0.3;
 const UTILIZATION_ALERT = 0.9;
+const UNUSUAL_SPENDING_DAYS = 90;
+const NEW_RECURRING_DAYS = 30;
 
 const LIQUID_ACCOUNT_TYPES = new Set(['checking', 'savings']);
 
@@ -297,6 +299,259 @@ export function duplicateTransactionsRule(store, settings, now) {
   return results;
 }
 
+function mean(values) {
+  return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
+function standardDeviation(values, average) {
+  return Math.sqrt(
+    values.reduce((total, value) => total + (value - average) ** 2, 0) /
+      values.length,
+  );
+}
+
+function postedTransactions(store) {
+  return (store.transactions ?? []).filter(
+    (transaction) => transaction.status === 'cleared',
+  );
+}
+
+/** Flags posted category expenses that are extreme against the other samples. */
+export function unusualSpendingRule(store, settings, now = new Date()) {
+  const today = resolveToday(now);
+  const from = addDays(today, -UNUSUAL_SPENDING_DAYS);
+  const categories = new Map(
+    (store.categories ?? [])
+      .filter((category) => category.kind === 'expense')
+      .map((category) => [category.id, category]),
+  );
+  const grouped = new Map();
+
+  for (const transaction of postedTransactions(store)) {
+    if (
+      transaction.kind !== 'expense' ||
+      transaction.date < from ||
+      transaction.date > today ||
+      !categories.has(transaction.categoryId)
+    ) {
+      continue;
+    }
+    const values = grouped.get(transaction.categoryId) ?? [];
+    values.push({
+      transaction,
+      amount: toBase(transaction.amount, transaction.currency, settings),
+    });
+    grouped.set(transaction.categoryId, values);
+  }
+
+  const results = [];
+  for (const [categoryId, values] of grouped) {
+    if (values.length < 7) {
+      continue;
+    }
+    const category = categories.get(categoryId);
+    for (let index = 0; index < values.length; index += 1) {
+      const sample = values
+        .filter((_, sampleIndex) => sampleIndex !== index)
+        .map((entry) => entry.amount);
+      if (sample.length < 6) {
+        continue;
+      }
+      const sorted = [...sample].sort((left, right) => left - right);
+      const middle = Math.floor(sorted.length / 2);
+      const median =
+        sorted.length % 2
+          ? sorted[middle]
+          : (sorted[middle - 1] + sorted[middle]) / 2;
+      const average = mean(sample);
+      const amount = values[index].amount;
+      if (
+        amount <= median * 3 ||
+        amount <= average + 3 * standardDeviation(sample, average)
+      ) {
+        continue;
+      }
+      const transaction = values[index].transaction;
+      results.push(
+        insight(
+          'unusual-spending',
+          'warning',
+          `Unusually large ${category.name} expense`,
+          `${formatMoney(amount, settings.currency)} ${settings.currency} is unusually high for ${category.name}.`,
+          {
+            label: 'View transaction',
+            route: `/transactions/${transaction.id}`,
+          },
+        ),
+      );
+    }
+  }
+  return results;
+}
+
+/** Reports recurring charges above their fixed amount and recently added rules. */
+export function unusualChargeRule(store, settings, now = new Date()) {
+  const today = resolveToday(now);
+  const from = addDays(today, -NEW_RECURRING_DAYS);
+  const rules = new Map((store.recurring ?? []).map((rule) => [rule.id, rule]));
+  const results = [];
+
+  for (const transaction of postedTransactions(store)) {
+    if (!transaction.recurringId) {
+      continue;
+    }
+    const rule = rules.get(transaction.recurringId);
+    if (
+      !rule ||
+      rule.variable ||
+      (rule.type !== 'bill' && rule.type !== 'subscription') ||
+      transaction.amount <= 0 ||
+      toBase(transaction.amount, transaction.currency, settings) <=
+        toBase(rule.amount, rule.currency, settings) * 1.2
+    ) {
+      continue;
+    }
+    const amount = toBase(transaction.amount, transaction.currency, settings);
+    results.push(
+      insight(
+        'unusual-charge',
+        'info',
+        `${rule.name} charge is higher than expected`,
+        `The posted charge was ${formatMoney(amount, settings.currency)} ${settings.currency}.`,
+        { label: 'View transaction', route: `/transactions/${transaction.id}` },
+      ),
+    );
+  }
+
+  for (const rule of store.recurring ?? []) {
+    if (
+      !rule.active ||
+      (rule.type !== 'bill' && rule.type !== 'subscription') ||
+      typeof rule.createdAt !== 'string' ||
+      rule.createdAt.slice(0, 10) < from ||
+      rule.createdAt.slice(0, 10) > today
+    ) {
+      continue;
+    }
+    const amount = toBase(rule.amount, rule.currency, settings);
+    results.push(
+      insight(
+        'unusual-charge',
+        'info',
+        `${rule.name} is a new recurring charge`,
+        `This recurring charge is ${formatMoney(amount, settings.currency)} ${settings.currency}.`,
+        { label: 'View recurring items', route: '/recurring' },
+      ),
+    );
+  }
+  return results;
+}
+
+/** Suggests budget room, high subscription costs, and rising category spend. */
+export function recommendationRule(store, settings, now = new Date()) {
+  const today = resolveToday(now);
+  const currentMonth = monthOf(today);
+  const previousMonth = monthOf(addDays(`${currentMonth}-01`, -1));
+  const results = [];
+  const { items } = evaluateBudgets(store, currentMonth, settings, now);
+  const unusedRoom = items.reduce(
+    (total, item) => total + Math.max(item.remainingBase, 0),
+    0,
+  );
+
+  if (unusedRoom > 0) {
+    results.push(
+      insight(
+        'recommendation',
+        'info',
+        'Budget room is available',
+        `You have ${formatMoney(unusedRoom, settings.currency)} ${settings.currency} of unused budget room this month.`,
+        { label: 'View budgets', route: '/budgets' },
+      ),
+    );
+  }
+
+  let lastMonthIncome = 0;
+  for (const transaction of postedTransactions(store)) {
+    if (
+      transaction.kind === 'income' &&
+      monthOf(transaction.date) === previousMonth &&
+      transaction.date <= today
+    ) {
+      lastMonthIncome += toBase(
+        transaction.amount,
+        transaction.currency,
+        settings,
+      );
+    }
+  }
+  if (lastMonthIncome > 0) {
+    for (const rule of store.recurring ?? []) {
+      if (
+        rule.type !== 'subscription' ||
+        !rule.active ||
+        !(
+          toBase(monthlyEquivalent(rule), rule.currency, settings) >
+          lastMonthIncome * 0.05
+        )
+      ) {
+        continue;
+      }
+      const amount = toBase(monthlyEquivalent(rule), rule.currency, settings);
+      results.push(
+        insight(
+          'recommendation',
+          'info',
+          `${rule.name} is a large share of income`,
+          `Its monthly cost is ${formatMoney(amount, settings.currency)} ${settings.currency}, over 5% of last month's income.`,
+          { label: 'View subscriptions', route: '/recurring' },
+        ),
+      );
+    }
+  }
+
+  const categoryTotals = new Map();
+  for (const transaction of postedTransactions(store)) {
+    if (
+      transaction.kind !== 'expense' ||
+      (monthOf(transaction.date) !== currentMonth &&
+        monthOf(transaction.date) !== previousMonth) ||
+      transaction.date > today
+    ) {
+      continue;
+    }
+    const key = `${transaction.categoryId ?? ''}|${monthOf(transaction.date)}`;
+    categoryTotals.set(
+      key,
+      (categoryTotals.get(key) ?? 0) +
+        toBase(transaction.amount, transaction.currency, settings),
+    );
+  }
+  const categoryNames = new Map(
+    (store.categories ?? []).map((category) => [category.id, category.name]),
+  );
+  for (const [key, current] of categoryTotals) {
+    const [categoryId, month] = key.split('|');
+    if (month !== currentMonth) {
+      continue;
+    }
+    const previous = categoryTotals.get(`${categoryId}|${previousMonth}`) ?? 0;
+    if (previous <= 0 || current <= previous * 1.25) {
+      continue;
+    }
+    results.push(
+      insight(
+        'recommendation',
+        'info',
+        `${categoryNames.get(categoryId) ?? 'Category'} spending increased`,
+        `Spending rose by ${formatMoney(current - previous, settings.currency)} ${settings.currency} compared with last month.`,
+        { label: 'View spending report', route: '/reports' },
+      ),
+    );
+  }
+  return results;
+}
+
 /** Every rule in evaluation order. */
 export const INSIGHT_RULES = Object.freeze([
   cardUtilizationRule,
@@ -306,6 +561,9 @@ export const INSIGHT_RULES = Object.freeze([
   goalStatusRule,
   duplicateTransactionsRule,
   forecastOverspendRule,
+  unusualSpendingRule,
+  unusualChargeRule,
+  recommendationRule,
 ]);
 
 /**

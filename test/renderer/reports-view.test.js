@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
     spendingTrend: vi.fn(),
     income: vi.fn(),
     netWorth: vi.fn(),
+    health: vi.fn(),
   },
 }));
 
@@ -124,6 +125,27 @@ const NET_WORTH = {
   ],
 };
 
+const HEALTH = {
+  score: 82,
+  factors: [
+    { id: 'savingsRate', score: 90, label: 'Savings rate', value: 27 },
+    { id: 'budgets', score: 75, label: 'Budgets on pace', value: 75 },
+    {
+      id: 'emergencyFund',
+      score: 80,
+      label: 'Emergency fund coverage',
+      value: 80,
+    },
+    { id: 'debt', score: 85, label: 'Credit utilization', value: 15 },
+    {
+      id: 'bills',
+      score: 80,
+      label: 'Upcoming bills',
+      value: { balance: 300000, expected: 60000 },
+    },
+  ],
+};
+
 const chartStubs = {
   BarChart: {
     name: 'BarChart',
@@ -190,6 +212,7 @@ beforeEach(() => {
   api.reports.spendingTrend.mockResolvedValue(TREND);
   api.reports.income.mockResolvedValue(INCOME);
   api.reports.netWorth.mockResolvedValue(NET_WORTH);
+  api.reports.health.mockResolvedValue(HEALTH);
 });
 
 afterEach(() => {
@@ -222,11 +245,37 @@ describe('ReportsView', () => {
   });
 
   it('states the base currency in every tab header', async () => {
-    for (const tab of ['overview', 'spending', 'income', 'net-worth']) {
+    for (const tab of [
+      'overview',
+      'spending',
+      'income',
+      'net-worth',
+      'health',
+    ]) {
       const { wrapper } = await mountView(`/reports?tab=${tab}`);
       expect(wrapper.text(), tab).toContain('Amounts in USD');
       wrapper.unmount();
     }
+  });
+
+  it('renders the health score and one row for every factor', async () => {
+    const { wrapper } = await mountView('/reports?tab=health');
+
+    expect(wrapper.get('.health-score').text()).toContain('82');
+    expect(wrapper.findAll('.factor-row')).toHaveLength(5);
+    expect(wrapper.text()).toContain('Savings rate');
+    expect(wrapper.text()).toContain('Balance $3,000.00, upcoming $600.00');
+  });
+
+  it('explains why the health score is unavailable when it is null', async () => {
+    api.reports.health.mockResolvedValue({ score: null, factors: [] });
+
+    const { wrapper } = await mountView('/reports?tab=health');
+
+    expect(wrapper.get('[data-report-empty]').text()).toContain(
+      'at least one account and build 30 days of history',
+    );
+    expect(wrapper.find('.health-score').exists()).toBe(false);
   });
 
   it('sends the preset range and the grouping to the spending query', async () => {

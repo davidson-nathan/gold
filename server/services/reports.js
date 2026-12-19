@@ -1,4 +1,5 @@
 import { monthOf, monthRange, today } from '../domain/dates.js';
+import { healthScore } from '../domain/health.js';
 import { runInsightRules } from '../domain/insights.js';
 import {
   cashFlowReport,
@@ -170,4 +171,12 @@ export function listInsights({ store, now = () => new Date() } = {}) {
     return [];
   }
   return runInsightRules(store.data, store.data.settings, now);
+}
+
+/** Health score and its applicable factors for the current store. */
+export function getHealth({ store, now = () => new Date() } = {}) {
+  if (!store) {
+    return { score: null, factors: [] };
+  }
+  return healthScore(store.data, store.data.settings, now);
 }

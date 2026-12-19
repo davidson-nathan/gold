@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import HealthTab from '../components/reports/HealthTab.vue';
 import IncomeTab from '../components/reports/IncomeTab.vue';
 import NetWorthTab from '../components/reports/NetWorthTab.vue';
 import OverviewTab from '../components/reports/OverviewTab.vue';
@@ -16,6 +17,7 @@ const TABS = Object.freeze([
   { id: 'spending', label: 'Spending', icon: 'chart-pie' },
   { id: 'income', label: 'Income', icon: 'briefcase' },
   { id: 'net-worth', label: 'Net worth', icon: 'chart-line' },
+  { id: 'health', label: 'Health', icon: 'heart-pulse' },
 ]);
 
 const route = useRoute();
@@ -34,7 +36,7 @@ function queryText(value) {
 
 /**
  * Selected tab, kept in the route query (`?tab=overview|spending|income|
- * net-worth`) so dashboard links can land on a tab and a refresh reopens it.
+ * net-worth|health`) so dashboard links can land on a tab and a refresh reopens it.
  */
 const tab = computed(() => {
   const requested = queryText(route.query.tab);
@@ -76,7 +78,8 @@ function setTab(id) {
     <OverviewTab v-if="tab === 'overview'" />
     <SpendingTab v-else-if="tab === 'spending'" />
     <IncomeTab v-else-if="tab === 'income'" />
-    <NetWorthTab v-else />
+    <NetWorthTab v-else-if="tab === 'net-worth'" />
+    <HealthTab v-else />
   </section>
 </template>
 

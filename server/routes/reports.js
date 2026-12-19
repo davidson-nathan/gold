@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getCashFlow,
+  getHealth,
   getIncome,
   getNetWorth,
   getSpending,
@@ -30,6 +31,10 @@ export function createReportsRouter({ store, now = () => new Date() }) {
 
   router.get('/reports/net-worth', (req, res) => {
     res.status(200).json(getNetWorth({ store, now }, req.query));
+  });
+
+  router.get('/reports/health', (req, res) => {
+    res.status(200).json(getHealth({ store, now }));
   });
 
   router.get('/insights', (req, res) => {

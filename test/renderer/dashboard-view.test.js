@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
   forecast: { get: vi.fn() },
+  reports: { health: vi.fn() },
   recurring: { post: vi.fn(), skip: vi.fn(), reminders: vi.fn() },
 }));
 
@@ -200,6 +201,10 @@ beforeEach(() => {
   });
   api.dashboard.get.mockResolvedValue(DASHBOARD);
   api.forecast.get.mockResolvedValue(FORECAST);
+  api.reports.health.mockResolvedValue({
+    score: 82,
+    factors: [],
+  });
 });
 
 describe('DashboardView', () => {
@@ -343,6 +348,15 @@ describe('DashboardView', () => {
     const action = insight.get('a');
     expect(action.text()).toBe('View cards');
     expect(action.attributes('href')).toBe('#/cards');
+  });
+
+  it('shows the financial health score from the reports response', async () => {
+    const wrapper = await mountView();
+
+    expect(wrapper.get('[data-health-score]').text()).toContain('82');
+    expect(wrapper.get('.health-link').attributes('href')).toBe(
+      '#/reports?tab=health',
+    );
   });
 
   it('shows an empty state for every empty section', async () => {

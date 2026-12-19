@@ -31,7 +31,7 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   and as a dashboard snapshot.
 - **Bills and subscriptions**: upcoming bills, subscription costs, bill estimates; pause,
   resume, skip, edit and delete.
-- **Reports**: cash flow, spending, income and net worth reports plus insights.
+- **Reports**: cash flow, spending, income and net worth reports plus insights and a financial health score.
 - **Books**: separate ledgers, each with its own accounts, transactions and settings; create an
   empty book or start one from a sample, then enter, switch, rename or delete it.
 - **Settings**: locale, first day of week, theme and accent, base currency, manual exchange rate,
