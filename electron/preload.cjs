@@ -32,6 +32,18 @@ function validateSaveFile(options) {
   return { defaultName: options.defaultName, content: options.content };
 }
 
+function validatePrintPdf(options) {
+  if (!isPlainObject(options)) {
+    throw new TypeError('printPdf options must be an object.');
+  }
+  const name = options.defaultName;
+  assertString(name, 'defaultName', 255);
+  if (name.includes('/') || name.includes('\\')) {
+    throw new TypeError('defaultName must be a plain file name.');
+  }
+  return { defaultName: name };
+}
+
 function validateOpenFile(options) {
   if (options === undefined || options === null) {
     return { filters: [] };
@@ -64,6 +76,8 @@ contextBridge.exposeInMainWorld('gold', {
   serverInfo: () => ipcRenderer.invoke('gold:server-info'),
   saveFile: (options) =>
     ipcRenderer.invoke('gold:save-file', validateSaveFile(options)),
+  printPdf: (options) =>
+    ipcRenderer.invoke('gold:print-pdf', validatePrintPdf(options)),
   openFile: (options) =>
     ipcRenderer.invoke('gold:open-file', validateOpenFile(options)),
   showInFolder: (targetPath) => {

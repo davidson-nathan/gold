@@ -227,6 +227,17 @@ describe('ReportsView', () => {
     expect(wrapper.find('[data-report-tab="overview"]').exists()).toBe(false);
   });
 
+  it('exports the active report tab as a PDF', async () => {
+    window.gold = { printPdf: vi.fn().mockResolvedValue({ canceled: true }) };
+    const { wrapper } = await mountView('/reports?tab=net-worth');
+
+    await wrapper.get('button').trigger('click');
+
+    expect(window.gold.printPdf).toHaveBeenCalledWith({
+      defaultName: 'report-net-worth.pdf',
+    });
+  });
+
   it('renders the Overview bar, line and doughnut charts without interaction', async () => {
     const { wrapper } = await mountView();
 

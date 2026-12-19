@@ -267,3 +267,40 @@ hr {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  .shell-sidebar,
+  .shell-topbar,
+  .tabs,
+  .controls,
+  .custom-range,
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
+  .shell-main,
+  .reports-view {
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  .report-tab,
+  .chart-frame {
+    break-inside: avoid;
+  }
+
+  .chart-frame {
+    height: 280px !important;
+  }
+
+  .chart-frame canvas {
+    width: 100% !important;
+    height: 100% !important;
+  }
+}

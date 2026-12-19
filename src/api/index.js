@@ -236,6 +236,13 @@ export const api = {
     health: () => read('/api/reports/health'),
   },
 
+  export: {
+    transactionsCsv: (query) => read('/api/export/transactions.csv', query),
+    budgetsCsv: () => read('/api/export/budgets.csv'),
+    goalsCsv: () => read('/api/export/goals.csv'),
+    contributionsCsv: () => read('/api/export/contributions.csv'),
+  },
+
   dashboard: {
     get: () => request('/api/dashboard'),
   },

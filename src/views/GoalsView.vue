@@ -180,6 +180,58 @@ async function onContributionChanged() {
   }
 }
 
+/**
+ * Saves the goals CSV through the preload bridge.
+ *
+ * @returns {Promise<void>}
+ */
+async function exportCsv() {
+  const bridge = globalThis.window?.gold;
+  if (!bridge || typeof bridge.saveFile !== 'function') {
+    toast.error('Saving files is not available.');
+    return;
+  }
+
+  try {
+    const payload = await api.export.goalsCsv();
+    const result = await bridge.saveFile({
+      defaultName: payload.fileName,
+      content: payload.content,
+    });
+    if (result && !result.canceled) {
+      toast.success('Goals exported.');
+    }
+  } catch (cause) {
+    toast.error(cause.message);
+  }
+}
+
+/**
+ * Saves the contributions CSV through the preload bridge.
+ *
+ * @returns {Promise<void>}
+ */
+async function exportContributionsCsv() {
+  const bridge = globalThis.window?.gold;
+  if (!bridge || typeof bridge.saveFile !== 'function') {
+    toast.error('Saving files is not available.');
+    return;
+  }
+
+  try {
+    const payload = await api.export.contributionsCsv();
+    const result = await bridge.saveFile({
+      defaultName: payload.fileName,
+      content: payload.content,
+    });
+    if (result && !result.canceled) {
+      toast.success('Contributions exported.');
+    }
+  } catch (cause) {
+    toast.error(cause.message);
+  }
+}
+
 onMounted(async () => {
   try {
     if (!reference.loaded) {
@@ -208,6 +260,14 @@ onMounted(async () => {
         </p>
       </div>
       <div class="view-actions">
+        <Button variant="secondary" @click="exportCsv">
+          <Icon name="download" :size="16" />
+          Export CSV
+        </Button>
+        <Button variant="secondary" @click="exportContributionsCsv">
+          <Icon name="download" :size="16" />
+          Export contributions CSV
+        </Button>
         <Button variant="primary" @click="openCreate">
           <Icon name="plus" :size="16" />
           New goal

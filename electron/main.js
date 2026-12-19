@@ -312,6 +312,32 @@ function registerIpcHandlers() {
     return { canceled: false, path: result.filePath };
   });
 
+  ipcMain.handle('gold:print-pdf', async (event, options) => {
+    assertTrustedSender(event);
+    const { defaultName } = validatePrintPdf(options);
+    const saveOptions = {
+      title: 'Save report as PDF',
+      defaultPath: join(app.getPath('downloads'), defaultName),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    };
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const result = owner
+      ? await dialog.showSaveDialog(owner, saveOptions)
+      : await dialog.showSaveDialog(saveOptions);
+    if (result.canceled || !result.filePath) {
+      return { canceled: true, path: null };
+    }
+    if (!owner) {
+      throw new Error('The requesting window is no longer available.');
+    }
+    const pdf = await owner.webContents.printToPDF({
+      printBackground: true,
+      landscape: true,
+    });
+    await writeFile(result.filePath, pdf);
+    return { canceled: false, path: result.filePath };
+  });
+
   ipcMain.handle('gold:open-file', async (event, options) => {
     assertTrustedSender(event);
     const { filters } = validateOpenFile(options);
@@ -392,6 +418,22 @@ function validateSaveFile(options) {
     throw new RangeError('content exceeds the 20 MB limit.');
   }
   return { defaultName: name, content: options.content };
+}
+
+function validatePrintPdf(options) {
+  if (!isPlainObject(options)) {
+    throw new TypeError('printPdf options must be an object.');
+  }
+  const name = options.defaultName;
+  if (
+    typeof name !== 'string' ||
+    name.length === 0 ||
+    name.length > MAX_NAME_LENGTH ||
+    basename(name) !== name
+  ) {
+    throw new TypeError('defaultName must be a plain file name.');
+  }
+  return { defaultName: name };
 }
 
 function validateOpenFile(options) {

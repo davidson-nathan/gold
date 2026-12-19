@@ -37,8 +37,9 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Settings**: locale, first day of week, theme and accent, base currency, manual exchange rate,
   category management, and data management, including removal of loaded sample batches.
 
-App-wide tools include global search, the Ctrl+K command palette, JSON export and import, demo
-accounts, and sample books.
+App-wide tools include global search, the Ctrl+K command palette, JSON export and import, CSV
+export (transactions, budgets, goals and contributions), PDF report export, demo accounts, and
+sample books.
 
 ## Install
 

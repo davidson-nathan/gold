@@ -1939,6 +1939,35 @@ async function checkReports(browserWindow, shotsDir) {
   return 'ok';
 }
 
+/**
+ * Produces a PDF from the reports route and stores it with the smoke artifacts.
+ *
+ * @param {object} browserWindow window hosting the renderer
+ * @param {string} shotsDir directory of the screenshots
+ * @returns {Promise<string>} probe result
+ */
+async function checkPrintPdf(browserWindow, shotsDir) {
+  await visitRoute(browserWindow, '#/reports');
+  await waitForValue(
+    browserWindow,
+    `(() => {
+      const reports = document.querySelector('[data-view="reports"]');
+      return Boolean(reports && !reports.querySelector('.report-loading'));
+    })()`,
+    'the reports view for PDF export',
+    Boolean,
+  );
+  const pdf = await browserWindow.webContents.printToPDF({
+    printBackground: true,
+    landscape: true,
+  });
+  if (!Buffer.isBuffer(pdf) || pdf.length <= 10 * 1024) {
+    throw new SmokeFailure('the report PDF is not larger than 10 KB');
+  }
+  await writeFile(join(shotsDir, 'reports.pdf'), pdf);
+  return 'ok';
+}
+
 const NEW_BOOK_DIALOG_SCRIPT = `
   (() => {
     const form = document.querySelector('form[data-form="new-book"]');
@@ -2326,6 +2355,7 @@ async function executeChecks({
   const reports = fresh
     ? 'skipped'
     : await checkReports(browserWindow, shotsDir);
+  const printPdf = await checkPrintPdf(browserWindow, shotsDir);
   const investments = fresh ? 'skipped' : await checkInvestments(browserWindow);
   const dashboard = await checkDashboard(browserWindow, shotsDir, fresh);
   const palette = fresh ? 'skipped' : await checkPalette(browserWindow);
@@ -2394,6 +2424,7 @@ async function executeChecks({
     `dashboard=${dashboard}`,
     `investments=${investments}`,
     `reports=${reports}`,
+    `printPdf=${printPdf}`,
     `settings=${settings.settings}`,
     `books=${settings.books}`,
     `palette=${palette}`,

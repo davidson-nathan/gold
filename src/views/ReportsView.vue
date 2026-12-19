@@ -6,6 +6,8 @@ import IncomeTab from '../components/reports/IncomeTab.vue';
 import NetWorthTab from '../components/reports/NetWorthTab.vue';
 import OverviewTab from '../components/reports/OverviewTab.vue';
 import SpendingTab from '../components/reports/SpendingTab.vue';
+import { useToast } from '../composables/useToast.js';
+import Button from '../components/ui/Button.vue';
 import Tabs from '../components/ui/Tabs.vue';
 
 /**
@@ -22,6 +24,7 @@ const TABS = Object.freeze([
 
 const route = useRoute();
 const router = useRouter();
+const { toast } = useToast();
 
 /**
  * @param {unknown} value raw query value
@@ -57,6 +60,19 @@ if (queryText(route.query.tab) !== tab.value) {
 function setTab(id) {
   router.replace({ path: route.path, query: { ...route.query, tab: id } });
 }
+
+async function exportPdf() {
+  try {
+    const result = await window.gold.printPdf({
+      defaultName: `report-${tab.value}.pdf`,
+    });
+    if (!result.canceled) {
+      toast.success('Report exported as PDF.');
+    }
+  } catch (error) {
+    toast.error(error.message || 'Unable to export the report as PDF.');
+  }
+}
 </script>
 
 <template>
@@ -66,6 +82,7 @@ function setTab(id) {
         <h2>Reports</h2>
         <p class="muted">Spending, income and net worth over time.</p>
       </div>
+      <Button variant="secondary" @click="exportPdf">Export PDF</Button>
     </header>
 
     <Tabs

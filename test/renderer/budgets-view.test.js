@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   categories: { list: vi.fn() },
   accounts: { list: vi.fn() },
   forecast: { whatIf: vi.fn() },
+  export: { budgetsCsv: vi.fn() },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
@@ -120,13 +121,37 @@ beforeEach(() => {
     before: { currency: 'USD', liquid: { projected: 30000 } },
     after: { currency: 'USD', liquid: { projected: 25000 } },
   });
+  api.export.budgetsCsv.mockResolvedValue({
+    fileName: 'budgets.csv',
+    content: 'month,amount\n',
+  });
+  window.gold = {
+    saveFile: vi.fn().mockResolvedValue({ canceled: false }),
+  };
 });
 
 afterEach(() => {
+  delete window.gold;
   resetToastState();
 });
 
 describe('BudgetsView', () => {
+  it('exports the budgets CSV through the save bridge', async () => {
+    const { wrapper } = await mountView();
+
+    const exportButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Export CSV'));
+    await exportButton.trigger('click');
+    await flushPromises();
+
+    expect(api.export.budgetsCsv).toHaveBeenCalledWith();
+    expect(window.gold.saveFile).toHaveBeenCalledWith({
+      defaultName: 'budgets.csv',
+      content: 'month,amount\n',
+    });
+  });
+
   it('sums the base fields into the summary cards', async () => {
     api.budgets.list.mockResolvedValue(
       makeResponse({

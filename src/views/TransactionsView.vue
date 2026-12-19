@@ -217,6 +217,39 @@ async function load() {
 }
 
 /**
+ * Saves all transactions matching the active filters.
+ *
+ * @returns {Promise<void>}
+ */
+async function exportCsv() {
+  const bridge = globalThis.window?.gold;
+  if (!bridge || typeof bridge.saveFile !== 'function') {
+    toast.error('Saving files is not available.');
+    return;
+  }
+
+  const query = {};
+  for (const key of LIST_FILTER_KEYS) {
+    if (filters.value[key] !== '') {
+      query[key] = filters.value[key];
+    }
+  }
+
+  try {
+    const payload = await api.export.transactionsCsv(query);
+    const result = await bridge.saveFile({
+      defaultName: payload.fileName,
+      content: payload.content,
+    });
+    if (result && !result.canceled) {
+      toast.success('Transactions exported.');
+    }
+  } catch (error) {
+    toast.error(error.message);
+  }
+}
+
+/**
  * Merges a partial filter change into the URL query, deriving the date range
  * of a preset and returning to the first page.
  *
@@ -467,6 +500,10 @@ onMounted(async () => {
         </p>
       </div>
       <div class="view-actions">
+        <Button variant="secondary" @click="exportCsv">
+          <Icon name="download" :size="16" />
+          Export CSV
+        </Button>
         <div class="sort-control">
           <SelectInput
             :model-value="sort"

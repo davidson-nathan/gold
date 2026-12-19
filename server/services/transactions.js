@@ -364,6 +364,21 @@ export function listTransactions({ store }, query = {}) {
   };
 }
 
+/** Selects every transaction matching the list filters without pagination. */
+export function selectTransactions(store, query = {}) {
+  const data = store.data;
+  const filters = parseFilters(query);
+  const sort = querySort(query.sort);
+  const context = viewContext(data);
+
+  return (data.transactions ?? [])
+    .filter((transaction) =>
+      matchesFilters(transaction, filters, context, data.settings),
+    )
+    .sort((left, right) => compareTransactions(left, right, sort))
+    .map((transaction) => toItem(transaction, context, data.settings));
+}
+
 /** Returns one transaction with its resolved names and base amount. */
 export function getTransaction({ store }, id) {
   const data = store.data;

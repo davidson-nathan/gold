@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   },
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
+  export: { goalsCsv: vi.fn(), contributionsCsv: vi.fn() },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
@@ -105,9 +106,21 @@ beforeEach(() => {
   api.goals.update.mockResolvedValue(makeGoal());
   api.accounts.list.mockResolvedValue({ items: ACCOUNTS });
   api.categories.list.mockResolvedValue({ items: [] });
+  api.export.goalsCsv.mockResolvedValue({
+    fileName: 'goals.csv',
+    content: 'name,target\n',
+  });
+  api.export.contributionsCsv.mockResolvedValue({
+    fileName: 'contributions.csv',
+    content: 'date,amount\n',
+  });
+  window.gold = {
+    saveFile: vi.fn().mockResolvedValue({ canceled: false }),
+  };
 });
 
 afterEach(() => {
+  delete window.gold;
   resetToastState();
 });
 
@@ -357,6 +370,38 @@ describe('ContributionDrawer', () => {
 });
 
 describe('GoalsView', () => {
+  it('exports the goals CSV through the save bridge', async () => {
+    const { wrapper } = await mountView();
+
+    const exportButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Export CSV'));
+    await exportButton.trigger('click');
+    await flushPromises();
+
+    expect(api.export.goalsCsv).toHaveBeenCalledWith();
+    expect(window.gold.saveFile).toHaveBeenCalledWith({
+      defaultName: 'goals.csv',
+      content: 'name,target\n',
+    });
+  });
+
+  it('exports the contributions CSV through the save bridge', async () => {
+    const { wrapper } = await mountView();
+
+    const exportButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Export contributions CSV'));
+    await exportButton.trigger('click');
+    await flushPromises();
+
+    expect(api.export.contributionsCsv).toHaveBeenCalledWith();
+    expect(window.gold.saveFile).toHaveBeenCalledWith({
+      defaultName: 'contributions.csv',
+      content: 'date,amount\n',
+    });
+  });
+
   it('sums the base values of active goals in the summary strip', async () => {
     api.goals.list.mockResolvedValue({
       items: [

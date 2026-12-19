@@ -335,6 +335,32 @@ async function copyPrevious() {
 }
 
 /**
+ * Saves the budget CSV through the preload bridge.
+ *
+ * @returns {Promise<void>}
+ */
+async function exportCsv() {
+  const bridge = globalThis.window?.gold;
+  if (!bridge || typeof bridge.saveFile !== 'function') {
+    toast.error('Saving files is not available.');
+    return;
+  }
+
+  try {
+    const payload = await api.export.budgetsCsv();
+    const result = await bridge.saveFile({
+      defaultName: payload.fileName,
+      content: payload.content,
+    });
+    if (result && !result.canceled) {
+      toast.success('Budgets exported.');
+    }
+  } catch (cause) {
+    toast.error(cause.message);
+  }
+}
+
+/**
  * @param {object} response evaluated month returned by the editor
  * @returns {void}
  */
@@ -368,6 +394,10 @@ onMounted(async () => {
         <p class="muted">{{ monthTitle }}</p>
       </div>
       <div class="view-actions">
+        <Button variant="secondary" @click="exportCsv">
+          <Icon name="download" :size="16" />
+          Export CSV
+        </Button>
         <Button variant="secondary" @click="copyPrevious">
           <Icon name="copy" :size="16" />
           Copy previous month

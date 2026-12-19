@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -20,11 +20,13 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn() },
+  export: { transactionsCsv: vi.fn() },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
 
 import { ApiError } from '../../src/api/client.js';
+import { resetToastState, toastState } from '../../src/composables/useToast.js';
 import { useAppStore } from '../../src/stores/app.js';
 import TransactionDrawer from '../../src/components/transactions/TransactionDrawer.vue';
 import TransactionFilters from '../../src/components/transactions/TransactionFilters.vue';
@@ -121,6 +123,15 @@ beforeEach(() => {
     items: [USD_CHECKING, USD_CARD, BRL_SAVINGS],
   });
   api.categories.list.mockResolvedValue({ items: [] });
+  api.export.transactionsCsv.mockResolvedValue({
+    fileName: 'transactions.csv',
+    content: 'date,amount\n',
+  });
+});
+
+afterEach(() => {
+  delete window.gold;
+  resetToastState();
 });
 
 describe('TransactionTable', () => {
@@ -569,6 +580,58 @@ describe('TransactionDrawer', () => {
 });
 
 describe('TransactionsView', () => {
+  it('exports all active filters and saves the returned CSV', async () => {
+    const saveFile = vi.fn().mockResolvedValue({ canceled: false });
+    window.gold = { saveFile };
+    const { wrapper } = await mountAt(
+      '/transactions?q=market&accountId=account-usd&categoryId=food' +
+        '&kind=expense&status=cleared&tag=monthly&min=10&max=50' +
+        '&from=2026-12-01&to=2026-12-31',
+    );
+
+    const exportButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Export CSV'));
+    await exportButton.trigger('click');
+    await flushPromises();
+
+    expect(api.export.transactionsCsv).toHaveBeenCalledWith({
+      q: 'market',
+      accountId: 'account-usd',
+      categoryId: 'food',
+      kind: 'expense',
+      status: 'cleared',
+      tag: 'monthly',
+      min: '10',
+      max: '50',
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    expect(saveFile).toHaveBeenCalledWith({
+      defaultName: 'transactions.csv',
+      content: 'date,amount\n',
+    });
+    expect(toastState.toasts.at(-1)).toMatchObject({
+      type: 'success',
+      message: 'Transactions exported.',
+    });
+  });
+
+  it('does not show a toast when the CSV save dialog is canceled', async () => {
+    window.gold = {
+      saveFile: vi.fn().mockResolvedValue({ canceled: true }),
+    };
+    const { wrapper } = await mountAt('/transactions');
+
+    const exportButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Export CSV'));
+    await exportButton.trigger('click');
+    await flushPromises();
+
+    expect(toastState.toasts).toHaveLength(0);
+  });
+
   it('writes a filter change to the route query', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
