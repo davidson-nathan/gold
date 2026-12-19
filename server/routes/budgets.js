@@ -2,6 +2,7 @@ import express from 'express';
 import {
   copyPreviousBudgets,
   listBudgets,
+  moveBudgetAmount,
   replaceBudgets,
 } from '../services/budgets.js';
 
@@ -23,6 +24,12 @@ export function createBudgetsRouter({ store, now = () => new Date() }) {
     res
       .status(201)
       .json(await copyPreviousBudgets({ store, now }, req.params.month));
+  });
+
+  router.post('/budgets/:month/move', async (req, res) => {
+    res
+      .status(200)
+      .json(await moveBudgetAmount({ store, now }, req.params.month, req.body));
   });
 
   return router;

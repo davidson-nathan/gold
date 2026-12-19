@@ -26,12 +26,12 @@ const props = defineProps({
 });
 
 /**
- * Emits the new limit after Enter or blur and the remove request of the row.
+ * Emits the new limit after Enter or blur, and row-level remove and move requests.
  *
  * @type {(event: 'save', payload: { id: string, amount: number }) => void
- *   | (event: 'remove', payload: string) => void}
+ *   | (event: 'remove'|'move', payload: string) => void}
  */
-const emit = defineEmits(['save', 'remove']);
+const emit = defineEmits(['save', 'remove', 'move']);
 
 const STATUS = Object.freeze({
   ok: { label: 'Ok', tone: 'success', progress: 'accent' },
@@ -83,7 +83,7 @@ function requestSave() {
 
 /**
  * Saves when the amount field itself loses focus; focus moves inside the row
- * (for example onto the remove button) without committing.
+ * (for example onto a row action) without committing.
  *
  * @param {FocusEvent} event native focusout event
  * @returns {void}
@@ -93,7 +93,7 @@ function onFocusOut(event) {
     return;
   }
   const next = event.relatedTarget;
-  if (next?.closest?.('.row-remove')) {
+  if (next?.closest?.('.row-actions')) {
     return;
   }
   requestSave();
@@ -162,15 +162,25 @@ function onFocusOut(event) {
         </div>
       </dl>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        class="row-remove"
-        :aria-label="`Remove budget for ${item.scopeName}`"
-        @click="emit('remove', item.id)"
-      >
-        <Icon name="trash-2" :size="16" />
-      </Button>
+      <div class="row-actions">
+        <Button
+          variant="ghost"
+          size="sm"
+          :aria-label="`Move money from ${item.scopeName}`"
+          @click="emit('move', item.id)"
+        >
+          Move
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="row-remove"
+          :aria-label="`Remove budget for ${item.scopeName}`"
+          @click="emit('remove', item.id)"
+        >
+          <Icon name="trash-2" :size="16" />
+        </Button>
+      </div>
     </div>
 
     <ProgressBar
@@ -267,7 +277,9 @@ function onFocusOut(event) {
   white-space: nowrap;
 }
 
-.row-remove {
+.row-actions {
+  display: flex;
+  gap: var(--space-1);
   margin-left: auto;
 }
 </style>

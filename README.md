@@ -16,8 +16,9 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   recording.
 - **Investments**: holdings, cost basis, manual price updates, buy and sell activities,
   allocation and portfolio history.
-- **Budgets**: monthly limits per category, group or total, pace tracking and copy from the
-  previous month.
+- **Budgets**: monthly limits per category, group or total, pace tracking, copy from the
+  previous month, and moving an amount between budgets of the same month from a row's Move
+  action.
 - **Goals**: savings targets, contributions (optionally as a transfer) and progress status.
 - **Income**: income rules with payday allocation across goals, posted paychecks and one-off
   income.

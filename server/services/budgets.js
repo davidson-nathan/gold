@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { evaluateBudgets } from '../domain/budgets.js';
 import { addMonths, monthOf, today } from '../domain/dates.js';
-import { AppError } from '../errors.js';
+import { AppError, notFound } from '../errors.js';
 import { validateBudget, validateStore } from '../store/schema.js';
 import { isValidMonth, validate } from '../validation.js';
 
@@ -22,6 +22,21 @@ const REPLACE_SCHEMA = Object.freeze({
     required: true,
     items: { type: 'object', required: true, schema: ITEM_SCHEMA },
   },
+});
+
+const MOVE_SCOPE_SCHEMA = Object.freeze({
+  scopeType: {
+    type: 'string',
+    required: true,
+    enum: ['category', 'group', 'total'],
+  },
+  scopeId: { type: 'string', maxLength: 60, nullable: true },
+});
+
+const MOVE_SCHEMA = Object.freeze({
+  from: { type: 'object', required: true, schema: MOVE_SCOPE_SCHEMA },
+  to: { type: 'object', required: true, schema: MOVE_SCOPE_SCHEMA },
+  amount: { type: 'number', required: true, int: true, min: 1 },
 });
 
 function fieldError(message, field, detail) {
@@ -175,6 +190,68 @@ export async function replaceBudgets(
       ...(draft.budgets ?? []).filter((budget) => budget.month !== targetMonth),
       ...records,
     ];
+    validateStore(draft);
+  });
+
+  return listBudgets({ store, now }, { month: targetMonth });
+}
+
+/**
+ * Moves a positive amount between two budgets in the same month and currency.
+ * Both adjustments are committed together after the complete store is validated.
+ */
+export async function moveBudgetAmount(
+  { store, now = () => new Date() },
+  month,
+  body,
+) {
+  const targetMonth = requireMonth(month);
+  const input = validate(body ?? {}, MOVE_SCHEMA);
+  const timestamp = now().toISOString();
+
+  await store.update((draft) => {
+    const findBudget = (scope) =>
+      (draft.budgets ?? []).find(
+        (budget) =>
+          budget.month === targetMonth &&
+          budget.scopeType === scope.scopeType &&
+          (budget.scopeId ?? null) === (scope.scopeId ?? null),
+      );
+    const from = findBudget(input.from);
+    const to = findBudget(input.to);
+
+    if (!from || !to) {
+      throw notFound('Budget scope does not exist for this month.');
+    }
+    if (
+      from.scopeType === to.scopeType &&
+      (from.scopeId ?? null) === (to.scopeId ?? null)
+    ) {
+      throw fieldError(
+        'Budget move is not valid.',
+        'to',
+        'Source and destination budgets must be different.',
+      );
+    }
+    if (from.currency !== to.currency) {
+      throw fieldError(
+        'Budget move is not valid.',
+        'to',
+        'Budgets must use the same currency.',
+      );
+    }
+    if (input.amount >= from.amount) {
+      throw fieldError(
+        'Budget move is not valid.',
+        'amount',
+        'The source budget must retain at least one minor unit.',
+      );
+    }
+
+    from.amount -= input.amount;
+    from.updatedAt = timestamp;
+    to.amount += input.amount;
+    to.updatedAt = timestamp;
     validateStore(draft);
   });
 

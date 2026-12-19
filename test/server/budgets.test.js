@@ -582,6 +582,161 @@ describe('budgets API', () => {
     });
   });
 
+  it('moves an amount between budgets and returns the evaluated month', async () => {
+    await withServer(
+      baseStore((data) => {
+        data.budgets.push(
+          budget({ scopeId: GROCERIES.id, amount: 10000 }),
+          budget({ scopeId: DINING.id, amount: 20000 }),
+          budget({ scopeType: 'total', scopeId: null, amount: 50000 }),
+          budget({ month: MAY, scopeId: COFFEE.id, amount: 7000 }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api(`/api/budgets/${JUNE}/move`, {
+          method: 'POST',
+          body: {
+            from: { scopeType: 'category', scopeId: GROCERIES.id },
+            to: { scopeType: 'category', scopeId: DINING.id },
+            amount: 3000,
+          },
+        });
+
+        assert.equal(response.status, 200);
+        const list = await server.api('/api/budgets', {
+          query: { month: JUNE },
+        });
+        assert.deepEqual(response.body, list.body);
+        assert.equal(
+          itemBy(response, (item) => item.scopeId === GROCERIES.id).amount,
+          7000,
+        );
+        assert.equal(
+          itemBy(response, (item) => item.scopeId === DINING.id).amount,
+          23000,
+        );
+        assert.equal(
+          itemBy(response, (item) => item.scopeType === 'total').amount,
+          50000,
+        );
+        const may = await server.api('/api/budgets', { query: { month: MAY } });
+        assert.equal(may.body.items[0].amount, 7000);
+      },
+    );
+  });
+
+  it('rejects invalid moves without changing the stored budgets', async (t) => {
+    await withServer(
+      baseStore((data) => {
+        data.budgets.push(
+          budget({ scopeId: GROCERIES.id, amount: 10000 }),
+          budget({ scopeId: DINING.id, amount: 20000 }),
+          budget({
+            scopeId: COFFEE.id,
+            amount: 30000,
+            currency: 'BRL',
+          }),
+        );
+      }),
+      async (server) => {
+        const cases = [
+          {
+            name: 'amount equal to the source limit',
+            body: {
+              from: { scopeType: 'category', scopeId: GROCERIES.id },
+              to: { scopeType: 'category', scopeId: DINING.id },
+              amount: 10000,
+            },
+            status: 400,
+            code: 'VALIDATION_ERROR',
+            field: 'amount',
+          },
+          {
+            name: 'different currencies',
+            body: {
+              from: { scopeType: 'category', scopeId: GROCERIES.id },
+              to: { scopeType: 'category', scopeId: COFFEE.id },
+              amount: 1000,
+            },
+            status: 400,
+            code: 'VALIDATION_ERROR',
+            field: 'to',
+          },
+          {
+            name: 'same scope',
+            body: {
+              from: { scopeType: 'category', scopeId: GROCERIES.id },
+              to: { scopeType: 'category', scopeId: GROCERIES.id },
+              amount: 1000,
+            },
+            status: 400,
+            code: 'VALIDATION_ERROR',
+            field: 'to',
+          },
+          {
+            name: 'unknown source scope',
+            body: {
+              from: { scopeType: 'category', scopeId: UNKNOWN_ID },
+              to: { scopeType: 'category', scopeId: DINING.id },
+              amount: 1000,
+            },
+            status: 404,
+            code: 'NOT_FOUND',
+          },
+          {
+            name: 'unknown destination scope',
+            body: {
+              from: { scopeType: 'category', scopeId: GROCERIES.id },
+              to: { scopeType: 'category', scopeId: UNKNOWN_ID },
+              amount: 1000,
+            },
+            status: 404,
+            code: 'NOT_FOUND',
+          },
+          {
+            name: 'zero amount',
+            body: {
+              from: { scopeType: 'category', scopeId: GROCERIES.id },
+              to: { scopeType: 'category', scopeId: DINING.id },
+              amount: 0,
+            },
+            status: 400,
+            code: 'VALIDATION_ERROR',
+            field: 'amount',
+          },
+          {
+            name: 'fractional amount',
+            body: {
+              from: { scopeType: 'category', scopeId: GROCERIES.id },
+              to: { scopeType: 'category', scopeId: DINING.id },
+              amount: 1.5,
+            },
+            status: 400,
+            code: 'VALIDATION_ERROR',
+            field: 'amount',
+          },
+        ];
+
+        for (const testCase of cases) {
+          await t.test(testCase.name, async () => {
+            const before = await server.api('/api/export');
+            const response = await server.api(`/api/budgets/${JUNE}/move`, {
+              method: 'POST',
+              body: testCase.body,
+            });
+            assert.equal(response.status, testCase.status);
+            assert.equal(response.body.error.code, testCase.code);
+            if (testCase.field) {
+              assert.ok(detailFields(response).includes(testCase.field));
+            }
+            const after = await server.api('/api/export');
+            assert.deepEqual(after.body.data, before.body.data);
+          });
+        }
+      },
+    );
+  });
+
   it('lists unbudgeted expense categories with spending', async () => {
     await withServer(
       baseStore((data) => {

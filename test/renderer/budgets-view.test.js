@@ -4,7 +4,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 const api = vi.hoisted(() => ({
-  budgets: { list: vi.fn(), replace: vi.fn(), copyPrevious: vi.fn() },
+  budgets: {
+    list: vi.fn(),
+    replace: vi.fn(),
+    copyPrevious: vi.fn(),
+    move: vi.fn(),
+  },
   categories: { list: vi.fn() },
   accounts: { list: vi.fn() },
 }));
@@ -109,6 +114,7 @@ beforeEach(() => {
   api.budgets.list.mockResolvedValue(makeResponse());
   api.budgets.replace.mockResolvedValue(makeResponse());
   api.budgets.copyPrevious.mockResolvedValue(makeResponse());
+  api.budgets.move.mockResolvedValue(makeResponse());
 });
 
 afterEach(() => {
@@ -300,6 +306,121 @@ describe('BudgetsView', () => {
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
     expect(selectByLabel(wrapper, 'Category').element.value).toBe('cat-2');
+  });
+
+  it('moves money from a row to a selected budget', async () => {
+    api.budgets.list.mockResolvedValue(
+      makeResponse({
+        items: [
+          makeItem(),
+          makeItem({
+            id: 'budget-2',
+            scopeId: 'cat-2',
+            scopeName: 'Groceries',
+            amount: 30000,
+          }),
+        ],
+      }),
+    );
+    const { wrapper } = await mountView();
+
+    await wrapper
+      .get('button[aria-label="Move money from Dining"]')
+      .trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
+
+    await selectByLabel(wrapper, 'Destination').setValue(
+      JSON.stringify({ scopeType: 'category', scopeId: 'cat-2' }),
+    );
+    await wrapper.get('input[aria-label="Amount"]').setValue('25.00');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Move money')
+      .trigger('click');
+    await flushPromises();
+
+    expect(api.budgets.move).toHaveBeenCalledWith('2026-12', {
+      from: { scopeType: 'category', scopeId: 'cat-1' },
+      to: { scopeType: 'category', scopeId: 'cat-2' },
+      amount: 2500,
+    });
+  });
+
+  it('keeps the move dialog open and shows a server validation error', async () => {
+    api.budgets.list.mockResolvedValue(
+      makeResponse({
+        items: [
+          makeItem(),
+          makeItem({
+            id: 'budget-2',
+            scopeId: 'cat-2',
+            scopeName: 'Groceries',
+          }),
+        ],
+      }),
+    );
+    api.budgets.move.mockRejectedValue(
+      Object.assign(
+        new Error('The amount must be less than the source limit.'),
+        {
+          status: 400,
+        },
+      ),
+    );
+    const { wrapper } = await mountView();
+
+    await wrapper
+      .get('button[aria-label="Move money from Dining"]')
+      .trigger('click');
+    await selectByLabel(wrapper, 'Destination').setValue(
+      JSON.stringify({ scopeType: 'category', scopeId: 'cat-2' }),
+    );
+    await wrapper.get('input[aria-label="Amount"]').setValue('25.00');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Move money')
+      .trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      'The amount must be less than the source limit.',
+    );
+  });
+
+  it('closes the move dialog and reloads the budget list after success', async () => {
+    api.budgets.list.mockResolvedValue(
+      makeResponse({
+        items: [
+          makeItem(),
+          makeItem({
+            id: 'budget-2',
+            scopeId: 'cat-2',
+            scopeName: 'Groceries',
+          }),
+        ],
+      }),
+    );
+    const { wrapper } = await mountView();
+    const initialListCalls = api.budgets.list.mock.calls.length;
+
+    await wrapper
+      .get('button[aria-label="Move money from Dining"]')
+      .trigger('click');
+    await selectByLabel(wrapper, 'Destination').setValue(
+      JSON.stringify({ scopeType: 'category', scopeId: 'cat-2' }),
+    );
+    await wrapper.get('input[aria-label="Amount"]').setValue('25.00');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Move money')
+      .trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(api.budgets.list.mock.calls.length).toBeGreaterThan(
+      initialListCalls,
+    );
   });
 
   it('offers the first budget from the empty state', async () => {

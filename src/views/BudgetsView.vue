@@ -9,6 +9,7 @@ import { useDate } from '../composables/useDate.js';
 import { useMoney } from '../composables/useMoney.js';
 import { useToast } from '../composables/useToast.js';
 import BudgetEditor from '../components/budgets/BudgetEditor.vue';
+import MoveBudgetModal from '../components/budgets/MoveBudgetModal.vue';
 import BudgetRow from '../components/budgets/BudgetRow.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
@@ -37,6 +38,8 @@ const currentMonth = monthOf(today());
 const saving = ref(false);
 const editorOpen = ref(false);
 const editorPrefill = ref(null);
+const moveOpen = ref(false);
+const moveSource = ref(null);
 
 /**
  * @param {unknown} value raw query value
@@ -222,6 +225,21 @@ function openEditor(prefill = null) {
  */
 function closeEditor() {
   editorOpen.value = false;
+}
+
+function openMove(id) {
+  moveSource.value = items.value.find((item) => item.id === id) ?? null;
+  moveOpen.value = Boolean(moveSource.value);
+}
+
+function closeMove() {
+  moveOpen.value = false;
+  moveSource.value = null;
+}
+
+async function onBudgetMoved() {
+  closeMove();
+  await reload();
 }
 
 /**
@@ -455,6 +473,7 @@ onMounted(async () => {
               :elapsed-fraction="elapsedFraction"
               @save="saveItem"
               @remove="removeItem"
+              @move="openMove"
             />
           </li>
         </ul>
@@ -507,6 +526,14 @@ onMounted(async () => {
       :prefill="editorPrefill"
       @close="closeEditor"
       @saved="onEditorSaved"
+    />
+    <MoveBudgetModal
+      :open="moveOpen"
+      :month="month"
+      :source="moveSource"
+      :items="items"
+      @close="closeMove"
+      @moved="onBudgetMoved"
     />
   </section>
 </template>

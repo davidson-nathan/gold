@@ -151,6 +151,7 @@ export const api = {
     replace: (month, body) => update(`/api/budgets/${segment(month)}`, body),
     copyPrevious: (month) =>
       post(`/api/budgets/${segment(month)}/copy-previous`),
+    move: (month, body) => post(`/api/budgets/${segment(month)}/move`, body),
   },
 
   goals: {
