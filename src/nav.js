@@ -21,6 +21,7 @@ export const navItems = [
   { label: 'Transactions', icon: 'receipt-text', route: '/transactions' },
   { label: 'Accounts', icon: 'wallet', route: '/accounts' },
   { label: 'Cards', icon: 'credit-card', route: '/cards' },
+  { label: 'Debits', icon: 'arrow-down', route: '/debits' },
   { label: 'Investments', icon: 'trending-up', route: '/investments' },
   { label: 'Budgets', icon: 'chart-column', route: '/budgets' },
   { label: 'Goals', icon: 'target', route: '/goals' },

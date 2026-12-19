@@ -31,6 +31,7 @@ export const STORE_COLLECTIONS = Object.freeze([
   'settings',
   'categories',
   'accounts',
+  'cardReductionPlans',
   'transactions',
   'recurring',
   'budgets',
@@ -46,6 +47,7 @@ export const STORE_COLLECTIONS = Object.freeze([
 const ARRAY_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
+  'cardReductionPlans',
   'transactions',
   'recurring',
   'budgets',
@@ -172,6 +174,7 @@ export const CATEGORY_SCHEMA = {
   icon: rules.text(60),
   archived: { type: 'boolean', required: true },
   isDefault: { type: 'boolean', required: true },
+  essential: { type: 'boolean', required: false, default: false },
   createdAt: timestampRule(),
   updatedAt: timestampRule(),
 };
@@ -195,6 +198,8 @@ export const ACCOUNT_SCHEMA = {
   updatedAt: timestampRule(),
 };
 
+const PAYMENT_METHODS = ['debit', 'direct_debit', 'cash', 'credit', 'other'];
+
 export const TRANSACTION_SCHEMA = {
   id: rules.uuid(),
   date: rules.date(),
@@ -206,6 +211,11 @@ export const TRANSACTION_SCHEMA = {
   amount: rules.money({ min: 1 }),
   currency: rules.currency(),
   accountId: rules.uuid(),
+  paymentMethod: {
+    type: 'string',
+    nullable: true,
+    enum: PAYMENT_METHODS,
+  },
   toAccountId: { type: 'uuid', nullable: true },
   toAmount: { type: 'number', int: true, min: 1, nullable: true },
   toCurrency: { type: 'currency', nullable: true },
@@ -219,6 +229,24 @@ export const TRANSACTION_SCHEMA = {
     maxItems: 8,
     items: { type: 'string', trim: true, maxLength: 30 },
   },
+  createdAt: timestampRule(),
+  updatedAt: timestampRule(),
+};
+
+export const CARD_REDUCTION_PLAN_SCHEMA = {
+  id: rules.uuid(),
+  cardId: rules.uuid(),
+  effectiveMonth: rules.month(),
+  startMonth: rules.month(),
+  startTargetMinor: {
+    type: 'number',
+    required: true,
+    int: true,
+    min: 0,
+    check: (value) =>
+      Number.isSafeInteger(value) ? true : 'Expected a safe integer.',
+  },
+  zeroMonth: rules.month(),
   createdAt: timestampRule(),
   updatedAt: timestampRule(),
 };
@@ -296,6 +324,11 @@ export const RECURRING_SCHEMA = {
     max: 14,
   },
   accountId: rules.uuid(),
+  paymentMethod: {
+    type: 'string',
+    nullable: true,
+    enum: PAYMENT_METHODS,
+  },
   toAccountId: { type: 'uuid', nullable: true },
   toAmount: { type: 'number', int: true, min: 1, nullable: true },
   toCurrency: { type: 'currency', nullable: true },
@@ -520,8 +553,35 @@ export function validateAccount(value) {
   return account;
 }
 
-export function validateTransaction(value) {
+function validatePaymentMethod(method, kind, account) {
+  if (method === undefined || method === null) {
+    return;
+  }
+  if (kind === 'transfer') {
+    throw entityError(
+      'paymentMethod',
+      'A transfer must not have a payment method.',
+    );
+  }
+  if (account && method === 'credit' && account.type !== 'credit') {
+    throw entityError('paymentMethod', 'Credit requires a credit account.');
+  }
+  if (
+    account &&
+    (method === 'debit' || method === 'direct_debit') &&
+    !['checking', 'savings'].includes(account.type)
+  ) {
+    throw entityError(
+      'paymentMethod',
+      'Debit and direct debit require a checking or savings account.',
+    );
+  }
+}
+
+export function validateTransaction(value, accounts) {
   const transaction = validate(value, TRANSACTION_SCHEMA);
+  const account = accounts?.find((item) => item.id === transaction.accountId);
+  validatePaymentMethod(transaction.paymentMethod, transaction.kind, account);
   if (transaction.kind === 'transfer') {
     if (
       transaction.categoryId !== undefined &&
@@ -566,6 +626,10 @@ export function validateTransaction(value) {
 
 export function validateRecurring(value) {
   const rule = validate(value, RECURRING_SCHEMA);
+  validatePaymentMethod(
+    rule.paymentMethod,
+    rule.type === 'transfer' ? 'transfer' : 'expense',
+  );
 
   if (rule.frequency === 'semimonthly') {
     if (rule.secondDayOfMonth === undefined || rule.secondDayOfMonth === null) {
@@ -625,6 +689,17 @@ export function validateRecurring(value) {
     throw entityError('allocations', 'Only income rules allocate income.');
   }
   return rule;
+}
+
+export function validateCardReductionPlan(value) {
+  const plan = validate(value, CARD_REDUCTION_PLAN_SCHEMA);
+  if (plan.zeroMonth <= plan.startMonth && plan.startTargetMinor !== 0) {
+    throw entityError(
+      'zeroMonth',
+      'Must be after startMonth when the target is nonzero.',
+    );
+  }
+  return plan;
 }
 
 export function validateBudget(value) {
@@ -726,6 +801,7 @@ export function validateSampleBatch(value) {
 const ENTITY_VALIDATORS = {
   categories: validateCategory,
   accounts: validateAccount,
+  cardReductionPlans: validateCardReductionPlan,
   transactions: validateTransaction,
   recurring: validateRecurring,
   budgets: validateBudget,
@@ -802,6 +878,21 @@ function checkReferences(store, details) {
         field: `${path}.currency`,
         message: `Expected the account currency (${account.currency}).`,
       });
+    }
+    if (account) {
+      try {
+        validatePaymentMethod(
+          transaction.paymentMethod,
+          transaction.kind,
+          account,
+        );
+      } catch (error) {
+        details.push({
+          field: `${path}.${error.details?.[0]?.field ?? 'paymentMethod'}`,
+          message:
+            error.details?.[0]?.message ?? 'Payment method is not valid.',
+        });
+      }
     }
 
     if (
@@ -882,6 +973,21 @@ function checkReferences(store, details) {
         message: `Expected the account currency (${account.currency}).`,
       });
     }
+    if (account) {
+      try {
+        validatePaymentMethod(
+          rule.paymentMethod,
+          rule.type === 'transfer' ? 'transfer' : 'expense',
+          account,
+        );
+      } catch (error) {
+        details.push({
+          field: `${path}.${error.details?.[0]?.field ?? 'paymentMethod'}`,
+          message:
+            error.details?.[0]?.message ?? 'Payment method is not valid.',
+        });
+      }
+    }
 
     for (const allocation of rule.allocations ?? []) {
       if (
@@ -950,6 +1056,31 @@ function checkReferences(store, details) {
         message: `Expected an ${expectedKind} category.`,
       });
     }
+  });
+
+  const cardPlanKeys = new Set();
+  store.cardReductionPlans.forEach((plan, index) => {
+    const path = `cardReductionPlans[${index}]`;
+    const card = accounts.get(plan.cardId);
+    if (!card) {
+      details.push({
+        field: `${path}.cardId`,
+        message: 'Credit account does not exist.',
+      });
+    } else if (card.type !== 'credit') {
+      details.push({
+        field: `${path}.cardId`,
+        message: 'A card reduction plan requires a credit account.',
+      });
+    }
+    const key = `${plan.cardId}|${plan.effectiveMonth}`;
+    if (cardPlanKeys.has(key)) {
+      details.push({
+        field: `${path}.effectiveMonth`,
+        message: 'A plan already exists for this card and effective month.',
+      });
+    }
+    cardPlanKeys.add(key);
   });
 
   const categoryRuleKeys = new Set();

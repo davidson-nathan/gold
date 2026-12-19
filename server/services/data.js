@@ -16,6 +16,7 @@ const SCHEMA_VERSION = 1;
 const COUNTED_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
+  'cardReductionPlans',
   'transactions',
   'recurring',
   'budgets',
@@ -86,9 +87,15 @@ export async function importData({ store }, payload) {
     ]);
   }
 
-  const data = Object.hasOwn(payload.data, 'categoryRules')
-    ? payload.data
-    : { ...payload.data, categoryRules: [] };
+  const data = {
+    ...payload.data,
+    ...(Object.hasOwn(payload.data, 'categoryRules')
+      ? {}
+      : { categoryRules: [] }),
+    ...(Object.hasOwn(payload.data, 'cardReductionPlans')
+      ? {}
+      : { cardReductionPlans: [] }),
+  };
   validateStore(data);
   await store.replace(data);
   return { counts: collectionCounts(store.data) };

@@ -130,6 +130,15 @@ const loading = computed(
     postedLoading.value ||
     saving.value,
 );
+watch(
+  [() => route.query.edit, rules],
+  ([value, items]) => {
+    const id = queryText(value);
+    const rule = items.find((item) => item.id === id);
+    if (rule) openEdit(rule);
+  },
+  { immediate: true },
+);
 
 watch([rulesError, upcomingError, postedError], (causes) => {
   for (const cause of causes) {

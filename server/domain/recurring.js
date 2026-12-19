@@ -162,6 +162,7 @@ export function toTransaction(rule, date) {
     amount: rule.amount,
     currency: rule.currency,
     accountId: rule.accountId,
+    paymentMethod: rule.paymentMethod ?? null,
     toAccountId: isTransfer ? rule.toAccountId : null,
     toAmount: isTransfer ? rule.toAmount : null,
     toCurrency: isTransfer ? rule.toCurrency : null,

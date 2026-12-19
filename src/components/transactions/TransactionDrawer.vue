@@ -55,6 +55,14 @@ const STATUS_ENTRIES = Object.freeze([
   { id: 'pending', label: 'Pending' },
 ]);
 
+const PAYMENT_METHOD_ENTRIES = Object.freeze([
+  { id: 'debit', label: 'Debit card' },
+  { id: 'direct_debit', label: 'Direct debit' },
+  { id: 'cash', label: 'Cash' },
+  { id: 'credit', label: 'Credit' },
+  { id: 'other', label: 'Other' },
+]);
+
 const form = reactive({
   kind: 'expense',
   date: today(),
@@ -67,6 +75,7 @@ const form = reactive({
   note: '',
   tags: '',
   status: 'cleared',
+  paymentMethod: '',
 });
 
 const errors = ref({});
@@ -227,6 +236,8 @@ function init() {
     form.note = item.note ?? '';
     form.tags = Array.isArray(item.tags) ? item.tags.join(', ') : '';
     form.status = item.status ?? 'cleared';
+    form.paymentMethod =
+      item.kind === 'transfer' ? '' : (item.paymentMethod ?? '');
   } else {
     const query = props.prefill ?? {};
     const firstAccount = accountList.value[0]?.id ?? '';
@@ -261,6 +272,7 @@ function init() {
     form.note = parseText(query.note);
     form.tags = parseText(query.tags);
     form.status = query.status === 'pending' ? 'pending' : 'cleared';
+    form.paymentMethod = '';
 
     if (
       form.kind === 'transfer' &&
@@ -436,6 +448,7 @@ function buildBody() {
     payee: form.payee,
     note: form.note || null,
     status: form.status,
+    paymentMethod: isTransfer.value ? null : form.paymentMethod || null,
     tags,
   };
 
@@ -535,6 +548,7 @@ watch(
   (kind) => {
     if (kind === 'transfer') {
       form.categoryId = '';
+      form.paymentMethod = '';
     } else {
       form.toAccountId = '';
       form.toAmount = null;
@@ -656,6 +670,18 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
         />
         <p v-if="errors.categoryId" class="field-error" role="alert">
           {{ errors.categoryId }}
+        </p>
+      </div>
+
+      <div v-if="!isTransfer" class="field-block" data-field="paymentMethod">
+        <SelectInput
+          v-model="form.paymentMethod"
+          :entries="PAYMENT_METHOD_ENTRIES"
+          label="Payment method"
+          placeholder="Not specified"
+        />
+        <p v-if="errors.paymentMethod" class="field-error" role="alert">
+          {{ errors.paymentMethod }}
         </p>
       </div>
 

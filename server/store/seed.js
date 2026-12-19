@@ -1265,6 +1265,7 @@ export function createDemoData({
     transactions,
     recurring,
     budgets,
+    cardReductionPlans: [],
     categoryRules: [],
     goals,
     contributions,

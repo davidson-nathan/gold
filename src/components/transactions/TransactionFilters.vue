@@ -53,6 +53,14 @@ const STATUS_OPTIONS = Object.freeze([
   { id: 'pending', label: 'Pending' },
 ]);
 
+const PAYMENT_METHOD_OPTIONS = Object.freeze([
+  { id: 'debit', label: 'Debit card' },
+  { id: 'direct_debit', label: 'Direct debit' },
+  { id: 'cash', label: 'Cash' },
+  { id: 'credit', label: 'Credit' },
+  { id: 'other', label: 'Other' },
+]);
+
 const accountEntries = computed(() =>
   props.accounts.map((account) => ({
     id: account.id,
@@ -174,6 +182,16 @@ function changeMax(minor) {
           label="Status"
           placeholder="Any status"
           @update:model-value="change('status', $event)"
+        />
+      </div>
+
+      <div class="filter">
+        <SelectInput
+          :model-value="filters.paymentMethod || ''"
+          :entries="PAYMENT_METHOD_OPTIONS"
+          label="Payment method"
+          placeholder="Any method"
+          @update:model-value="change('paymentMethod', $event)"
         />
       </div>
 

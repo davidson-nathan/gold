@@ -27,6 +27,7 @@ const GUARD_ORDER = Object.freeze([
   'holdings',
   'activities',
   'goals',
+  'cardReductionPlans',
 ]);
 const REFERENCE_LABELS = Object.freeze({
   transactions: 'transaction',
@@ -34,6 +35,7 @@ const REFERENCE_LABELS = Object.freeze({
   holdings: 'holding',
   activities: 'activity',
   goals: 'goal',
+  cardReductionPlans: 'card reduction plan version',
 });
 
 const CREATE_SCHEMA = Object.freeze({
@@ -86,6 +88,13 @@ function guardReferences(store, accountId) {
       (activity) => activity.accountId === accountId,
     ),
     goals: references.goals,
+    cardReductionPlans: countWhere(
+      store.cardReductionPlans,
+      (plan) => plan.cardId === accountId,
+    ),
+    cardReductionPlanMonths: (store.cardReductionPlans ?? [])
+      .filter((plan) => plan.cardId === accountId)
+      .map((plan) => plan.effectiveMonth),
   };
 }
 
@@ -101,10 +110,16 @@ function inUseError(message, counts) {
       continue;
     }
     const plural = count === 1 ? '' : 's';
+    const versionMonths =
+      name === 'cardReductionPlans'
+        ? counts.cardReductionPlanMonths?.join(', ')
+        : null;
     details.push({
       field: name,
       count,
-      message: `Referenced by ${count} ${REFERENCE_LABELS[name]}${plural}.`,
+      message: versionMonths
+        ? `Referenced by ${count} ${REFERENCE_LABELS[name]}${plural}: ${versionMonths}.`
+        : `Referenced by ${count} ${REFERENCE_LABELS[name]}${plural}.`,
     });
   }
   return new AppError('IN_USE', 409, message, details);

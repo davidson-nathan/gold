@@ -509,6 +509,7 @@ describe('categories API', () => {
         id: createdId,
         name: 'Custom API',
         group: 'Custom',
+        essential: false,
         createdAt: NOW().toISOString(),
         updatedAt: NOW().toISOString(),
       }),
@@ -958,6 +959,7 @@ describe('export and import', () => {
     assert.deepEqual(response.body.counts, {
       categories: exported.body.data.categories.length,
       accounts: exported.body.data.accounts.length,
+      cardReductionPlans: exported.body.data.cardReductionPlans.length,
       transactions: exported.body.data.transactions.length,
       recurring: exported.body.data.recurring.length,
       budgets: exported.body.data.budgets.length,
@@ -1348,13 +1350,14 @@ describe('reset and demo', () => {
 });
 
 describe('data persistence', () => {
-  it('opens a book without categoryRules and accepts a write', async () => {
+  it('opens a book without newer collections and accepts a write', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'gold-meta-category-rules-'));
     let server;
 
     try {
       const legacy = createEmptyStore();
       delete legacy.categoryRules;
+      delete legacy.cardReductionPlans;
       const store = await openStore({ dataDir, now: NOW });
       await store.replace(legacy);
       await store.close();
@@ -1363,6 +1366,7 @@ describe('data persistence', () => {
       const exported = await server.api('/api/export');
       assert.equal(exported.status, 200);
       assert.deepEqual(exported.body.data.categoryRules, []);
+      assert.deepEqual(exported.body.data.cardReductionPlans, []);
 
       const update = await server.api('/api/settings', {
         method: 'PUT',

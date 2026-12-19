@@ -156,6 +156,7 @@ describe('sidebar navigation', () => {
       '/transactions',
       '/accounts',
       '/cards',
+      '/debits',
       '/investments',
       '/budgets',
       '/goals',

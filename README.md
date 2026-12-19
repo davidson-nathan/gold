@@ -14,11 +14,25 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Transactions**: filterable, sortable, paginated ledger; create, edit, duplicate, clear and
   delete; cross-currency transfers with an explicit destination amount; typing a payee in the
   drawer suggests a category from a saved payee rule or the most used category, with an
-  "Always use this category for <payee>" toggle to pin or replace the rule.
+  "Always use this category for <payee>" toggle to pin or replace the rule. Income and expense
+  entries carry an optional payment method (debit card, direct debit, cash, credit, other, or
+  none) that the ledger can filter by; transfers have no payment method.
 - **Accounts**: checking, savings, cash, credit, investment, loan and other accounts, each with
   its own currency; native balances with base-currency equivalents; account detail view.
 - **Cards**: credit card utilization, statements, due dates, minimum payment and payment
-  recording.
+  recording, plus a monthly reduction workspace with a month selector, per-currency totals,
+  card comparison, per-card usage (gross purchases, other debt increases, combined usage,
+  refunds and payments), reduction targets and remaining allowance, a month-by-month schedule,
+  known recurring commitments next to projections, and statement and due facts. Versioned
+  per-card reduction plans set a starting monthly target and a zero-target month, effective
+  from a chosen month.
+- **Debits**: monthly bank-account activity for checking and savings accounts, with native USD
+  and BRL summaries, separate cleared expenses, debit-card purchases, unclassified expenses,
+  transfers out (including card payments) and pending activity; filter by month, account and
+  activity status, narrow the summary by currency, and page through the activity. Both this view
+  and Cards show category budgets, essential and discretionary categories, previous-month
+  comparison, daily allowance, upcoming payments, read-only what-if previews and compact payoff
+  summaries linking to Goals.
 - **Investments**: holdings, cost basis, manual price updates, buy and sell activities,
   allocation and portfolio history.
 - **Budgets**: monthly limits per category, group or total, pace tracking, copy from the

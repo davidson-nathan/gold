@@ -77,9 +77,16 @@ async function initializeStore(store) {
     throw new Error(
       `The store at ${store.dbPath} cannot be opened without settings.`,
     );
-  } else if (!Object.hasOwn(store.data, 'categoryRules')) {
+  } else {
+    const missingCategoryRules = !Object.hasOwn(store.data, 'categoryRules');
+    const missingCardReductionPlans = !Object.hasOwn(
+      store.data,
+      'cardReductionPlans',
+    );
+    if (!missingCategoryRules && !missingCardReductionPlans) return;
     await store.update((draft) => {
-      draft.categoryRules = [];
+      if (missingCategoryRules) draft.categoryRules = [];
+      if (missingCardReductionPlans) draft.cardReductionPlans = [];
     });
   }
 }

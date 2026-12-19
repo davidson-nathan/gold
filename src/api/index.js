@@ -202,6 +202,15 @@ export const api = {
     cards: () => read('/api/credit-cards'),
     statements: (id, periods) =>
       read(`/api/credit-cards/${segment(id)}/statements`, { periods }),
+    reduction: (month) => read('/api/credit-cards/reduction', { month }),
+    reductionPlan: (id) =>
+      read(`/api/credit-cards/${segment(id)}/reduction-plan`),
+    saveReductionPlan: (id, body) =>
+      create(`/api/credit-cards/${segment(id)}/reduction-plan`, body),
+  },
+
+  debits: {
+    list: (query) => read('/api/debits', query),
   },
 
   investments: {

@@ -23,6 +23,7 @@ export function createEmptyStore() {
     },
     categories: defaultCategories(),
     accounts: [],
+    cardReductionPlans: [],
     transactions: [],
     recurring: [],
     budgets: [],

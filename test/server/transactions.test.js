@@ -608,6 +608,7 @@ describe('transactions API read, filters, sort and pagination', () => {
             payee: 'Green Basket',
             note: 'weekly groceries',
             tags: ['food'],
+            paymentMethod: 'debit',
             createdAt: '2026-06-01T10:00:00.000Z',
           }),
           seedTransaction({
@@ -684,6 +685,17 @@ describe('transactions API read, filters, sort and pagination', () => {
   it('filters by status', async () => {
     assert.deepEqual(await ids({ status: 'pending' }), [T2]);
     assert.deepEqual(await ids({ status: 'cleared' }), [T4, T3, T1]);
+  });
+
+  it('filters by payment method and validates filter values', async () => {
+    assert.deepEqual(await ids({ paymentMethod: 'debit' }), [T1]);
+    assert.deepEqual(await ids({ paymentMethod: 'cash' }), []);
+
+    const response = await server.api('/api/transactions', {
+      query: { paymentMethod: 'unknown' },
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(detailFields(response), ['paymentMethod']);
   });
 
   it('filters by tag', async () => {

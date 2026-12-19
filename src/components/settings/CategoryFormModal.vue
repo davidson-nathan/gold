@@ -139,6 +139,7 @@ const form = reactive({
   group: '',
   color: DEFAULT_COLOR,
   icon: DEFAULT_ICON,
+  essential: false,
 });
 
 const validationErrors = ref({});
@@ -227,6 +228,7 @@ function reset() {
   form.group = category?.group ?? '';
   form.color = category?.color || DEFAULT_COLOR;
   form.icon = category?.icon?.trim() || DEFAULT_ICON;
+  form.essential = category?.essential ?? false;
   validationErrors.value = {};
 }
 
@@ -275,6 +277,7 @@ function submit() {
     group: group || name,
     color: form.color,
     icon: form.icon.trim() || DEFAULT_ICON,
+    essential: form.essential,
   });
 }
 </script>
@@ -378,6 +381,11 @@ function submit() {
           {{ fieldErrors.icon }}
         </p>
       </div>
+
+      <label v-if="form.kind === 'expense'" class="essential-toggle">
+        <input v-model="form.essential" type="checkbox" />
+        Essential expense
+      </label>
 
       <div
         v-if="serverMessages.form.length > 0"

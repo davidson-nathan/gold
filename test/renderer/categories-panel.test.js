@@ -249,6 +249,7 @@ describe('CategoryFormModal', () => {
           group: 'Animals',
           color: '#d64570',
           icon: 'wallet',
+          essential: false,
         },
       ],
     ]);
@@ -277,6 +278,7 @@ describe('CategoryFormModal', () => {
       group: 'Pets',
       color: '#1f9d6a',
       icon: 'tag',
+      essential: false,
     });
   });
 
@@ -495,6 +497,7 @@ describe('CategoriesPanel', () => {
       group: 'Hobbies',
       color: '#1f9d6a',
       icon: 'tag',
+      essential: false,
     });
     expect(api.categories.list).toHaveBeenCalledTimes(2);
     expect(reference.categories.map((category) => category.name)).toEqual([
@@ -524,6 +527,7 @@ describe('CategoriesPanel', () => {
       group: 'Pets',
       color: '#d64570',
       icon: 'font-awesome:solid:cat',
+      essential: false,
     });
     expect(successToasts()).toEqual(['Category updated.']);
     expect(api.categories.list).toHaveBeenCalledTimes(2);
@@ -579,6 +583,7 @@ describe('CategoriesPanel', () => {
       group: 'Pets',
       color: '#d64570',
       icon: 'font-awesome:solid:cat',
+      essential: false,
     });
     const alert = wrapper.get('[data-form="category"] [data-form-error]');
     expect(alert.text()).toContain(

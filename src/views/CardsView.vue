@@ -8,6 +8,8 @@ import { useToast } from '../composables/useToast.js';
 import AccountFormModal from '../components/accounts/AccountFormModal.vue';
 import CreditCardPanel from '../components/cards/CreditCardPanel.vue';
 import StatementTable from '../components/cards/StatementTable.vue';
+import CardReductionWorkspace from '../components/cards/CardReductionWorkspace.vue';
+import WhatIfPreview from '../components/WhatIfPreview.vue';
 import Button from '../components/ui/Button.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import Icon from '../components/ui/Icon.vue';
@@ -26,10 +28,26 @@ const statements = ref([]);
 const statementsLoading = ref(false);
 const selectedCardId = ref('');
 const periods = ref(DEFAULT_PERIODS);
+const localToday = new Date();
+const month = ref(
+  `${localToday.getFullYear()}-${String(localToday.getMonth() + 1).padStart(2, '0')}`,
+);
+const reduction = ref(null);
+const previousReduction = ref(null);
+const plans = ref([]);
+const budgets = ref([]);
+const goals = ref([]);
+const recurringRules = ref([]);
+const reductionLoading = ref(false);
+const planLoading = ref(false);
+const planSaving = ref(false);
+const reductionError = ref(null);
 const error = ref(null);
 const formOpen = ref(false);
 const editingAccount = ref(null);
 let latestStatements = 0;
+let latestReduction = 0;
+let latestPlan = 0;
 
 const loading = computed(
   () => !ready.value || cardsLoading.value || statementsLoading.value,
@@ -42,6 +60,50 @@ const selectedCard = computed(
 const selectedCurrency = computed(
   () => selectedCard.value?.currency ?? app.baseCurrency,
 );
+const selectedReduction = computed(
+  () =>
+    reduction.value?.cards?.find(
+      (card) => card.cardId === selectedCardId.value,
+    ) ?? null,
+);
+const selectedGoals = computed(() =>
+  goals.value.filter((goal) => goal.linkedAccountId === selectedCardId.value),
+);
+const payoffFacts = computed(() => {
+  const card = selectedReduction.value;
+  if (!card) return null;
+  const account = reference.accountById(selectedCardId.value);
+  const goal = selectedGoals.value.find((item) => !item.archived);
+  const planned = (goal?.contributions ?? [])
+    .filter(
+      (item) =>
+        item.date?.startsWith(month.value) && item.currency === card.currency,
+    )
+    .reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const payment = Number(card.minimumPaymentMinor ?? 0) + planned;
+  let balance = Number(card.currentBalanceMinor ?? 0);
+  let months = 0;
+  if (account?.apr != null && payment > 0) {
+    const monthlyRate = Number(account.apr) / 1200;
+    while (balance > 0 && months < 1200) {
+      balance += Math.ceil(balance * monthlyRate);
+      balance -= payment;
+      months += 1;
+      if (balance > 0 && payment <= balance * monthlyRate) break;
+    }
+  }
+  return {
+    card,
+    goal,
+    planned,
+    payment,
+    payoffMonth:
+      months > 0 && months < 1200 && balance <= 0
+        ? shiftMonthValue(month.value, months - 1)
+        : null,
+    hasTerms: account?.apr != null && payment > 0,
+  };
+});
 
 /**
  * Loads the credit card summaries and keeps the selected card valid.
@@ -100,8 +162,84 @@ async function loadStatements(cardId) {
   }
 }
 
-watch([selectedCardId, periods], ([cardId]) => loadStatements(cardId), {
-  immediate: true,
+async function loadReduction(selectedMonth = month.value) {
+  const current = ++latestReduction;
+  reductionLoading.value = true;
+  reductionError.value = null;
+  try {
+    const [response, previous] = await Promise.all([
+      api.credit.reduction(selectedMonth),
+      api.credit.reduction(shiftMonthValue(selectedMonth, -1)),
+    ]);
+    if (current === latestReduction && selectedMonth === month.value) {
+      reduction.value = response;
+      previousReduction.value = previous;
+    }
+  } catch (cause) {
+    if (current === latestReduction) {
+      reductionError.value = cause;
+      reduction.value = null;
+    }
+  } finally {
+    if (current === latestReduction) reductionLoading.value = false;
+  }
+}
+
+function shiftMonthValue(value, amount) {
+  const [year, number] = value.split('-').map(Number);
+  const index = year * 12 + number - 1 + amount;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+async function loadPlan(cardId) {
+  const current = ++latestPlan;
+  if (!cardId) {
+    plans.value = [];
+    planLoading.value = false;
+    return;
+  }
+  planLoading.value = true;
+  try {
+    const response = await api.credit.reductionPlan(cardId);
+    if (current === latestPlan && cardId === selectedCardId.value)
+      plans.value = response?.versions ?? [];
+  } catch (cause) {
+    if (current === latestPlan) {
+      plans.value = [];
+      reductionError.value = cause;
+    }
+  } finally {
+    if (current === latestPlan) planLoading.value = false;
+  }
+}
+
+async function savePlan(body) {
+  if (!selectedCardId.value) return;
+  planSaving.value = true;
+  reductionError.value = null;
+  try {
+    await api.credit.saveReductionPlan(selectedCardId.value, body);
+    toast.success('Reduction plan saved.');
+    await Promise.all([loadReduction(), loadPlan(selectedCardId.value)]);
+  } catch (cause) {
+    reductionError.value = cause;
+  } finally {
+    planSaving.value = false;
+  }
+}
+
+watch(
+  [selectedCardId, periods],
+  ([cardId]) => {
+    loadStatements(cardId);
+    loadPlan(cardId);
+  },
+  {
+    immediate: true,
+  },
+);
+watch(month, (value) => {
+  if (value) loadReduction(value);
 });
 
 /**
@@ -128,6 +266,71 @@ async function init() {
 }
 
 onMounted(init);
+onMounted(() => loadReduction());
+onMounted(async () => {
+  const [budgetResponse, goalResponse, recurringResponse] =
+    await Promise.allSettled([
+      api.budgets.list(month.value),
+      api.goals.list(),
+      api.recurring.list(),
+    ]);
+  budgets.value =
+    budgetResponse.status === 'fulfilled'
+      ? (budgetResponse.value?.items ?? [])
+      : [];
+  const goalItems =
+    goalResponse.status === 'fulfilled'
+      ? (goalResponse.value?.items ?? [])
+      : [];
+  const contributionResponses = await Promise.all(
+    goalItems
+      .filter((goal) => goal.linkedAccountId)
+      .map((goal) =>
+        api.goals.contributions(goal.id).catch(() => ({ items: [] })),
+      ),
+  );
+  let contributionIndex = 0;
+  goals.value = goalItems.map((goal) => ({
+    ...goal,
+    contributions: goal.linkedAccountId
+      ? (contributionResponses[contributionIndex++]?.items ?? [])
+      : [],
+  }));
+  recurringRules.value =
+    recurringResponse.status === 'fulfilled'
+      ? (recurringResponse.value?.items ?? []).map((rule) => ({
+          ...rule,
+          ruleId: rule.id,
+        }))
+      : [];
+});
+watch(month, async (value) => {
+  const response = await api.budgets.list(value).catch(() => null);
+  budgets.value = response?.items ?? [];
+});
+
+function formatMoney(minor, currency) {
+  return new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency,
+  }).format(Number(minor || 0) / 100);
+}
+
+function budgetFor(categoryId) {
+  return budgets.value.find(
+    (budget) =>
+      budget.scopeType === 'category' &&
+      budget.scopeId === categoryId &&
+      budget.currency === selectedCurrency.value,
+  );
+}
+
+function onWhatIfEdit(action) {
+  if (action.type === 'budget')
+    router.push({ path: '/budgets', query: { month: month.value } });
+  if (action.type === 'recurring')
+    router.push({ path: '/recurring', query: { edit: action.id } });
+}
 
 /**
  * Navigates to the prefilled transfer drawer for a card payment.
@@ -136,7 +339,11 @@ onMounted(init);
  * @returns {void}
  */
 function onPayment(card) {
-  const amount = Number(card.remainingStatementBalance ?? 0);
+  const cardSummary = cards.value.find((item) => item.id === card.cardId);
+  if (cardSummary) card = cardSummary;
+  const amount = Number(
+    card.remainingStatementBalance ?? card.statementBalanceMinor ?? 0,
+  );
   if (amount <= 0) {
     return;
   }
@@ -227,6 +434,163 @@ function closeForm() {
       <span>{{ error.message }}</span>
       <Button variant="ghost" size="sm" @click="init">Retry</Button>
     </div>
+    <div v-if="reductionError" class="view-error" role="alert">
+      <Icon name="circle-alert" :size="16" />
+      <span>{{ reductionError.message }}</span>
+      <Button variant="ghost" size="sm" @click="loadReduction()">Retry</Button>
+    </div>
+
+    <CardReductionWorkspace
+      v-if="cards.length > 0"
+      v-model:month="month"
+      v-model:selected-card-id="selectedCardId"
+      :data="reductionLoading ? null : reduction"
+      :previous-usage="
+        previousReduction?.cards?.find((card) => card.cardId === selectedCardId)
+          ?.combinedUsageMinor ?? null
+      "
+      :plans="plans"
+      :plan-loading="planLoading"
+      :saving="planSaving"
+      @save="savePlan"
+      @payment="onPayment"
+    />
+
+    <section
+      v-if="selectedReduction"
+      class="card-insights"
+      aria-label="Selected card spending and payoff"
+    >
+      <section class="insight-panel">
+        <h3>Card-charge category breakdown · {{ selectedCurrency }}</h3>
+        <p class="muted">
+          Category budgets cover all spending in the category, not only this
+          card.
+        </p>
+        <ul>
+          <li
+            v-for="category in selectedReduction.categoryBreakdown ?? []"
+            :key="category.categoryId || 'uncategorized'"
+          >
+            <span>{{ category.name }}</span>
+            <span>{{
+              formatMoney(category.amountMinor, selectedCurrency)
+            }}</span>
+            <span>{{
+              budgetFor(category.categoryId)?.amount == null
+                ? 'No budget limit'
+                : `All-spending limit: ${formatMoney(budgetFor(category.categoryId).amount, selectedCurrency)}`
+            }}</span>
+          </li>
+        </ul>
+        <h4>Largest discretionary purchases</h4>
+        <ul>
+          <li
+            v-for="purchase in selectedReduction.largestDiscretionary ?? []"
+            :key="purchase.transactionId"
+          >
+            {{ purchase.payee || 'Purchase' }} · {{ purchase.categoryName }} ·
+            {{ formatMoney(purchase.amountMinor, selectedCurrency) }}
+            <RouterLink
+              v-if="purchase.transactionId"
+              :to="{ path: `/transactions/${purchase.transactionId}/edit` }"
+              >View transaction</RouterLink
+            >
+          </li>
+        </ul>
+        <p v-if="!selectedReduction.largestDiscretionary?.length" class="muted">
+          No discretionary purchases recorded this month.
+        </p>
+        <h4>Recurring commitments</h4>
+        <ul>
+          <li
+            v-for="item in selectedReduction.recurringCharges ?? []"
+            :key="`${item.recurringId}-${item.date}`"
+          >
+            {{ item.name || 'Recurring charge' }} ·
+            {{ formatMoney(item.amountMinor, selectedCurrency) }}
+            <RouterLink
+              v-if="item.recurringId"
+              :to="{ path: '/recurring', query: { edit: item.recurringId } }"
+              >Edit recurring rule</RouterLink
+            >
+            <RouterLink
+              v-else-if="item.transactionId"
+              :to="{ path: `/transactions/${item.transactionId}/edit` }"
+              >View transaction</RouterLink
+            >
+          </li>
+        </ul>
+      </section>
+      <WhatIfPreview
+        :currency="selectedCurrency"
+        :recurring-rules="
+          recurringRules.filter((rule) => rule.currency === selectedCurrency)
+        "
+        :remaining="selectedReduction.remainingMinor ?? 0"
+        :daily-allowance="
+          selectedReduction.remainingMinor == null
+            ? 0
+            : selectedReduction.remainingMinor /
+              Math.max(1, new Date(month + '-01').getDate())
+        "
+        :cash-flow="0"
+        :debt-capacity="0"
+        :projected-usage="
+          selectedReduction.commitments?.projectedMinor ??
+          selectedReduction.combinedUsageMinor
+        "
+        :format-money="formatMoney"
+        @edit="onWhatIfEdit"
+      />
+      <section class="insight-panel" aria-label="Card payoff facts">
+        <h3>Payoff facts · {{ selectedCurrency }}</h3>
+        <template v-if="payoffFacts">
+          <p>
+            Outstanding balance:
+            {{
+              formatMoney(
+                payoffFacts.card.currentBalanceMinor,
+                selectedCurrency,
+              )
+            }}
+          </p>
+          <p>
+            Minimum due:
+            {{
+              formatMoney(
+                payoffFacts.card.minimumPaymentMinor,
+                selectedCurrency,
+              )
+            }}
+          </p>
+          <p>
+            Planned payment estimate:
+            {{ formatMoney(payoffFacts.payment, selectedCurrency) }}
+          </p>
+          <p v-if="payoffFacts.hasTerms && payoffFacts.payoffMonth">
+            Estimated payoff month: {{ payoffFacts.payoffMonth }} (estimate)
+          </p>
+          <p v-else class="muted">
+            Missing terms: APR or sufficient payment data is unavailable.
+          </p>
+          <RouterLink
+            v-if="payoffFacts.goal"
+            :to="{ path: '/goals', query: { focus: payoffFacts.goal.id } }"
+            >{{ payoffFacts.goal.name }}</RouterLink
+          >
+          <RouterLink v-else to="/goals">Set up a debt payoff goal</RouterLink>
+          <p v-if="payoffFacts.goal" class="muted">
+            Goal contributions are shown as planned payment context; this
+            estimate is not a payoff guarantee.
+          </p>
+          <a href="#monthly-schedule">View monthly usage schedule</a>
+          <Button @click="onPayment({ cardId: selectedReduction.cardId })">
+            Record card payment
+          </Button>
+        </template>
+      </section>
+    </section>
 
     <EmptyState
       v-else-if="!loading && cards.length === 0"
@@ -310,6 +674,22 @@ function closeForm() {
 
 .cards-grid > * {
   min-width: 0;
+}
+.card-insights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-3);
+}
+.insight-panel {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.insight-panel li {
+  margin: var(--space-2) 0;
 }
 
 .empty-link {

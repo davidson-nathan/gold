@@ -12,6 +12,13 @@ const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
 const SORT_FIELDS = Object.freeze(['date', 'amount']);
 const SORT_DIRECTIONS = Object.freeze(['asc', 'desc']);
+const PAYMENT_METHODS = new Set([
+  'debit',
+  'direct_debit',
+  'cash',
+  'credit',
+  'other',
+]);
 
 const CREATE_SCHEMA = Object.freeze({
   date: TRANSACTION_SCHEMA.date,
@@ -19,6 +26,7 @@ const CREATE_SCHEMA = Object.freeze({
   amount: TRANSACTION_SCHEMA.amount,
   currency: { ...TRANSACTION_SCHEMA.currency, required: false },
   accountId: TRANSACTION_SCHEMA.accountId,
+  paymentMethod: TRANSACTION_SCHEMA.paymentMethod,
   toAccountId: { ...TRANSACTION_SCHEMA.toAccountId, required: false },
   toAmount: { ...TRANSACTION_SCHEMA.toAmount, required: false },
   categoryId: { ...TRANSACTION_SCHEMA.categoryId, required: false },
@@ -33,6 +41,7 @@ const UPDATE_SCHEMA = Object.freeze({
   kind: { ...TRANSACTION_SCHEMA.kind, required: false },
   amount: { ...TRANSACTION_SCHEMA.amount, required: false },
   accountId: { ...TRANSACTION_SCHEMA.accountId, required: false },
+  paymentMethod: TRANSACTION_SCHEMA.paymentMethod,
   toAccountId: { ...TRANSACTION_SCHEMA.toAccountId, required: false },
   toAmount: { ...TRANSACTION_SCHEMA.toAmount, required: false },
   categoryId: { ...TRANSACTION_SCHEMA.categoryId, required: false },
@@ -237,11 +246,20 @@ function querySort(value) {
 }
 
 function parseFilters(query) {
+  const paymentMethod = queryString(query.paymentMethod);
+  if (paymentMethod && !PAYMENT_METHODS.has(paymentMethod)) {
+    throw fieldError(
+      'Query is not valid.',
+      'paymentMethod',
+      'Expected a supported payment method.',
+    );
+  }
   return {
     accountId: queryString(query.accountId),
     categoryId: queryString(query.categoryId),
     kind: queryString(query.kind),
     status: queryString(query.status),
+    paymentMethod,
     tag: queryString(query.tag),
     recurringId: queryString(query.recurringId),
     q: queryString(query.q),
@@ -267,6 +285,12 @@ function matchesFilters(transaction, filters, context, settings) {
     return false;
   }
   if (filters.status && transaction.status !== filters.status) {
+    return false;
+  }
+  if (
+    filters.paymentMethod &&
+    transaction.paymentMethod !== filters.paymentMethod
+  ) {
     return false;
   }
   if (filters.tag && !(transaction.tags ?? []).includes(filters.tag)) {
@@ -420,6 +444,7 @@ export async function createTransaction(
       amount: input.amount,
       currency: source.currency,
       accountId: input.accountId,
+      paymentMethod: input.paymentMethod ?? null,
       toAccountId: null,
       toAmount: null,
       toCurrency: null,
@@ -457,7 +482,7 @@ export async function createTransaction(
       }
     }
 
-    created = validateTransaction(record);
+    created = validateTransaction(record, draft.accounts);
     draft.transactions.push(structuredClone(created));
     validateStore(draft);
   });
@@ -535,7 +560,7 @@ export async function updateTransaction(
       }
     }
 
-    updated = validateTransaction(next);
+    updated = validateTransaction(next, draft.accounts);
     draft.transactions[index] = structuredClone(updated);
     validateStore(draft);
   });

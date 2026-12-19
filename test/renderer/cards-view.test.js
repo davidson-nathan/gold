@@ -13,8 +13,22 @@ const api = vi.hoisted(() => ({
     archive: vi.fn(),
   },
   categories: { list: vi.fn() },
-  credit: { cards: vi.fn(), statements: vi.fn() },
+  credit: {
+    cards: vi.fn(),
+    statements: vi.fn(),
+    reduction: vi.fn(),
+    reductionPlan: vi.fn(),
+    saveReductionPlan: vi.fn(),
+  },
   transactions: { list: vi.fn() },
+  budgets: { list: vi.fn(), replace: vi.fn() },
+  goals: {
+    list: vi.fn(),
+    contributions: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+  },
+  recurring: { list: vi.fn(), update: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn() },
 }));
 
@@ -147,8 +161,84 @@ beforeEach(() => {
   const cards = [makeCard()];
   api.accounts.list.mockResolvedValue({ items: cards.map(makeAccount) });
   api.categories.list.mockResolvedValue({ items: [] });
+  api.budgets.list.mockResolvedValue({ items: [] });
+  api.goals.list.mockResolvedValue({ items: [] });
+  api.goals.contributions.mockResolvedValue({ items: [] });
+  api.recurring.list.mockResolvedValue({ items: [] });
   api.credit.cards.mockResolvedValue({ items: cards });
   api.credit.statements.mockResolvedValue({ items: [] });
+  api.credit.reduction.mockResolvedValue({
+    month: '2026-12',
+    today: '2026-12-19',
+    isPastMonth: false,
+    cards: [
+      {
+        cardId: 'card-usd',
+        name: 'Gold Rewards',
+        currency: 'USD',
+        issuerLimitMinor: 500000,
+        utilization: 0.2,
+        currentBalanceMinor: 100000,
+        balanceAsOf: '2026-12-19',
+        statementBalanceMinor: 80000,
+        minimumPaymentMinor: 2500,
+        statementDate: '2026-12-05',
+        dueDate: '2026-12-25',
+        grossPurchasesMinor: 12000,
+        otherDebtIncreasesMinor: 1000,
+        combinedUsageMinor: 13000,
+        refundsMinor: 500,
+        paymentsMinor: 2000,
+        targetMinor: null,
+        remainingMinor: null,
+        reductionNeededMinor: null,
+        status: 'none',
+        plan: null,
+        schedule: [
+          {
+            month: '2026-12',
+            targetMinor: null,
+            actualMinor: null,
+            projectedUsageMinor: 13000,
+          },
+        ],
+        commitments: {
+          clearedActualMinor: 13000,
+          pendingMinor: 1000,
+          scheduledMinor: 500,
+          projectedMinor: 14500,
+          items: [],
+        },
+        recurringCharges: [],
+        categoryBreakdown: [],
+        largestDiscretionary: [],
+      },
+    ],
+    totals: {
+      byCurrency: [
+        {
+          currency: 'USD',
+          targetMinor: 0,
+          combinedUsageMinor: 13000,
+          remainingMinor: 0,
+          paymentsMinor: 2000,
+          balanceMinor: 100000,
+        },
+      ],
+    },
+  });
+  api.credit.reductionPlan.mockResolvedValue({
+    cardId: 'card-usd',
+    currency: 'USD',
+    versions: [],
+  });
+  api.credit.saveReductionPlan.mockResolvedValue({
+    effectiveMonth: '2026-12',
+    startMonth: '2026-12',
+    startTargetMinor: 10000,
+    zeroMonth: '2027-02',
+    updatedAt: 'now',
+  });
 });
 
 describe('UtilizationGauge', () => {
@@ -221,6 +311,184 @@ describe('StatementTable', () => {
 });
 
 describe('CardsView', () => {
+  it('renders category charges, discretionary purchases, and recurring links', async () => {
+    api.credit.reduction.mockResolvedValue({
+      month: '2026-12',
+      cards: [
+        {
+          cardId: 'card-usd',
+          name: 'Gold Rewards',
+          currency: 'USD',
+          utilization: 0.2,
+          currentBalanceMinor: 100000,
+          balanceAsOf: '2026-12-19',
+          statementDate: '2026-12-05',
+          dueDate: '2026-12-25',
+          minimumPaymentMinor: 2500,
+          combinedUsageMinor: 20000,
+          commitments: { projectedMinor: 24000 },
+          categoryBreakdown: [
+            { categoryId: 'food', name: 'Food', amountMinor: 5000 },
+          ],
+          largestDiscretionary: [
+            {
+              transactionId: 'tx-1',
+              payee: 'Bookshop',
+              categoryName: 'Shopping',
+              amountMinor: 3200,
+            },
+          ],
+          recurringCharges: [
+            {
+              recurringId: 'rule-1',
+              name: 'Music',
+              date: '2026-12-10',
+              amountMinor: 1000,
+            },
+          ],
+          schedule: [],
+        },
+      ],
+      totals: { byCurrency: [] },
+    });
+    const { wrapper } = await mountView();
+    await wrapper.get('.card-select').trigger('click');
+    expect(wrapper.text()).toContain('Food');
+    expect(wrapper.text()).toContain('Bookshop');
+    expect(wrapper.get('a[href="/transactions/tx-1/edit"]').text()).toContain(
+      'View transaction',
+    );
+    expect(wrapper.text()).toContain('Music');
+    expect(wrapper.get('a[href="/recurring?edit=rule-1"]').text()).toContain(
+      'Edit recurring rule',
+    );
+    expect(wrapper.text()).toContain('not only this card');
+  });
+
+  it('keeps what-if previews read-only and describes moving a charge to a bank', async () => {
+    api.recurring.list.mockResolvedValue({
+      items: [{ id: 'rule-1', name: 'Music', amount: 1000, currency: 'USD' }],
+    });
+    const { wrapper } = await mountView();
+    const change = wrapper.get('.what-if select');
+    await change.setValue('move');
+    const subscription = wrapper.findAll('.what-if select')[1];
+    await subscription.setValue('rule-1');
+    await wrapper.get('.what-if button').trigger('click');
+    expect(wrapper.text()).toContain('Projected card usage');
+    expect(wrapper.text()).toContain('Total spending change');
+    expect(wrapper.text()).toContain('No decrease');
+    expect(api.budgets.replace).not.toHaveBeenCalled();
+    expect(api.recurring.update).not.toHaveBeenCalled();
+    expect(api.credit.saveReductionPlan).not.toHaveBeenCalled();
+  });
+
+  it('shows payoff estimates, goal links, schedule and payment links', async () => {
+    const account = makeAccount(makeCard());
+    api.accounts.list.mockResolvedValue({ items: [{ ...account, apr: 18 }] });
+    api.goals.list.mockResolvedValue({
+      items: [
+        {
+          id: 'goal-1',
+          name: 'Clear card',
+          linkedAccountId: 'card-usd',
+          currency: 'USD',
+          contributions: [
+            { date: '2026-12-10', amount: 5000, currency: 'USD' },
+          ],
+        },
+      ],
+    });
+    api.goals.contributions.mockResolvedValue({
+      items: [{ date: '2026-12-10', amount: 5000, currency: 'USD' }],
+    });
+    const { wrapper, router } = await mountView();
+    expect(wrapper.text()).toContain('Estimated payoff month');
+    expect(wrapper.text()).toContain('Planned payment estimate');
+    expect(wrapper.get('a[href="/goals?focus=goal-1"]').exists()).toBe(true);
+    expect(wrapper.get('a[href="#monthly-schedule"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Record card payment');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Record card payment'))
+      .trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/transactions/new');
+  });
+
+  it('shows missing terms and goal setup when payoff inputs are absent', async () => {
+    const { wrapper } = await mountView();
+    expect(wrapper.text()).toContain('Missing terms');
+    expect(wrapper.get('a[href="/goals"]').text()).toContain(
+      'Set up a debt payoff goal',
+    );
+  });
+  it('loads the selected month and renders comparison and schedule with no-target state', async () => {
+    const { wrapper } = await mountView();
+    expect(api.credit.reduction).toHaveBeenCalledWith(
+      expect.stringMatching(/^\d{4}-\d{2}$/),
+    );
+    expect(wrapper.text()).toContain('Card comparison');
+    expect(wrapper.text()).toContain('Gold Rewards');
+    expect(wrapper.text()).toContain('No target');
+    expect(wrapper.text()).toContain('Monthly schedule');
+    expect(wrapper.text()).toContain('USD totals');
+  });
+
+  it('saves a plan using the expected API body and refreshes monthly data', async () => {
+    const { wrapper } = await mountView();
+    const fields = wrapper.findAll('.plan-fields input');
+    await fields[0].setValue('100');
+    await fields[1].setValue('2026-12');
+    await fields[2].setValue('2027-02');
+    await fields[3].setValue('2026-12');
+    const save = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Create plan version'));
+    await save.trigger('click');
+    await flushPromises();
+    expect(api.credit.saveReductionPlan).toHaveBeenCalledWith('card-usd', {
+      effectiveMonth: '2026-12',
+      startMonth: '2026-12',
+      startTargetMinor: 10000,
+      zeroMonth: '2027-02',
+    });
+    expect(api.credit.reduction).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps USD and BRL totals in separate labeled groups', async () => {
+    api.credit.reduction.mockResolvedValue({
+      cards: [],
+      totals: {
+        byCurrency: [
+          {
+            currency: 'USD',
+            combinedUsageMinor: 100,
+            paymentsMinor: 0,
+            balanceMinor: 100,
+          },
+          {
+            currency: 'BRL',
+            combinedUsageMinor: 200,
+            paymentsMinor: 0,
+            balanceMinor: 200,
+          },
+        ],
+      },
+    });
+    const { wrapper } = await mountView();
+    expect(wrapper.text()).toContain('USD totals');
+    expect(wrapper.text()).toContain('BRL totals');
+  });
+
+  it('renders a reduction error state', async () => {
+    api.credit.reduction.mockRejectedValue(new Error('Reduction unavailable'));
+    const { wrapper } = await mountView();
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Reduction unavailable',
+    );
+  });
+
   it('renders one panel per card with native amounts', async () => {
     api.credit.cards.mockResolvedValue({
       items: [

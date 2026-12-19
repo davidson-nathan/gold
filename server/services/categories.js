@@ -9,6 +9,7 @@ const EDITABLE_FIELDS = Object.freeze([
   'group',
   'color',
   'icon',
+  'essential',
 ]);
 const REFERENCE_COLLECTIONS = Object.freeze([
   'transactions',
@@ -34,7 +35,13 @@ function rulesFor(fields, required) {
   );
 }
 
-const CREATE_SCHEMA = rulesFor(EDITABLE_FIELDS, true);
+const CREATE_SCHEMA = {
+  ...rulesFor(
+    EDITABLE_FIELDS.filter((field) => field !== 'essential'),
+    true,
+  ),
+  essential: CATEGORY_SCHEMA.essential,
+};
 const UPDATE_SCHEMA = rulesFor(EDITABLE_FIELDS, false);
 
 const ARCHIVE_SCHEMA = {

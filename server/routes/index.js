@@ -5,6 +5,7 @@ import { createBudgetsRouter } from './budgets.js';
 import { createCategorizationRouter } from './categorization.js';
 import { createCreditRouter } from './credit.js';
 import { createDashboardRouter } from './dashboard.js';
+import { createDebitsRouter } from './debits.js';
 import { createExportRouter } from './export.js';
 import { createForecastRouter } from './forecast.js';
 import { createGoalsRouter } from './goals.js';
@@ -26,6 +27,7 @@ const ROUTE_FACTORIES = Object.freeze([
   createCategorizationRouter,
   createCreditRouter,
   createDashboardRouter,
+  createDebitsRouter,
   createExportRouter,
   createForecastRouter,
   createGoalsRouter,
