@@ -115,6 +115,18 @@ describe('AmountInput', () => {
 
     expect(wrapper.emitted('update:modelValue')).toEqual([[null]]);
   });
+
+  it('accepts whole JPY amounts and displays no decimal places', async () => {
+    const wrapper = mount(AmountInput, {
+      props: { modelValue: 1234, currency: 'JPY' },
+    });
+    expect(wrapper.text()).toContain('¥');
+    expect(wrapper.find('input').element.value).toBe('1234');
+    await wrapper.find('input').setValue('5678');
+    expect(wrapper.emitted('update:modelValue')).toEqual([[5678]]);
+    await wrapper.find('input').setValue('12.3');
+    expect(wrapper.emitted('update:modelValue')).toEqual([[5678]]);
+  });
 });
 
 describe('DateInput and MonthInput', () => {

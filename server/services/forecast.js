@@ -10,7 +10,7 @@ import { isValidMonth, isValidUuid, validate } from '../validation.js';
 
 const WHAT_IF_SCHEMA = Object.freeze({
   amount: { type: 'number', required: true, int: true, min: 1 },
-  currency: { type: 'string', required: true, enum: ['USD', 'BRL'] },
+  currency: { type: 'string', required: true, enum: ['USD', 'BRL', 'JPY'] },
   accountId: { type: 'uuid', required: true },
   categoryId: { type: 'uuid', required: true },
   date: { type: 'date', required: true },
@@ -18,7 +18,7 @@ const WHAT_IF_SCHEMA = Object.freeze({
 const BALANCE_WHAT_IF_SCHEMA = Object.freeze({
   kind: { type: 'string', required: true, enum: ['expense', 'income'] },
   amount: { type: 'number', required: true, int: true, min: 1 },
-  currency: { type: 'string', required: true, enum: ['USD', 'BRL'] },
+  currency: { type: 'string', required: true, enum: ['USD', 'BRL', 'JPY'] },
   accountId: { type: 'uuid', required: true },
   date: { type: 'date', required: true },
   repeat: { type: 'string', required: true, enum: ['once', 'monthly'] },

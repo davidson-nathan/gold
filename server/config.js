@@ -16,8 +16,8 @@ export const TOKEN_BYTES = 32;
 
 export const MAX_PRICE_SYMBOLS = 500;
 
-export const CURRENCIES = Object.freeze(['USD', 'BRL']);
-export const DEFAULT_FX_RATES = Object.freeze({ USD: 1, BRL: 5.4 });
+export const CURRENCIES = Object.freeze(['USD', 'BRL', 'JPY']);
+export const DEFAULT_FX_RATES = Object.freeze({ USD: 1, BRL: 5.4, JPY: 150 });
 
 function readPackageVersion() {
   try {

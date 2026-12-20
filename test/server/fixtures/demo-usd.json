@@ -7,7 +7,8 @@
     "firstDayOfWeek": 0,
     "fxRates": {
       "USD": 1,
-      "BRL": 5.4
+      "BRL": 5.4,
+      "JPY": 150
     },
     "onboarded": true
   },
@@ -11642,6 +11643,7 @@
     }
   ],
   "cardReductionPlans": [],
+  "categoryRules": [],
   "goals": [
     {
       "id": "9bbcf47d-3a95-4bda-b08e-7a862e40707a",
@@ -12134,6 +12136,11 @@
       "updatedAt": "2026-05-18T05:09:30.000Z"
     }
   ],
+  "investmentLots": [],
+  "investmentEvents": [],
+  "investmentValuations": [],
+  "indexObservations": [],
+  "fxObservations": [],
   "prices": {
     "VTI": {
       "currency": "USD",
@@ -12264,6 +12271,5 @@
       ]
     }
   },
-  "categoryRules": [],
   "sampleBatches": []
 }

@@ -21,7 +21,7 @@ const BOOK_FIELDS = Object.freeze({
     check: (value) => COLOR_PATTERN.test(value),
     message: 'Expected a six-digit hexadecimal color.',
   },
-  currency: { type: 'string', required: true, enum: ['USD', 'BRL'] },
+  currency: { type: 'string', required: true, enum: ['USD', 'BRL', 'JPY'] },
 });
 const CREATE_SCHEMA = Object.freeze({
   name: { ...BOOK_FIELDS.name, required: false },

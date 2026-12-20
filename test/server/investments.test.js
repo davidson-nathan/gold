@@ -11,6 +11,12 @@ import {
   quantityAt,
 } from '../../server/domain/investments.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
+import {
+  fxDecomposition,
+  moneyWeightedReturn,
+  periodEconomicGain,
+  timeWeightedReturn,
+} from '../../server/domain/investment-returns.js';
 import { validateStore } from '../../server/store/schema.js';
 import { openStore } from '../../server/store/sqlite-store.js';
 import { startTestServer } from '../helpers.js';
@@ -142,6 +148,79 @@ async function createHolding(api, accountId, overrides = {}) {
 }
 
 describe('investments domain', () => {
+  it('calculates economic gain after contributions and withdrawals', () => {
+    assert.equal(
+      periodEconomicGain({
+        startValueMinor: 10000,
+        endValueMinor: 15000,
+        externalContributionsMinor: 8000,
+        externalWithdrawalsMinor: 3000,
+        distributionsMinor: 0,
+      }).economicGainMinor,
+      0,
+    );
+  });
+
+  it('requires every external flow to align with a valuation boundary for TWR', () => {
+    const valuations = [
+      { date: '2026-01-31', valueMinor: 10000 },
+      { date: '2026-02-28', valueMinor: 12000 },
+      { date: '2026-03-31', valueMinor: 15000 },
+    ];
+    assert.equal(
+      timeWeightedReturn({
+        valuations,
+        flows: [{ date: '2026-02-28', amountMinor: 2000 }],
+      }).available,
+      true,
+    );
+    const unavailable = timeWeightedReturn({
+      valuations,
+      flows: [{ date: '2026-02-15', amountMinor: 2000 }],
+    });
+    assert.equal(unavailable.available, false);
+    assert.match(unavailable.reason, /Missing valuation/);
+  });
+
+  it('calculates dated MWR and reports missing sign change', () => {
+    const result = moneyWeightedReturn({
+      cashFlows: [
+        { date: '2026-01-01', amountMinor: -10000 },
+        { date: '2027-01-01', amountMinor: 11000 },
+      ],
+      startDate: '2026-01-01',
+      endDate: '2027-01-01',
+    });
+    assert.equal(result.available, true);
+    assert.ok(Math.abs(result.returnDecimal - 0.1) < 0.001);
+    const unavailable = moneyWeightedReturn({
+      cashFlows: [
+        { date: '2026-01-01', amountMinor: 10000 },
+        { date: '2027-01-01', amountMinor: 11000 },
+      ],
+      startDate: '2026-01-01',
+      endDate: '2027-01-01',
+    });
+    assert.equal(unavailable.available, false);
+    assert.match(unavailable.reason, /sign change/);
+  });
+
+  it('decomposes an FX effect from dated rates', () => {
+    const result = fxDecomposition({
+      startValueLocalMinor: 10000,
+      endValueLocalMinor: 11000,
+      startRate: '5.000000',
+      endRate: '4.500000',
+      flowsMinor: 0,
+      localCurrency: 'BRL',
+    });
+    assert.equal(result.available, true);
+    assert.equal(
+      result.totalBaseGainMinor,
+      result.assetLocalGainMinor + result.fxImpactMinor + result.crossTermMinor,
+    );
+  });
+
   it('applies a buy with a weighted average cost', () => {
     const holding = holdingFor({ quantity: '10', avgCost: 1000 });
     const next = applyBuy(holding, {
@@ -587,10 +666,114 @@ describe('activities API', () => {
 });
 
 describe('portfolio API', () => {
+  it('keeps multi-currency holdings and cash consistent across investment views', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount({ initialBalance: 5000 }));
+      data.accounts.push(
+        investmentAccount({
+          id: BRL_INVESTMENT_ID,
+          name: 'BR Brokerage',
+          currency: 'BRL',
+          initialBalance: 10000,
+        }),
+      );
+      data.holdings.push(holdingFor({ quantity: '2', avgCost: 10000 }));
+      data.holdings.push(
+        holdingFor({
+          id: BRL_HOLDING_ID,
+          accountId: BRL_INVESTMENT_ID,
+          currency: 'BRL',
+          symbol: 'BBB',
+          quantity: '1',
+          avgCost: 5000,
+        }),
+      );
+      data.holdings.push(
+        holdingFor({
+          id: UNKNOWN_ID,
+          symbol: 'OLD',
+          quantity: '0',
+          archivedAt: '2026-05-01',
+        }),
+      );
+      data.prices.AAPL = priceFor({
+        price: 12000,
+        history: [{ date: '2026-01-01', price: 12000 }],
+      });
+      data.prices.BBB = priceFor({
+        currency: 'BRL',
+        price: 6000,
+        history: [{ date: '2026-01-01', price: 6000 }],
+      });
+      data.prices.OLD = priceFor();
+      data.fxObservations.push({
+        id: '99999999-9999-4999-8999-999999999991',
+        currency: 'BRL',
+        date: '2026-01-31',
+        rate: '5.000000',
+        source: 'official',
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+      });
+      data.fxObservations.push({
+        id: '99999999-9999-4999-8999-999999999992',
+        currency: 'BRL',
+        date: '2026-06-01',
+        rate: '4.000000',
+        source: 'official',
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+      });
+      data.fxObservations.push({
+        id: '99999999-9999-4999-8999-999999999993',
+        currency: 'BRL',
+        date: '2026-06-16',
+        rate: '3.000000',
+        source: 'official',
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+      });
+    });
+    await withServer(dataset, async (server) => {
+      const portfolio = await server.api('/api/portfolio?asOf=2026-06-15');
+      const accounts = await server.api('/api/accounts');
+      const dashboard = await server.api('/api/dashboard');
+      const investmentAccounts = accounts.body.items.filter(
+        (account) => account.type === 'investment',
+      );
+      const accountTotal = investmentAccounts.reduce(
+        (sum, account) => sum + account.holdingsValueBase + account.cashBase,
+        0,
+      );
+      assert.equal(portfolio.body.archived.length, 1);
+      assert.equal(portfolio.body.holdings.length, 2);
+      assert.equal(
+        portfolio.body.totalValue + portfolio.body.cash,
+        accountTotal,
+      );
+      assert.equal(
+        portfolio.body.totalValue + portfolio.body.cash,
+        dashboard.body.groups.investments,
+      );
+      const brlEffect = portfolio.body.fxEffects.items.find(
+        (item) => item.currency === 'BRL',
+      );
+      assert.equal(brlEffect.observationDate, '2026-06-01');
+      assert.equal(brlEffect.rate, 4);
+      assert.equal(brlEffect.effect.available, false);
+    });
+  });
+
   it('reports per-holding valuation fields and totals', async () => {
     const dataset = storeWith((data) => {
       data.accounts.push(investmentAccount());
-      data.holdings.push(holdingFor({ quantity: '2', avgCost: 9000 }));
+      data.holdings.push(
+        holdingFor({
+          quantity: '2',
+          avgCost: 9000,
+          since: '2025-01-01',
+        }),
+      );
       data.prices.AAPL = priceFor({
         price: 10000,
         history: [{ date: '2026-01-01', price: 10000 }],
@@ -729,24 +912,28 @@ describe('portfolio API', () => {
         value: 5000,
         cost: 5000,
         gain: 0,
+        basis: 'estimated',
       });
       assert.deepEqual(byMonth.get('2025-12'), {
         month: '2025-12',
         value: 4500,
         cost: 5000,
         gain: -500,
+        basis: 'actual',
       });
       assert.deepEqual(byMonth.get('2026-04'), {
         month: '2026-04',
         value: 5500,
         cost: 5000,
         gain: 500,
+        basis: 'actual',
       });
       assert.deepEqual(byMonth.get('2026-06'), {
         month: '2026-06',
         value: 13000,
         cost: 10000,
         gain: 3000,
+        basis: 'actual',
       });
     });
   });
@@ -759,6 +946,311 @@ describe('portfolio API', () => {
 
       assert.equal(response.status, 400);
       assert.deepEqual(detailFields(response), ['months']);
+    });
+  });
+
+  it('adds explicit as-of valuation fields while preserving legacy totals', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(holdingFor({ quantity: '2', avgCost: 9000 }));
+      data.prices.AAPL = priceFor({
+        price: 10000,
+        history: [{ date: '2026-01-01', price: 10000 }],
+      });
+    });
+    await withServer(dataset, async (server) => {
+      const response = await server.api('/api/portfolio?asOf=2026-06-01');
+      assert.equal(response.status, 200);
+      assert.equal(response.body.asOf, '2026-06-01');
+      assert.equal(response.body.totalValue, 20000);
+      assert.equal(response.body.holdings[0].valueMinor, 20000);
+      assert.equal(response.body.holdings[0].basis, 'actual');
+      assert.deepEqual(response.body.basisSummary, {
+        actual: 1,
+        estimated: 0,
+        unavailable: 0,
+      });
+    });
+  });
+
+  it('values a mid-month return boundary for time-weighted return', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(
+        holdingFor({
+          quantity: '2',
+          avgCost: 9000,
+          since: '2025-01-01',
+        }),
+      );
+      data.prices.AAPL = priceFor({
+        price: 10000,
+        history: [{ date: '2025-06-30', price: 9000 }],
+      });
+    });
+    await withServer(dataset, async (server) => {
+      const response = await server.api('/api/portfolio?asOf=2026-06-15');
+      assert.equal(response.status, 200);
+      assert.equal(response.body.returns.timeWeighted.available, true);
+    });
+  });
+
+  it('reports the date when a required return valuation is unavailable', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(
+        holdingFor({
+          terms: {
+            valuationMode: 'cdi',
+            principalMinor: 10000,
+            applicationDate: '2025-01-01',
+            annualRate: '0',
+            indexMultiplier: '100',
+            rateType: 'compound',
+            dayCount: '252',
+          },
+        }),
+      );
+    });
+    await withServer(dataset, async (server) => {
+      const response = await server.api('/api/portfolio?asOf=2026-06-15');
+      assert.equal(response.status, 200);
+      assert.equal(response.body.returns.timeWeighted.available, false);
+      assert.match(
+        response.body.returns.timeWeighted.reason,
+        /valuation is unavailable at/,
+      );
+    });
+  });
+
+  it('treats investment income as internal and values dated external transfers', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.accounts.push({
+        ...investmentAccount({
+          id: '55555555-5555-4555-8555-555555555555',
+          name: 'Checking',
+          type: 'checking',
+        }),
+      });
+      data.holdings.push(
+        holdingFor({
+          quantity: '2',
+          avgCost: 9000,
+          since: '2025-01-01',
+        }),
+      );
+      data.prices.AAPL = priceFor({
+        price: 10000,
+        history: [{ date: '2025-06-30', price: 9000 }],
+      });
+      const transaction = (id, kind, date, fields = {}) => ({
+        id,
+        date,
+        kind,
+        amount: 1000,
+        currency: 'USD',
+        accountId: INVESTMENT_ID,
+        paymentMethod: null,
+        toAccountId: null,
+        toAmount: null,
+        toCurrency: null,
+        categoryId: null,
+        payee: 'Investment activity',
+        note: null,
+        status: 'cleared',
+        recurringId: null,
+        tags: [],
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+        ...fields,
+      });
+      data.transactions.push(
+        transaction(
+          '99999999-9999-4999-8999-999999999991',
+          'income',
+          '2026-02-10',
+        ),
+        transaction(
+          '99999999-9999-4999-8999-999999999992',
+          'transfer',
+          '2026-03-15',
+          {
+            accountId: '55555555-5555-4555-8555-555555555555',
+            toAccountId: INVESTMENT_ID,
+            toAmount: 1000,
+            toCurrency: 'USD',
+          },
+        ),
+      );
+    });
+    await withServer(dataset, async (server) => {
+      const response = await server.api('/api/portfolio?asOf=2026-06-15');
+      assert.equal(response.status, 200);
+      assert.equal(response.body.returns.netExternalFlowsMinor, 1000);
+      assert.equal(response.body.returns.timeWeighted.available, true);
+      assert.match(
+        response.body.returns.boundary,
+        /income and expenses.*internal/,
+      );
+    });
+  });
+
+  it('rejects future and malformed as-of dates', async () => {
+    await withServer(undefined, async (server) => {
+      for (const asOf of ['2026-06-16', '2026-02-30']) {
+        const response = await server.api(`/api/portfolio?asOf=${asOf}`);
+        assert.equal(response.status, 400);
+        assert.deepEqual(detailFields(response), ['asOf']);
+      }
+    });
+  });
+
+  it('returns a terms-based detail valuation and a 12-month history', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(
+        holdingFor({
+          terms: {
+            valuationMode: 'fixed-rate',
+            principalMinor: 10000,
+            applicationDate: '2026-01-01',
+            annualRate: '0.1',
+            rateType: 'compound',
+            dayCount: '365',
+          },
+        }),
+      );
+    });
+    await withServer(dataset, async (server) => {
+      const response = await server.api(
+        `/api/holdings/${HOLDING_ID}?asOf=2026-06-01`,
+      );
+      assert.equal(response.status, 200);
+      assert.equal(response.body.calculation.basis, 'estimated');
+      assert.ok(response.body.calculation.explanation.length > 0);
+      assert.equal(response.body.history.length, 12);
+    });
+  });
+
+  it('uses remaining replayed lot cost as fixed-income principal basis', async () => {
+    const eventRecord = (id, date, type, fields) => ({
+      id,
+      holdingId: HOLDING_ID,
+      accountId: INVESTMENT_ID,
+      date,
+      type,
+      quantity: null,
+      priceMinor: null,
+      amountMinor: 10000,
+      currency: 'USD',
+      feeMinor: 0,
+      taxMinor: 0,
+      withholdingMinor: 0,
+      lotId: null,
+      replacesEventId: null,
+      activityId: null,
+      transactionId: null,
+      note: null,
+      createdAt: TIMESTAMP,
+      updatedAt: TIMESTAMP,
+      ...fields,
+    });
+    const fixedHolding = holdingFor({
+      quantity: '1',
+      avgCost: 10000,
+      terms: {
+        valuationMode: 'fixed-rate',
+        principalMinor: 10000,
+        applicationDate: '2026-01-01',
+        annualRate: '0',
+        rateType: 'compound',
+        dayCount: '365',
+      },
+    });
+    const withoutEvents = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(fixedHolding);
+    });
+    const addedLot = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(fixedHolding);
+      data.investmentEvents.push(
+        eventRecord(
+          '99999999-9999-4999-8999-999999999991',
+          '2026-02-01',
+          'buy',
+          {
+            quantity: '1',
+          },
+        ),
+      );
+    });
+    const partialRedemption = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(fixedHolding);
+      data.investmentEvents.push(
+        eventRecord(
+          '99999999-9999-4999-8999-999999999992',
+          '2026-02-01',
+          'sell',
+          {
+            quantity: '0.5',
+          },
+        ),
+      );
+    });
+    for (const [dataset, expected] of [
+      [withoutEvents, 10000],
+      [addedLot, 20000],
+      [partialRedemption, 5000],
+    ]) {
+      await withServer(dataset, async (server) => {
+        const response = await server.api(
+          `/api/holdings/${HOLDING_ID}?asOf=2026-06-01`,
+        );
+        assert.equal(response.status, 200);
+        assert.equal(response.body.calculation.grossMinor, expected);
+      });
+    }
+  });
+
+  it('uses the latest dated manual valuation before a terms estimate', async () => {
+    const dataset = storeWith((data) => {
+      data.accounts.push(investmentAccount());
+      data.holdings.push(
+        holdingFor({
+          terms: {
+            valuationMode: 'fixed-rate',
+            principalMinor: 10000,
+            applicationDate: '2026-01-01',
+            annualRate: '0.1',
+            rateType: 'compound',
+            dayCount: '365',
+          },
+        }),
+      );
+      data.investmentValuations.push({
+        id: '99999999-9999-4999-8999-999999999999',
+        holdingId: HOLDING_ID,
+        accountId: INVESTMENT_ID,
+        date: '2026-05-01',
+        valueMinor: 12345,
+        currency: 'USD',
+        source: 'manual',
+        note: null,
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+      });
+    });
+    await withServer(dataset, async (server) => {
+      const response = await server.api(
+        `/api/holdings/${HOLDING_ID}?asOf=2026-06-01`,
+      );
+      assert.equal(response.status, 200);
+      assert.equal(response.body.calculation.basis, 'actual');
+      assert.equal(response.body.history.at(-1).valueMinor, 12345);
+      assert.match(response.body.calculation.explanation[0], /2026-05-01/);
     });
   });
 });

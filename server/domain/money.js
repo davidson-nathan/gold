@@ -1,6 +1,6 @@
 import { AppError } from '../errors.js';
 
-const CURRENCY_EXPONENTS = Object.freeze({ USD: 2, BRL: 2 });
+const CURRENCY_EXPONENTS = Object.freeze({ USD: 2, BRL: 2, JPY: 0 });
 const RATE_SCALE_DIGITS = 6;
 const RATE_SCALE = 10n ** BigInt(RATE_SCALE_DIGITS);
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -109,7 +109,7 @@ export function currencyExponent(currency) {
     throw validationError(
       `Unsupported currency: ${String(currency)}.`,
       'currency',
-      'Currency must be USD or BRL.',
+      'Currency must be USD, BRL, or JPY.',
     );
   }
   return exponent;
@@ -155,8 +155,7 @@ export function mulRound(factor, minor) {
 
 /**
  * Validates manual exchange rates expressed in currency units per 1 USD.
- * Requires exactly the keys USD and BRL, USD equal to 1 and BRL a positive
- * finite number with at most 6 decimal places. Returns the normalized rates.
+ * Validates USD-based rates. JPY may be omitted in older books.
  */
 export function validateFxRates(fxRates) {
   if (!isPlainObject(fxRates)) {
@@ -166,7 +165,7 @@ export function validateFxRates(fxRates) {
   }
 
   const details = [];
-  const expectedKeys = ['USD', 'BRL'];
+  const expectedKeys = Object.keys(CURRENCY_EXPONENTS);
 
   for (const key of Object.keys(fxRates)) {
     if (!expectedKeys.includes(key)) {
@@ -183,24 +182,28 @@ export function validateFxRates(fxRates) {
     details.push({ field: 'fxRates', message: 'USD rate must be 1.' });
   }
 
-  if (!Object.hasOwn(fxRates, 'BRL')) {
-    details.push({ field: 'fxRates', message: 'BRL rate is required.' });
-  } else {
-    const brl = fxRates.BRL;
-    if (typeof brl !== 'number' || !Number.isFinite(brl)) {
+  for (const currency of ['BRL', 'JPY']) {
+    if (!Object.hasOwn(fxRates, currency)) {
+      if (currency === 'BRL') {
+        details.push({ field: 'fxRates', message: 'BRL rate is required.' });
+      }
+      continue;
+    }
+    const rate = fxRates[currency];
+    if (typeof rate !== 'number' || !Number.isFinite(rate)) {
       details.push({
         field: 'fxRates',
-        message: 'BRL rate must be a finite number.',
+        message: `${currency} rate must be a finite number.`,
       });
-    } else if (brl <= 0) {
+    } else if (rate <= 0) {
       details.push({
         field: 'fxRates',
-        message: 'BRL rate must be greater than 0.',
+        message: `${currency} rate must be greater than 0.`,
       });
-    } else if (decimalPlaces(brl) > RATE_SCALE_DIGITS) {
+    } else if (decimalPlaces(rate) > RATE_SCALE_DIGITS) {
       details.push({
         field: 'fxRates',
-        message: `BRL rate must have at most ${RATE_SCALE_DIGITS} decimal places.`,
+        message: `${currency} rate must have at most ${RATE_SCALE_DIGITS} decimal places.`,
       });
     }
   }
@@ -209,13 +212,14 @@ export function validateFxRates(fxRates) {
     throw fxRatesError(details);
   }
 
-  return { USD: 1, BRL: fxRates.BRL };
+  return Object.fromEntries(
+    Object.keys(fxRates).map((key) => [key, fxRates[key]]),
+  );
 }
 
 /**
- * Converts integer minor units between USD and BRL using scaled integer rates,
- * so no binary floating-point drift occurs. A same-currency conversion returns
- * the amount unchanged and never reads the rates. Ties round half-up.
+ * Converts integer minor units between supported currencies using rates per
+ * USD and rounds only the final result. Ties round half-up.
  */
 export function convertMinor(minor, from, to, fxRates) {
   currencyExponent(from);
@@ -227,10 +231,20 @@ export function convertMinor(minor, from, to, fxRates) {
   }
 
   const rates = validateFxRates(fxRates);
-  const converted = divideRoundHalfUp(
-    BigInt(minor) * rateUnits(rates[to]),
-    rateUnits(rates[from]),
-  );
+  const fromRate = rates[from];
+  const toRate = rates[to];
+  if (fromRate === undefined || toRate === undefined) {
+    const missing = fromRate === undefined ? from : to;
+    throw fxRatesError([
+      { field: 'fxRates', message: `${missing} exchange rate is unavailable.` },
+    ]);
+  }
+  const fromExponent = currencyExponent(from);
+  const toExponent = currencyExponent(to);
+  const numerator =
+    BigInt(minor) * rateUnits(toRate) * 10n ** BigInt(toExponent);
+  const denominator = rateUnits(fromRate) * 10n ** BigInt(fromExponent);
+  const converted = divideRoundHalfUp(numerator, denominator);
   return toSafeNumber(converted, 'amount');
 }
 

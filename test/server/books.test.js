@@ -61,6 +61,43 @@ describe('book manager', () => {
     await manager.shutdown();
   });
 
+  it('backfills and persists investment collections in an older SQLite book', async (t) => {
+    const legacy = createEmptyStore();
+    const collectionNames = [
+      'investmentLots',
+      'investmentEvents',
+      'investmentValuations',
+      'indexObservations',
+      'fxObservations',
+    ];
+    for (const name of collectionNames) delete legacy[name];
+    const { manager, dataDir } = await makeManager(t, legacy);
+    await manager.open('personal');
+    for (const name of collectionNames)
+      assert.deepEqual(manager.data[name], []);
+
+    await manager.update((draft) => {
+      draft.indexObservations.push({
+        id: '00000000-0000-4000-8000-000000000001',
+        index: 'CDI',
+        date: '2026-01-01',
+        value: '1.05',
+        source: 'official',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+    });
+    await manager.shutdown();
+    const reopened = await openStore({ dataDir, now: NOW });
+    try {
+      assert.equal(reopened.data.indexObservations[0].value, '1.05');
+      for (const name of collectionNames)
+        assert.ok(Array.isArray(reopened.data[name]));
+    } finally {
+      await reopened.close();
+    }
+  });
+
   it('closes the temporary store after creating a book', async (t) => {
     let closeCount = 0;
     const { manager } = await makeManager(t, createEmptyStore(), {

@@ -1271,6 +1271,11 @@ export function createDemoData({
     contributions,
     holdings,
     activities,
+    investmentLots: [],
+    investmentEvents: [],
+    investmentValuations: [],
+    indexObservations: [],
+    fxObservations: [],
     prices,
     sampleBatches: [],
   };

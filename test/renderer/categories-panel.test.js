@@ -461,7 +461,7 @@ describe('CategoriesPanel', () => {
       wrapper
         .findAll('.settings-link')
         .map((link) => link.attributes('aria-current')),
-    ).toEqual([undefined, undefined, undefined, 'page', undefined]);
+    ).toEqual([undefined, undefined, undefined, undefined, 'page', undefined]);
     expect(panel.text()).toContain('Groceries');
     wrapper.unmount();
   });

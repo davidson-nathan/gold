@@ -5,10 +5,12 @@ import api from '../api/index.js';
 import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
 import { useAsync } from '../composables/useAsync.js';
+import { useAutoRefresh } from '../composables/useAutoRefresh.js';
 import { useDate } from '../composables/useDate.js';
 import { useMoney } from '../composables/useMoney.js';
 import { useToast } from '../composables/useToast.js';
 import ActivityDrawer from '../components/investments/ActivityDrawer.vue';
+import InvestmentFormModal from '../components/investments/InvestmentFormModal.vue';
 import AllocationDonut from '../components/investments/AllocationDonut.vue';
 import HoldingTable from '../components/investments/HoldingTable.vue';
 import PortfolioHistory from '../components/investments/PortfolioHistory.vue';
@@ -44,6 +46,7 @@ const ready = ref(false);
 const priceOpen = ref(false);
 const priceHolding = ref(null);
 const activityOpen = ref(false);
+const investmentFormOpen = ref(false);
 const activityDefaultMode = ref('existing');
 const editOpen = ref(false);
 const editingHolding = ref(null);
@@ -97,6 +100,86 @@ const totalCost = computed(() => portfolioData.value?.totalCost ?? 0);
 const totalGain = computed(() => portfolioData.value?.totalGain ?? 0);
 const totalGainPct = computed(() => portfolioData.value?.totalGainPct ?? 0);
 const brokerageCash = computed(() => portfolioData.value?.cash ?? 0);
+const refreshedLabel = computed(() => {
+  const timestamp = autoRefresh.lastRefreshedAt.value;
+  return new Date(timestamp ?? Date.now()).toLocaleTimeString(locale.value, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+});
+const basisSummary = computed(() => portfolioData.value?.basisSummary ?? {});
+const holdingMinorTotal = (field) =>
+  holdings.value.reduce(
+    (total, holding) =>
+      total + (Number.isInteger(holding[field]) ? holding[field] : 0),
+    0,
+  );
+const missingHoldings = computed(() =>
+  holdings.value.filter(
+    (holding) =>
+      holding.warnings?.length ||
+      holding.valueMinor === null ||
+      holding.valuationAvailable === false,
+  ),
+);
+const maturities = computed(() =>
+  [...(portfolioData.value?.upcomingMaturities ?? [])]
+    .map((entry) => ({
+      ...entry,
+      daysRemaining: Number.isFinite(entry.daysRemaining)
+        ? entry.daysRemaining
+        : Math.max(
+            0,
+            Math.ceil(
+              (new Date(entry.date ?? entry.maturityDate).getTime() -
+                Date.now()) /
+                86400000,
+            ),
+          ),
+    }))
+    .sort((a, b) => a.daysRemaining - b.daysRemaining),
+);
+const perCurrency = computed(() => {
+  const supplied = portfolioData.value?.perCurrency;
+  if (Array.isArray(supplied)) return supplied;
+  if (supplied && typeof supplied === 'object')
+    return Object.entries(supplied).map(([currency, totals]) => ({
+      currency,
+      ...totals,
+    }));
+  return currencyTotals.value.map(({ currency, value }) => ({
+    currency,
+    valueMinor: value,
+  }));
+});
+const returns = computed(() => portfolioData.value?.returns ?? {});
+const fxEffects = computed(() => portfolioData.value?.fxEffects?.items ?? []);
+const allocationBreakdown = computed(
+  () =>
+    portfolioData.value?.allocation?.byProductType ??
+    portfolioData.value?.allocation?.byCurrency ??
+    [],
+);
+
+const autoRefresh = useAutoRefresh(
+  async () => {
+    await Promise.all([reloadPortfolio(), reloadHistory()]);
+  },
+  { intervalMs: 60000, immediate: false },
+);
+
+function amountMinor(value, currency = baseCurrency.value) {
+  return value == null || !Number.isInteger(value)
+    ? 'Unavailable'
+    : money(value, currency);
+}
+
+function returnValue(item) {
+  if (!item || item.available === false || item.value == null) return null;
+  return typeof item.value === 'number'
+    ? percent(item.value)
+    : String(item.value);
+}
 
 const gainTone = computed(() => {
   if (totalGain.value > 0) {
@@ -159,7 +242,7 @@ watch([portfolioError, historyError, activityError], (errors) => {
  * @returns {Promise<void>}
  */
 async function reloadInvestments() {
-  await Promise.all([reloadPortfolio(), reloadHistory(), reloadActivities()]);
+  await Promise.all([autoRefresh.refresh(), reloadActivities()]);
 }
 
 /**
@@ -168,7 +251,7 @@ async function reloadInvestments() {
  * @returns {Promise<void>}
  */
 async function onPriceSaved() {
-  await Promise.all([reloadPortfolio(), reloadHistory()]);
+  await autoRefresh.refresh();
 }
 
 /**
@@ -180,6 +263,21 @@ async function onPriceSaved() {
 async function onActivitySaved() {
   activityOpen.value = false;
   await reloadInvestments();
+  try {
+    await reference.refresh();
+  } catch (error) {
+    toast.error(error.message);
+  }
+}
+
+async function onInvestmentSaved(holding) {
+  investmentFormOpen.value = false;
+  await Promise.all([
+    reloadInvestments(),
+    api.investments.getHolding(holding.id).catch((error) => {
+      toast.error(error.message);
+    }),
+  ]);
   try {
     await reference.refresh();
   } catch (error) {
@@ -242,7 +340,7 @@ async function saveEdit() {
     });
     toast.success('Holding updated.');
     editOpen.value = false;
-    await reloadPortfolio();
+    await autoRefresh.refresh();
   } catch (error) {
     editError.value = error.message;
     toast.error(error.message);
@@ -294,6 +392,7 @@ onMounted(async () => {
     }
   }
   await reloadInvestments();
+  autoRefresh.lastRefreshedAt.value = Date.now();
   ready.value = true;
 });
 </script>
@@ -311,8 +410,16 @@ onMounted(async () => {
           {{ holdings.length }}
           {{ holdings.length === 1 ? 'holding' : 'holdings' }}
         </p>
+        <p class="muted recalculation-note">
+          Estimates recalculated locally at {{ refreshedLabel }}.
+          Exchange-traded prices change only when a quote is updated manually.
+        </p>
       </div>
       <div class="view-actions">
+        <Button variant="primary" @click="investmentFormOpen = true">
+          <Icon name="plus" :size="16" />
+          Add investment
+        </Button>
         <Button variant="secondary" @click="openActivity('existing')">
           <Icon name="arrow-left-right" :size="16" />
           Record activity
@@ -336,19 +443,105 @@ onMounted(async () => {
         data-summary="total-value"
       />
       <StatCard
-        label="Cost basis"
+        label="Total cost"
         :value="money(totalCost, baseCurrency)"
-        icon="coins"
+        icon="wallet"
         data-summary="total-cost"
       />
       <StatCard
         :class="['gain-stat', { 'is-negative': totalGain < 0 }]"
-        label="Gain"
-        :value="signed(totalGain, baseCurrency)"
-        :hint="percent(totalGainPct)"
+        label="Total gain"
+        :value="`${signed(totalGain, baseCurrency)} (${percent(totalGainPct)})`"
         :tone="gainTone"
         icon="chart-line"
         data-summary="gain"
+      />
+      <StatCard
+        label="Gross value"
+        :value="
+          amountMinor(
+            portfolioData?.grossMinor ??
+              portfolioData?.grossValueMinor ??
+              holdingMinorTotal('grossMinor') ??
+              totalValue,
+          )
+        "
+        icon="coins"
+        data-summary="gross-value"
+      />
+      <StatCard
+        label="Net value"
+        :value="
+          amountMinor(
+            portfolioData?.netMinor ??
+              (holdingMinorTotal('netMinor') || totalValue),
+          )
+        "
+        icon="wallet"
+        data-summary="net-value"
+      />
+      <StatCard
+        label="Income"
+        :value="
+          amountMinor(
+            portfolioData?.incomeNetMinor ??
+              holdingMinorTotal('incomeNetMinor'),
+          )
+        "
+        icon="hand-coins"
+        data-summary="income"
+      />
+      <StatCard
+        :class="[
+          'gain-stat',
+          {
+            'is-negative':
+              (portfolioData?.realizedGainMinor ??
+                holdingMinorTotal('realizedGainMinor')) < 0,
+          },
+        ]"
+        label="Realized gain"
+        :value="
+          signed(
+            portfolioData?.realizedGainMinor ??
+              holdingMinorTotal('realizedGainMinor'),
+            baseCurrency,
+          )
+        "
+        :tone="
+          (portfolioData?.realizedGainMinor ??
+            holdingMinorTotal('realizedGainMinor')) < 0
+            ? 'down'
+            : 'up'
+        "
+        icon="chart-line"
+        data-summary="realized-gain"
+      />
+      <StatCard
+        :class="[
+          'gain-stat',
+          {
+            'is-negative':
+              (portfolioData?.unrealizedGainMinor ??
+                holdingMinorTotal('unrealizedGainMinor')) < 0,
+          },
+        ]"
+        label="Unrealized gain"
+        :value="
+          signed(
+            portfolioData?.unrealizedGainMinor ??
+              holdingMinorTotal('unrealizedGainMinor'),
+            baseCurrency,
+          )
+        "
+        :tone="
+          (portfolioData?.unrealizedGainMinor ??
+            holdingMinorTotal('unrealizedGainMinor')) < 0
+            ? 'down'
+            : 'up'
+        "
+        icon="chart-line"
+        data-summary="unrealized-gain"
       />
       <StatCard
         label="Cash"
@@ -360,19 +553,56 @@ onMounted(async () => {
     </div>
 
     <p
-      v-if="currencyTotals.length > 1"
+      v-if="perCurrency.length > 1"
       class="currency-line muted"
       data-currency-line
     >
       <span>Native holdings:</span>
       <span
-        v-for="entry in currencyTotals"
+        v-for="entry in perCurrency"
         :key="entry.currency"
         class="currency-entry numeric"
       >
-        {{ entry.currency }} {{ money(entry.value, entry.currency) }}
+        {{ entry.currency }}
+        {{
+          amountMinor(
+            entry.valueMinor ?? entry.netMinor ?? entry.value ?? 0,
+            entry.currency,
+          )
+        }}
       </span>
     </p>
+    <Card
+      v-if="holdings.length"
+      title="Valuation basis"
+      :subtitle="`Portfolio as of ${portfolioData?.asOf ? formatDate(portfolioData.asOf) : 'date unavailable'}`"
+    >
+      <p data-basis-summary>
+        Actual:
+        {{ basisSummary.actualCount ?? basisSummary.actual ?? 0 }} holdings.
+        Estimated:
+        {{ basisSummary.estimatedCount ?? basisSummary.estimated ?? 0 }}
+        holdings.
+      </p>
+      <p class="muted">
+        Recorded valuations are actual. Calculated valuations are estimates as
+        of the date shown.
+      </p>
+    </Card>
+    <div
+      v-if="missingHoldings.length"
+      class="data-warning"
+      role="status"
+      data-missing-data
+    >
+      <strong>Valuation data needs attention</strong>
+      <ul>
+        <li v-for="holding in missingHoldings" :key="holding.id">
+          {{ holding.symbol }}:
+          {{ holding.warnings?.join(', ') || 'valuation unavailable' }}
+        </li>
+      </ul>
+    </div>
 
     <div v-if="loadError" class="list-error" role="alert">
       <Icon name="circle-alert" :size="16" />
@@ -426,6 +656,134 @@ onMounted(async () => {
             :currency="baseCurrency"
           />
         </div>
+        <Card title="Upcoming maturities" data-maturities>
+          <ul v-if="maturities.length" class="detail-list">
+            <li v-for="item in maturities" :key="item.holdingId ?? item.id">
+              <strong>{{ item.symbol ?? item.name }}</strong>
+              <span>{{ formatDate(item.date ?? item.maturityDate) }}</span>
+              <span>{{ item.daysRemaining }} days remaining</span>
+            </li>
+          </ul>
+          <p v-else class="muted">No upcoming maturities.</p>
+        </Card>
+        <Card
+          title="Returns"
+          :subtitle="
+            returns.period ??
+            returns.timeWeighted?.period ??
+            'Period unavailable'
+          "
+          data-returns
+        >
+          <p v-if="returns.error" role="alert">{{ returns.error }}</p>
+          <template v-else>
+            <p v-if="returns.boundary">{{ returns.boundary }}</p>
+            <p v-else class="muted">Return boundary unavailable.</p>
+            <p>Economic gain: {{ amountMinor(returns.economicGainMinor) }}</p>
+            <p>
+              Net external flows:
+              {{ amountMinor(returns.netExternalFlowsMinor) }}
+            </p>
+            <p>
+              Time-weighted return:
+              <strong v-if="returnValue(returns.timeWeighted)"
+                >{{ returnValue(returns.timeWeighted) }} ({{
+                  returns.timeWeighted.period ??
+                  returns.period ??
+                  'period unavailable'
+                }})</strong
+              >
+              <span v-else>{{
+                returns.timeWeighted?.reason ?? 'Unavailable'
+              }}</span>
+            </p>
+            <p>
+              Money-weighted return:
+              <strong v-if="returnValue(returns.moneyWeighted)"
+                >{{ returnValue(returns.moneyWeighted) }} ({{
+                  returns.moneyWeighted.period ??
+                  returns.period ??
+                  'period unavailable'
+                }})</strong
+              >
+              <span v-else>{{
+                returns.moneyWeighted?.reason ?? 'Unavailable'
+              }}</span>
+            </p>
+          </template>
+        </Card>
+        <Card title="FX effects" data-fx-effects>
+          <p v-if="portfolioData?.fxEffectsError" role="alert">
+            {{ portfolioData.fxEffectsError }}
+          </p>
+          <ul v-else-if="fxEffects.length" class="detail-list">
+            <li v-for="effect in fxEffects" :key="effect.currency">
+              <strong>{{ effect.currency }}</strong>
+              <template v-if="effect.effect?.available">
+                <span
+                  >Native:
+                  {{
+                    amountMinor(effect.nativeValueMinor, effect.currency)
+                  }}</span
+                >
+                <span
+                  >Base:
+                  {{ amountMinor(effect.baseValueMinor, baseCurrency) }}</span
+                >
+                <span
+                  >Rate: {{ effect.rate }} ({{
+                    effect.observationDate ?? 'source date unavailable'
+                  }})</span
+                >
+                <span
+                  >Asset local gain:
+                  {{
+                    amountMinor(effect.effect.assetLocalGainMinor, baseCurrency)
+                  }}</span
+                >
+                <span
+                  >FX effect:
+                  {{
+                    amountMinor(effect.effect.fxImpactMinor, baseCurrency)
+                  }}</span
+                >
+                <span
+                  >Cross term:
+                  {{
+                    amountMinor(effect.effect.crossTermMinor, baseCurrency)
+                  }}</span
+                >
+              </template>
+              <template v-else>
+                <span
+                  >Current-rate translation:
+                  {{ amountMinor(effect.baseValueMinor, baseCurrency) }}</span
+                >
+                <span>{{
+                  effect.effect?.reason ?? 'Decomposition unavailable'
+                }}</span>
+              </template>
+            </li>
+          </ul>
+          <p v-else class="muted">No FX effects to report.</p>
+        </Card>
+        <Card v-if="allocationBreakdown.length" title="Allocation breakdown">
+          <ul class="detail-list">
+            <li
+              v-for="entry in allocationBreakdown"
+              :key="entry.productType ?? entry.currency"
+            >
+              <strong>{{ entry.productType ?? entry.currency }}</strong>
+              <span>{{ entry.currency ?? baseCurrency }}</span>
+              <span>{{
+                amountMinor(
+                  entry.valueMinor ?? entry.value,
+                  entry.currency ?? baseCurrency,
+                )
+              }}</span>
+            </li>
+          </ul>
+        </Card>
       </div>
 
       <div class="investment-chart-scroll" data-hscroll>
@@ -515,6 +873,13 @@ onMounted(async () => {
       :default-mode="activityDefaultMode"
       @close="activityOpen = false"
       @saved="onActivitySaved"
+    />
+
+    <InvestmentFormModal
+      :open="investmentFormOpen"
+      :accounts="investmentAccounts"
+      @close="investmentFormOpen = false"
+      @saved="onInvestmentSaved"
     />
 
     <Modal
@@ -644,6 +1009,29 @@ onMounted(async () => {
 
 .currency-entry {
   font-weight: 600;
+}
+
+.data-warning {
+  padding: var(--space-4);
+  color: var(--warning);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+}
+
+.detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.detail-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
 }
 
 .list-error {

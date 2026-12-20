@@ -14,6 +14,7 @@ import {
 } from '../../server/domain/dates.js';
 import { AppError } from '../../server/errors.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
+import { exportData, importData } from '../../server/services/data.js';
 import {
   SAMPLE_IDS,
   generateSampleDataset,
@@ -22,6 +23,7 @@ import {
 import { validateStore } from '../../server/store/schema.js';
 import { createDemoData } from '../../server/store/seed.js';
 import { openStore } from '../../server/store/sqlite-store.js';
+import { createBookManager } from '../../server/store/books.js';
 import { startTestServer } from '../helpers.js';
 
 const TODAY = '2026-06-15';
@@ -38,6 +40,61 @@ describe('sample dataset generator', () => {
       const store = sample(id);
       assert.deepEqual(validateStore(store), store);
     }
+  });
+
+  it('round-trips every generated sample through export and import', async () => {
+    for (const sampleId of SAMPLE_IDS) {
+      const source = sample(sampleId);
+      const store = {
+        data: structuredClone(createEmptyStore()),
+        async replace(data) {
+          this.data = structuredClone(data);
+        },
+      };
+      const payload = exportData({
+        store,
+        now: () => new Date('2026-06-15T00:00:00.000Z'),
+      });
+      payload.data = source;
+      await importData({ store }, payload);
+      assert.deepEqual(validateStore(store.data), source);
+    }
+  });
+
+  it('keeps investment collections isolated between books', async (t) => {
+    const dataDir = await mkdtemp(
+      join(tmpdir(), 'gold-sample-book-isolation-'),
+    );
+    t.after(() => rm(dataDir, { recursive: true, force: true }));
+    const manager = createBookManager({
+      dataDir,
+      now: () => new Date('2026-06-15T12:00:00.000Z'),
+    });
+    const personalStore = await openStore({
+      dataDir,
+      now: () => new Date('2026-06-15T12:00:00.000Z'),
+    });
+    await personalStore.close();
+    await manager.initialize();
+    await manager.open('personal');
+    const second = await manager.create({ source: { type: 'empty' } });
+    await manager.open(second.id);
+    await manager.update((draft) => {
+      draft.indexObservations.push({
+        id: '00000000-0000-4000-8000-000000000001',
+        index: 'CDI',
+        date: '2026-01-01',
+        value: '1.05',
+        source: 'official',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+    });
+    await manager.open('personal');
+    assert.deepEqual(manager.data.indexObservations, []);
+    await manager.open(second.id);
+    assert.equal(manager.data.indexObservations.length, 1);
+    await manager.shutdown();
   });
 
   it('returns deeply equal stores for the same today', () => {
@@ -372,6 +429,11 @@ const RECORD_NAMES = Object.freeze([
   'contributions',
   'holdings',
   'activities',
+  'investmentLots',
+  'investmentEvents',
+  'investmentValuations',
+  'indexObservations',
+  'fxObservations',
   'prices',
 ]);
 
@@ -819,6 +881,11 @@ describe('sample batch removal', () => {
         contributions: 0,
         holdings: 0,
         activities: 0,
+        investmentLots: 0,
+        investmentEvents: 0,
+        investmentValuations: 0,
+        indexObservations: 0,
+        fxObservations: 0,
         prices: 0,
       });
     } finally {

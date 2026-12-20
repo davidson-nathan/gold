@@ -8,6 +8,7 @@ import CurrencyRatesSettings from '../components/settings/CurrencyRatesSettings.
 import DataManagementPanel from '../components/settings/DataManagementPanel.vue';
 import DemoAccountPanel from '../components/settings/DemoAccountPanel.vue';
 import GeneralSettings from '../components/settings/GeneralSettings.vue';
+import IndexDataSettings from '../components/settings/IndexDataSettings.vue';
 import Icon from '../components/ui/Icon.vue';
 import SampleDataPanel from '../components/settings/SampleDataPanel.vue';
 
@@ -25,6 +26,7 @@ const SECTIONS = Object.freeze([
   { id: 'general', label: 'General', icon: 'sliders-horizontal' },
   { id: 'appearance', label: 'Appearance', icon: 'sun' },
   { id: 'currency', label: 'Currency and rates', icon: 'circle-dollar-sign' },
+  { id: 'index-data', label: 'Index data', icon: 'database' },
   { id: 'categories', label: 'Categories', icon: 'tag' },
   { id: 'data', label: 'Data', icon: 'database' },
 ]);
@@ -101,6 +103,9 @@ function setSection(id) {
         </div>
         <div v-show="section === 'currency'" class="settings-pane">
           <CurrencyRatesSettings />
+        </div>
+        <div v-show="section === 'index-data'" class="settings-pane">
+          <IndexDataSettings />
         </div>
         <div v-show="section === 'categories'" class="settings-pane">
           <CategoriesPanel />

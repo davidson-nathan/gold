@@ -11,6 +11,7 @@ import Modal from '../ui/Modal.vue';
 const CURRENCY_ENTRIES = Object.freeze([
   { id: 'USD', label: 'USD ($)' },
   { id: 'BRL', label: 'BRL (R$)' },
+  { id: 'JPY', label: 'JPY (¥)' },
 ]);
 
 const DEMO_PROFILES = Object.freeze([

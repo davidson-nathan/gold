@@ -82,10 +82,12 @@ describe('formatCompact', () => {
 });
 
 describe('currencyExponent', () => {
-  it('reports two decimals for both supported currencies', () => {
+  it('reports each supported currency exponent', () => {
     expect(currencyExponent('USD')).toBe(2);
     expect(currencyExponent('BRL')).toBe(2);
-    expect(CURRENCIES).toEqual(['USD', 'BRL']);
+    expect(currencyExponent('JPY')).toBe(0);
+    expect(formatMoney(1234, 'JPY')).toContain('1,234');
+    expect(CURRENCIES).toEqual(['USD', 'BRL', 'JPY']);
   });
 
   it('throws for a currency outside the model', () => {

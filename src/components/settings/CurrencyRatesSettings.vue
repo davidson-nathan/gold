@@ -1,11 +1,15 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { api } from '../../api/index.js';
 import { useAppStore } from '../../stores/app.js';
 import { useMoney } from '../../composables/useMoney.js';
 import { useToast } from '../../composables/useToast.js';
 import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
 import SelectInput from '../ui/SelectInput.vue';
+import DateInput from '../ui/DateInput.vue';
+import Modal from '../ui/Modal.vue';
+import TextInput from '../ui/TextInput.vue';
 
 const RATE_SCALE_DIGITS = 6;
 const RATE_SCALE = 1_000_000n;
@@ -13,6 +17,7 @@ const RATE_SCALE = 1_000_000n;
 const CURRENCY_ENTRIES = Object.freeze([
   { id: 'USD', label: 'USD ($)' },
   { id: 'BRL', label: 'BRL (R$)' },
+  { id: 'JPY', label: 'JPY (¥)' },
 ]);
 
 const app = useAppStore();
@@ -20,9 +25,128 @@ const { money } = useMoney();
 const { toast } = useToast();
 
 const rateDraft = ref(String(app.fxRates?.BRL ?? 5.4));
+const yenRateDraft = ref(String(app.fxRates?.JPY ?? 150));
 const rateError = ref('');
+const yenRateError = ref('');
 const savingCurrency = ref(false);
 const savingRate = ref(false);
+const observations = ref([]);
+const fxFreshness = ref({});
+const observationError = ref('');
+const dialogOpen = ref(false);
+const editingObservation = ref(null);
+const observationDraft = ref({
+  currency: 'BRL',
+  date: '',
+  rate: '',
+  source: 'manual',
+});
+const observationErrors = ref({});
+const observationSaving = ref(false);
+const previewDate = ref('');
+const previewAmount = ref('100.00');
+const datedPreview = ref(null);
+const previewError = ref('');
+const observationCurrencies = [
+  { id: 'BRL', label: 'BRL' },
+  { id: 'JPY', label: 'JPY' },
+];
+const sourceEntries = ['manual', 'official', 'estimated'].map((id) => ({
+  id,
+  label: id,
+}));
+
+async function loadObservations() {
+  try {
+    const result = await api.reference.fxObservations();
+    observations.value = result.items ?? [];
+    fxFreshness.value = result.freshness ?? {};
+  } catch (error) {
+    observationError.value = error.message || 'Could not load FX observations.';
+  }
+}
+onMounted(loadObservations);
+
+function editObservation(item = null) {
+  editingObservation.value = item;
+  observationDraft.value = item
+    ? {
+        currency: item.currency,
+        date: item.date,
+        rate: item.rate,
+        source: item.source,
+      }
+    : { currency: 'BRL', date: '', rate: '', source: 'manual' };
+  observationErrors.value = {};
+  dialogOpen.value = true;
+}
+async function saveObservation() {
+  const draft = observationDraft.value;
+  observationErrors.value = {};
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(draft.date) ||
+    Number.isNaN(Date.parse(`${draft.date}T00:00:00Z`)) ||
+    new Date(`${draft.date}T00:00:00Z`).toISOString().slice(0, 10) !==
+      draft.date
+  ) {
+    observationErrors.value.date = 'Enter a valid date.';
+  }
+  if (!/^\d+\.\d{6}$/.test(draft.rate) || !(Number(draft.rate) > 0)) {
+    observationErrors.value.rate =
+      'Enter a positive rate with exactly 6 decimal places.';
+  }
+  if (Object.keys(observationErrors.value).length || observationSaving.value)
+    return;
+  observationSaving.value = true;
+  try {
+    if (editingObservation.value)
+      await api.reference.updateFxObservation(
+        editingObservation.value.id,
+        draft,
+      );
+    else await api.reference.createFxObservation(draft);
+    dialogOpen.value = false;
+    await loadObservations();
+  } catch (error) {
+    for (const detail of error.details ?? [])
+      observationErrors.value[detail.field] ??= detail.message;
+    if (!error.details?.length) observationErrors.value.form = error.message;
+  } finally {
+    observationSaving.value = false;
+  }
+}
+async function deleteObservation(item) {
+  try {
+    await api.reference.removeFxObservation(item.id);
+    await loadObservations();
+  } catch (error) {
+    observationError.value = error.message || 'Could not delete observation.';
+  }
+}
+async function runDatedPreview() {
+  previewError.value = '';
+  datedPreview.value = null;
+  const amount = Number(previewAmount.value);
+  if (
+    !previewDate.value ||
+    !Number.isFinite(amount) ||
+    amount < 0 ||
+    !/^\d+(?:\.\d{1,2})?$/.test(previewAmount.value)
+  ) {
+    previewError.value =
+      'Enter a valid date and non-negative amount with at most 2 decimals.';
+    return;
+  }
+  try {
+    datedPreview.value = await api.reference.previewFxConversion({
+      currency: 'BRL',
+      date: previewDate.value,
+      amountMinor: Math.round(amount * 100),
+    });
+  } catch (error) {
+    previewError.value = error.message || 'Could not preview this conversion.';
+  }
+}
 
 /**
  * Rounds a positive rational to the nearest integer, ties away from zero.
@@ -116,16 +240,22 @@ async function changeCurrency(value) {
  *
  * @returns {Promise<void>}
  */
-async function saveRate() {
+async function saveRate(currency = 'BRL') {
+  const setError = currency === 'JPY' ? yenRateError : rateError;
   rateError.value = validateRate(rateDraft.value);
-  if (rateError.value || savingRate.value) {
+  yenRateError.value = validateRate(yenRateDraft.value);
+  if (rateError.value || yenRateError.value || savingRate.value) {
     return;
   }
 
   savingRate.value = true;
   try {
     await app.updateSettings({
-      fxRates: { USD: 1, BRL: Number(rateDraft.value.trim()) },
+      fxRates: {
+        USD: 1,
+        BRL: Number(rateDraft.value.trim()),
+        JPY: Number(yenRateDraft.value.trim()),
+      },
     });
     toast.success('Exchange rate saved.');
   } catch (cause) {
@@ -133,7 +263,7 @@ async function saveRate() {
     const detail = (cause.details ?? []).find(
       (entry) => entry.field === 'fxRates',
     );
-    rateError.value = detail?.message ?? '';
+    setError.value = detail?.message ?? '';
   } finally {
     savingRate.value = false;
   }
@@ -194,6 +324,37 @@ async function saveRate() {
           </p>
         </div>
 
+        <div class="field-block">
+          <label class="field-label" for="fx-jpy-input">1 USD =</label>
+          <div class="rate-control">
+            <input
+              id="fx-jpy-input"
+              v-model="yenRateDraft"
+              class="rate-input numeric"
+              type="text"
+              inputmode="decimal"
+              data-field="fx-jpy"
+              aria-describedby="fx-jpy-hint"
+              @keydown.enter.prevent="saveRate('JPY')"
+            />
+            <span class="rate-suffix">JPY</span>
+            <Button
+              variant="primary"
+              data-action="save-jpy-rate"
+              :disabled="savingRate"
+              @click="saveRate('JPY')"
+            >
+              {{ savingRate ? 'Saving...' : 'Save rate' }}
+            </Button>
+          </div>
+          <p id="fx-jpy-hint" class="field-hint">
+            Units of JPY per 1 USD, greater than 0 with at most 6 decimals.
+          </p>
+          <p v-if="yenRateError" class="field-error" role="alert">
+            {{ yenRateError }}
+          </p>
+        </div>
+
         <p class="rate-note">
           Gold never downloads exchange rates. Every aggregate is converted with
           the rate you enter here.
@@ -215,6 +376,148 @@ async function saveRate() {
         </div>
       </div>
     </Card>
+    <Card
+      title="Dated FX observations"
+      subtitle="Historical exchange rates and their freshness"
+    >
+      <div class="observation-toolbar">
+        <div class="freshness" data-fx-freshness>
+          Latest observation: {{ fxFreshness.latestObservationDate ?? 'None' }};
+          as of {{ fxFreshness.asOf ?? 'unknown' }}.
+          <strong :data-stale="fxFreshness.stale ? 'true' : 'false'">{{
+            fxFreshness.stale ? 'Stale' : 'Fresh'
+          }}</strong>
+        </div>
+        <Button
+          variant="primary"
+          data-action="add-fx-observation"
+          @click="editObservation()"
+        >
+          Add observation
+        </Button>
+      </div>
+      <p v-if="observationError" class="field-error" role="alert">
+        {{ observationError }}
+      </p>
+      <p v-if="!observations.length && !observationError">
+        No dated FX observations yet.
+      </p>
+      <table v-else class="observations">
+        <thead>
+          <tr>
+            <th>Currency</th>
+            <th>Date</th>
+            <th>Rate</th>
+            <th>Source</th>
+            <th>Availability</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in observations" :key="item.id">
+            <td>{{ item.currency }}</td>
+            <td>{{ item.date }}</td>
+            <td>{{ item.rate }}</td>
+            <td>{{ item.source }}</td>
+            <td>{{ fxFreshness.stale ? 'Stale' : 'Fresh' }}</td>
+            <td>
+              <Button
+                size="sm"
+                :data-edit-fx="item.id"
+                @click="editObservation(item)"
+              >
+                Edit
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                :data-delete-fx="item.id"
+                @click="deleteObservation(item)"
+              >
+                Delete
+              </Button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Dated conversion preview</h3>
+      <div class="preview-form">
+        <DateInput v-model="previewDate" label="Observation date for preview" />
+        <TextInput v-model="previewAmount" label="USD amount" />
+        <Button data-action="dated-preview" @click="runDatedPreview">
+          Preview conversion
+        </Button>
+      </div>
+      <p v-if="previewError" class="field-error" role="alert">
+        {{ previewError }}
+      </p>
+      <div v-if="datedPreview" class="rate-preview" data-dated-preview>
+        <span>Converted: {{ money(datedPreview.convertedMinor, 'BRL') }}</span>
+        <span
+          >Rate: {{ datedPreview.rate }}; source:
+          {{ datedPreview.source }}</span
+        >
+        <span
+          >Observation date:
+          {{ datedPreview.observationDate ?? 'Settings rate' }}</span
+        >
+        <strong>{{
+          datedPreview.fallback
+            ? 'Fallback to settings rate'
+            : 'Historical observation'
+        }}</strong>
+        <span>Rounding: {{ datedPreview.rounding }}</span>
+      </div>
+    </Card>
+    <Modal
+      :open="dialogOpen"
+      :title="editingObservation ? 'Edit FX observation' : 'Add FX observation'"
+      @close="dialogOpen = false"
+    >
+      <form
+        id="fx-observation-form"
+        class="observation-form"
+        @submit.prevent="saveObservation"
+      >
+        <SelectInput
+          v-model="observationDraft.currency"
+          :entries="observationCurrencies"
+          label="Currency"
+        />
+        <DateInput v-model="observationDraft.date" label="Observation date" />
+        <p v-if="observationErrors.date" class="field-error" role="alert">
+          {{ observationErrors.date }}
+        </p>
+        <TextInput
+          v-model="observationDraft.rate"
+          label="Rate per USD"
+          hint="Exactly 6 decimal places."
+          :error="observationErrors.rate ?? ''"
+        />
+        <SelectInput
+          v-model="observationDraft.source"
+          :entries="sourceEntries"
+          label="Source"
+        />
+        <p v-if="observationErrors.currency" class="field-error" role="alert">
+          {{ observationErrors.currency }}
+        </p>
+        <p v-if="observationErrors.form" class="field-error" role="alert">
+          {{ observationErrors.form }}
+        </p>
+      </form>
+      <template #footer>
+        <Button @click="dialogOpen = false">Cancel</Button>
+        <Button
+          type="submit"
+          form="fx-observation-form"
+          variant="primary"
+          :disabled="observationSaving"
+        >
+          {{ observationSaving ? 'Saving...' : 'Save observation' }}
+        </Button>
+      </template>
+    </Modal>
   </section>
 </template>
 
@@ -286,5 +589,37 @@ async function saveRate() {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.observation-toolbar,
+.preview-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: end;
+  margin-bottom: var(--space-3);
+}
+.freshness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-right: auto;
+}
+.observations {
+  width: 100%;
+  margin-bottom: var(--space-4);
+  border-collapse: collapse;
+  text-align: left;
+}
+.observations th,
+.observations td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.observation-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 </style>

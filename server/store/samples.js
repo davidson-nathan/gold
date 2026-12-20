@@ -529,7 +529,7 @@ function createBuilder(today, seed) {
     return {
       settings: {
         currency: baseCurrency,
-        fxRates: { USD: 1, BRL: 5.4 },
+        fxRates: { USD: 1, BRL: 5.4, JPY: 150 },
         locale: 'en-US',
         theme: 'system',
         accent: 'gold',
@@ -547,6 +547,11 @@ function createBuilder(today, seed) {
       contributions,
       holdings,
       activities,
+      investmentLots: [],
+      investmentEvents: [],
+      investmentValuations: [],
+      indexObservations: [],
+      fxObservations: [],
       prices,
       sampleBatches: [],
     };

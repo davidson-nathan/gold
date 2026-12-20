@@ -185,7 +185,7 @@ describe('meta API startup', () => {
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, createEmptyStore().settings);
     assert.equal(response.body.currency, 'USD');
-    assert.deepEqual(response.body.fxRates, { USD: 1, BRL: 5.4 });
+    assert.deepEqual(response.body.fxRates, { USD: 1, BRL: 5.4, JPY: 150 });
   });
 
   it('writes no backup while seeding', async () => {
@@ -274,7 +274,7 @@ describe('settings API', () => {
     assert.equal(response.body.theme, 'dark');
     assert.equal(response.body.firstDayOfWeek, 1);
     assert.equal(response.body.currency, 'USD');
-    assert.deepEqual(response.body.fxRates, { USD: 1, BRL: 5.4 });
+    assert.deepEqual(response.body.fxRates, { USD: 1, BRL: 5.4, JPY: 150 });
 
     const current = await server.api('/api/settings');
     assert.equal(current.body.locale, 'pt-BR');
@@ -967,6 +967,11 @@ describe('export and import', () => {
       contributions: exported.body.data.contributions.length,
       holdings: exported.body.data.holdings.length,
       activities: exported.body.data.activities.length,
+      investmentLots: exported.body.data.investmentLots.length,
+      investmentEvents: exported.body.data.investmentEvents.length,
+      investmentValuations: exported.body.data.investmentValuations.length,
+      indexObservations: exported.body.data.indexObservations.length,
+      fxObservations: exported.body.data.fxObservations.length,
       sampleBatches: 1,
       categoryRules: exported.body.data.categoryRules.length,
       prices: Object.keys(exported.body.data.prices).length,
@@ -1233,7 +1238,7 @@ describe('reset and demo', () => {
           ...createEmptyStore().settings,
           ...patch,
           currency: 'USD',
-          fxRates: { USD: 1, BRL: 5.4 },
+          fxRates: { USD: 1, BRL: 5.4, JPY: 150 },
           demoProfile: 'usd',
           onboarded: true,
         },
@@ -1285,7 +1290,7 @@ describe('reset and demo', () => {
         ...createEmptyStore().settings,
         ...patch,
         currency: 'BRL',
-        fxRates: { USD: 1, BRL: 5.4 },
+        fxRates: { USD: 1, BRL: 5.4, JPY: 150 },
         demoProfile: 'mixed',
         onboarded: true,
       });
@@ -1305,7 +1310,7 @@ describe('reset and demo', () => {
           crossCurrencyTransfer.amount,
           crossCurrencyTransfer.currency,
           crossCurrencyTransfer.toCurrency,
-          { USD: 1, BRL: 5.4 },
+          { USD: 1, BRL: 5.4, JPY: 150 },
         ),
       );
 
@@ -1358,6 +1363,15 @@ describe('data persistence', () => {
       const legacy = createEmptyStore();
       delete legacy.categoryRules;
       delete legacy.cardReductionPlans;
+      for (const name of [
+        'investmentLots',
+        'investmentEvents',
+        'investmentValuations',
+        'indexObservations',
+        'fxObservations',
+      ]) {
+        delete legacy[name];
+      }
       const store = await openStore({ dataDir, now: NOW });
       await store.replace(legacy);
       await store.close();
@@ -1367,6 +1381,15 @@ describe('data persistence', () => {
       assert.equal(exported.status, 200);
       assert.deepEqual(exported.body.data.categoryRules, []);
       assert.deepEqual(exported.body.data.cardReductionPlans, []);
+      for (const name of [
+        'investmentLots',
+        'investmentEvents',
+        'investmentValuations',
+        'indexObservations',
+        'fxObservations',
+      ]) {
+        assert.deepEqual(exported.body.data[name], []);
+      }
 
       const update = await server.api('/api/settings', {
         method: 'PUT',
@@ -1377,6 +1400,85 @@ describe('data persistence', () => {
     } finally {
       await server?.close();
       await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('backfills legacy imports, reports all investment counts, and round-trips observations', async () => {
+    const server = await startTestServer({
+      dataset: () => createEmptyStore(),
+      now: NOW,
+    });
+    try {
+      const oldData = createEmptyStore();
+      for (const name of [
+        'investmentLots',
+        'investmentEvents',
+        'investmentValuations',
+        'indexObservations',
+        'fxObservations',
+      ])
+        delete oldData[name];
+      const imported = await server.api('/api/import', {
+        method: 'POST',
+        body: { schemaVersion: 1, data: oldData },
+      });
+      assert.equal(imported.status, 200);
+      for (const name of [
+        'investmentLots',
+        'investmentEvents',
+        'investmentValuations',
+        'indexObservations',
+        'fxObservations',
+      ]) {
+        assert.equal(imported.body.counts[name], 0);
+      }
+      assert.equal(
+        (
+          await server.api('/api/settings', {
+            method: 'PUT',
+            body: { locale: 'pt-BR' },
+          })
+        ).status,
+        200,
+      );
+
+      const payload = await server.api('/api/export');
+      const data = payload.body.data;
+      data.indexObservations.push({
+        id: '00000000-0000-4000-8000-000000000001',
+        index: 'CDI',
+        date: '2026-01-01',
+        value: '1.05',
+        source: 'official',
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+      });
+      data.fxObservations.push({
+        id: '00000000-0000-4000-8000-000000000002',
+        currency: 'BRL',
+        date: '2026-01-01',
+        rate: '5.400000',
+        source: 'official',
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
+      });
+      const roundTrip = await server.api('/api/import', {
+        method: 'POST',
+        body: { schemaVersion: 1, data },
+      });
+      assert.equal(roundTrip.status, 200);
+      assert.equal(roundTrip.body.counts.indexObservations, 1);
+      assert.equal(roundTrip.body.counts.fxObservations, 1);
+      assert.deepEqual(
+        (await server.api('/api/export')).body.data.indexObservations,
+        data.indexObservations,
+      );
+      assert.deepEqual(
+        (await server.api('/api/export')).body.data.fxObservations,
+        data.fxObservations,
+      );
+    } finally {
+      await server.close();
     }
   });
 

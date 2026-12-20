@@ -16,6 +16,7 @@ defineProps({
 const CURRENCIES = Object.freeze({
   USD: { icon: 'lucide:circle-dollar-sign', symbol: '$' },
   BRL: { icon: 'font-awesome:solid:brazilian-real-sign', symbol: 'R$' },
+  JPY: { icon: 'lucide:coins', symbol: '¥' },
 });
 
 const FALLBACK = Object.freeze({ icon: 'lucide:coins', symbol: '' });

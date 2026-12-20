@@ -9,7 +9,7 @@ export const BOOK_META_CORRUPT_PATTERN =
 
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
-const CURRENCIES = new Set(['USD', 'BRL']);
+const CURRENCIES = new Set(['USD', 'BRL', 'JPY']);
 
 function isObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

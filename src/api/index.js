@@ -218,6 +218,22 @@ export const api = {
     history: (months) => read('/api/portfolio/history', { months }),
     createHolding: (body) => create('/api/holdings', body),
     updateHolding: (id, body) => update(`/api/holdings/${segment(id)}`, body),
+    getHolding: (id, query) => read(`/api/holdings/${segment(id)}`, query),
+    updateTerms: (id, body) =>
+      update(`/api/holdings/${segment(id)}/terms`, body),
+    valuations: (id) => read(`/api/holdings/${segment(id)}/valuations`),
+    createValuation: (id, body) =>
+      create(`/api/holdings/${segment(id)}/valuations`, body),
+    updateValuation: (id, valuationId, body) =>
+      update(
+        `/api/holdings/${segment(id)}/valuations/${segment(valuationId)}`,
+        body,
+      ),
+    removeValuation: (id, valuationId) =>
+      remove(`/api/holdings/${segment(id)}/valuations/${segment(valuationId)}`),
+    createEvent: (id, body) =>
+      create(`/api/holdings/${segment(id)}/events`, body),
+    redeem: (id, body) => create(`/api/holdings/${segment(id)}/redeem`, body),
     removeHolding: (id) => remove(`/api/holdings/${segment(id)}`),
     addActivity: (id, body) =>
       create(`/api/holdings/${segment(id)}/activity`, body),
@@ -226,6 +242,27 @@ export const api = {
 
   prices: {
     update: (body) => update('/api/prices', body),
+  },
+
+  reference: {
+    indexObservations: (query) =>
+      read('/api/reference/index-observations', query),
+    createIndexObservation: (body) =>
+      create('/api/reference/index-observations', body),
+    updateIndexObservation: (id, body) =>
+      update(`/api/reference/index-observations/${segment(id)}`, body),
+    removeIndexObservation: (id) =>
+      remove(`/api/reference/index-observations/${segment(id)}`),
+    fxObservations: (query) => read('/api/reference/fx-observations', query),
+    createFxObservation: (body) =>
+      create('/api/reference/fx-observations', body),
+    updateFxObservation: (id, body) =>
+      update(`/api/reference/fx-observations/${segment(id)}`, body),
+    removeFxObservation: (id) =>
+      remove(`/api/reference/fx-observations/${segment(id)}`),
+    resolveFxRate: (query) => read('/api/reference/fx-rate', query),
+    previewFxConversion: (query) =>
+      read('/api/reference/fx-conversion-preview', query),
   },
 
   samples: {

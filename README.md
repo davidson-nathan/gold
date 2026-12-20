@@ -33,8 +33,16 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   and Cards show category budgets, essential and discretionary categories, previous-month
   comparison, daily allowance, upcoming payments, read-only what-if previews and compact payoff
   summaries linking to Goals.
-- **Investments**: holdings, cost basis, manual price updates, buy and sell activities,
-  allocation and portfolio history.
+- **Investments**: holdings on investment accounts with product types (CDB, RDB, LCI, LCA,
+  Tesouro Selic/Prefixado/IPCA+, debenture, CRI, CRA, COE, stock, FII, BDR, ETF, fund,
+  international stock, REIT, bond, US Treasury, CD, time deposit, crypto, cash, other or custom),
+  editable Nubank and Inter presets, product terms and valuation modes, lots, events and dated
+  valuations, plus manual price updates, buy and sell activities, allocation and portfolio
+  history. The holding detail view shows gross and net value, accrued income, deductions,
+  income, realized and unrealized gains, product terms, lots, events, dated valuations and a
+  12-month value history; the portfolio view adds per-currency totals, an
+  actual/estimated/unavailable basis summary, returns, FX effects, upcoming maturities and price
+  freshness.
 - **Budgets**: monthly limits per category, group or total, pace tracking, copy from the
   previous month, and moving an amount between budgets of the same month from a row's Move
   action.
@@ -51,8 +59,9 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   tabs, plus insights and a financial health score.
 - **Books**: separate ledgers, each with its own accounts, transactions and settings; create an
   empty book or start one from a sample, then enter, switch, rename or delete it.
-- **Settings**: locale, first day of week, theme and accent, base currency, manual exchange rate,
-  category management, and data management, including removal of loaded sample batches.
+- **Settings**: locale, first day of week, theme and accent, base currency, manual exchange rates
+  with dated FX observations, category management, and data management, including removal of
+  loaded sample batches.
 
 App-wide tools include global search, the Ctrl+K command palette, JSON export and import, CSV
 export (transactions, budgets, goals and contributions), PDF report export, demo accounts, and
@@ -188,19 +197,38 @@ To restore a backup manually:
 
 ## Currencies and exchange rates
 
-Gold supports exactly two currencies, USD and BRL.
+Gold supports USD, BRL and JPY. USD and BRL use two minor-unit decimals; JPY is whole yen.
 
-- The base currency is configurable. Net worth, reports, dashboard totals, and the income plan
-  are reported in it.
+- The base currency is configurable in Settings. Net worth, reports, dashboard totals, and the
+  income plan are reported in it.
 - Every account has its own currency, and records carry the currency of their account.
 - A transfer between accounts with different currencies requires an explicit amount for both
   legs, so no transfer assumes a 1:1 rate.
-- Exchange rates are entered manually in Settings as BRL per USD. The USD rate is fixed at 1; the
-  BRL rate must be a positive finite number with at most six decimal places.
-- Loading a demo account sets the exchange rates to the demo defaults (USD 1, BRL 5.4) so the
-  generated amounts are consistent. The previous store is backed up first, so earlier rates are
-  preserved in that backup.
+- Exchange rates are entered manually in Settings as units per 1 USD. The USD rate is fixed at
+  1; the BRL rate is required and the JPY rate is optional. Each entered rate must be a positive
+  number with at most six decimal places.
+- Settings also stores dated FX observations for each non-USD currency (date, rate and source:
+  manual, official or estimated). A dated conversion uses the latest observation on or before
+  its date and falls back to the current manual rate when none exists. An observation needs a
+  positive rate with exactly six decimal places, and there is one per currency and date.
+- Loading a demo account sets the exchange rates to the demo defaults (USD 1, BRL 5.4, JPY 150)
+  so the generated amounts are consistent. The previous store is backed up first, so earlier
+  rates are preserved in that backup.
 - Gold does not look up exchange rates or investment prices.
+
+## Investments
+
+A holding belongs to an investment account and inherits that account's currency. Its records
+are product terms, lots, events, dated valuations and activities.
+
+- **Values**: every value carries a basis. It is actual when all required inputs are recorded and
+  dated, estimated when an assumption or fallback was used, and unavailable when an input is
+  missing. An estimate is labelled with its as-of date, assumptions and warnings, and an
+  unavailable value shows no amount instead of zero.
+- **Returns**: economic gain excludes external contributions and withdrawals. Time-weighted
+  return needs a valuation at every flow boundary, money-weighted return needs dated flows, and
+  FX decomposition needs historical rates for both the start and end dates. Each shows
+  unavailable, with a reason, when its inputs are missing.
 
 ## Demo accounts
 
@@ -216,9 +244,9 @@ The welcome dialog and Settings > Data offer three demo accounts:
   goals and investments. The base currency becomes the account's: USD for Dollar only, BRL for
   the other two. In the welcome dialog, choosing a demo account also sets the currency select to
   its base currency.
-- Loading a demo account also sets the exchange rates to the demo defaults (USD 1, BRL 5.4), as
-  described under Currencies and exchange rates. Exchange rates stay manual; Gold does not fetch
-  them.
+- Loading a demo account also sets the exchange rates to the demo defaults (USD 1, BRL 5.4,
+  JPY 150), as described under Currencies and exchange rates. Exchange rates stay manual; Gold
+  does not fetch them.
 - In Settings > Data, the Demo account panel shows the active demo account. **Switch** confirms,
   replaces the current data with the chosen demo account, and sets the base currency to that
   profile's. A pre-import backup is written first.

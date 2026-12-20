@@ -20,6 +20,11 @@ const RECORD_COLLECTIONS = Object.freeze([
   'contributions',
   'holdings',
   'activities',
+  'investmentLots',
+  'investmentEvents',
+  'investmentValuations',
+  'indexObservations',
+  'fxObservations',
 ]);
 
 const COUNTED_COLLECTIONS = Object.freeze([...RECORD_COLLECTIONS, 'prices']);
@@ -391,6 +396,31 @@ function removeBatches(draft, batches) {
       .filter((item) => owned.contributions.has(item.id))
       .map((item) => item.id),
   );
+  const removedInvestmentLotIds = new Set(
+    (draft.investmentLots ?? [])
+      .filter((item) => owned.investmentLots.has(item.id))
+      .map((item) => item.id),
+  );
+  const removedInvestmentEventIds = new Set(
+    (draft.investmentEvents ?? [])
+      .filter((item) => owned.investmentEvents.has(item.id))
+      .map((item) => item.id),
+  );
+  const removedInvestmentValuationIds = new Set(
+    (draft.investmentValuations ?? [])
+      .filter((item) => owned.investmentValuations.has(item.id))
+      .map((item) => item.id),
+  );
+  const removedIndexObservationIds = new Set(
+    (draft.indexObservations ?? [])
+      .filter((item) => owned.indexObservations.has(item.id))
+      .map((item) => item.id),
+  );
+  const removedFxObservationIds = new Set(
+    (draft.fxObservations ?? [])
+      .filter((item) => owned.fxObservations.has(item.id))
+      .map((item) => item.id),
+  );
 
   let changed = true;
   while (changed) {
@@ -586,25 +616,47 @@ function removeBatches(draft, batches) {
   draft.activities = activities.filter(
     (item) => !removedActivityIds.has(item.id),
   );
+  draft.investmentLots = (draft.investmentLots ?? []).filter(
+    (item) => !removedInvestmentLotIds.has(item.id),
+  );
+  draft.investmentEvents = (draft.investmentEvents ?? []).filter(
+    (item) => !removedInvestmentEventIds.has(item.id),
+  );
+  draft.investmentValuations = (draft.investmentValuations ?? []).filter(
+    (item) => !removedInvestmentValuationIds.has(item.id),
+  );
+  draft.indexObservations = (draft.indexObservations ?? []).filter(
+    (item) => !removedIndexObservationIds.has(item.id),
+  );
+  draft.fxObservations = (draft.fxObservations ?? []).filter(
+    (item) => !removedFxObservationIds.has(item.id),
+  );
   draft.prices = Object.fromEntries(
     Object.entries(draft.prices ?? {}).filter(
       ([symbol]) => !removedPriceSymbols.has(symbol),
     ),
   );
 
+  const removed = zeroCounts();
+  Object.assign(removed, {
+    accounts: removedAccountIds.size,
+    categories: removedCategoryIds.size,
+    transactions: removedTransactionIds.size,
+    recurring: removedRecurringIds.size,
+    budgets: removedBudgetIds.size,
+    goals: removedGoalIds.size,
+    contributions: removedContributionIds.size,
+    holdings: removedHoldingIds.size,
+    activities: removedActivityIds.size,
+    investmentLots: removedInvestmentLotIds.size,
+    investmentEvents: removedInvestmentEventIds.size,
+    investmentValuations: removedInvestmentValuationIds.size,
+    indexObservations: removedIndexObservationIds.size,
+    fxObservations: removedFxObservationIds.size,
+    prices: removedPriceSymbols.size,
+  });
   return {
-    removed: {
-      accounts: removedAccountIds.size,
-      categories: removedCategoryIds.size,
-      transactions: removedTransactionIds.size,
-      recurring: removedRecurringIds.size,
-      budgets: removedBudgetIds.size,
-      goals: removedGoalIds.size,
-      contributions: removedContributionIds.size,
-      holdings: removedHoldingIds.size,
-      activities: removedActivityIds.size,
-      prices: removedPriceSymbols.size,
-    },
+    removed,
     kept: { accounts: keptAccounts, categories: keptCategories },
   };
 }

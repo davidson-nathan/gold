@@ -104,6 +104,12 @@ export const routes = [
     meta: { title: 'Investments' },
   },
   {
+    path: '/investments/:id',
+    name: 'investment-detail',
+    component: () => import('./views/InvestmentDetailView.vue'),
+    meta: { title: 'Investment detail' },
+  },
+  {
     path: '/books',
     name: 'books',
     component: () => import('./views/BooksView.vue'),

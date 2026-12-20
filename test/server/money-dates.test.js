@@ -48,13 +48,14 @@ function expectFxRatesError(run) {
 }
 
 describe('money', () => {
-  it('returns a currency exponent of 2 for USD and BRL', () => {
+  it('returns minor-unit exponents for supported currencies', () => {
     assert.equal(currencyExponent('USD'), 2);
     assert.equal(currencyExponent('BRL'), 2);
+    assert.equal(currencyExponent('JPY'), 0);
   });
 
   it('rejects unsupported currencies in currencyExponent', () => {
-    for (const code of ['EUR', 'JPY']) {
+    for (const code of ['EUR']) {
       expectValidationError(() => currencyExponent(code));
     }
   });
@@ -63,6 +64,12 @@ describe('money', () => {
     for (const minor of [0, 1, 999, 12345, 54000, -2500]) {
       assert.equal(toMinor(fromMinor(minor, 'USD'), 'USD'), minor);
     }
+  });
+
+  it('round trips whole JPY minor units', () => {
+    assert.equal(fromMinor(1234, 'JPY'), 1234);
+    assert.equal(toMinor('1234', 'JPY'), 1234);
+    assert.equal(toMinor(fromMinor(1234, 'JPY'), 'JPY'), 1234);
   });
 
   it('parses decimal strings and numbers in toMinor', () => {
@@ -120,6 +127,39 @@ describe('money', () => {
     assert.equal(convertMinor(12345, 'BRL', 'USD', { USD: 1, BRL: 5.4 }), 2286);
   });
 
+  it('converts every currency pair with currency exponents applied', () => {
+    const rates = { USD: 1, BRL: 5.4, JPY: 150 };
+    assert.equal(convertMinor(10000, 'USD', 'JPY', rates), 15000);
+    assert.equal(convertMinor(15000, 'JPY', 'USD', rates), 10000);
+    assert.equal(convertMinor(54000, 'BRL', 'JPY', rates), 15000);
+    assert.equal(convertMinor(15000, 'JPY', 'BRL', rates), 54000);
+  });
+
+  it('rounds only after the complete rational conversion', () => {
+    assert.equal(
+      convertMinor(149, 'BRL', 'JPY', { USD: 1, BRL: 3, JPY: 1 }),
+      0,
+    );
+    assert.equal(
+      convertMinor(150, 'BRL', 'JPY', { USD: 1, BRL: 3, JPY: 1 }),
+      1,
+    );
+  });
+
+  it('rejects missing JPY rates and conversion overflow', () => {
+    const missing = expectFxRatesError(() =>
+      convertMinor(100, 'USD', 'JPY', { USD: 1, BRL: 5.4 }),
+    );
+    assert.match(missing.details[0].message, /JPY.*unavailable/);
+    expectValidationError(() =>
+      convertMinor(Number.MAX_SAFE_INTEGER, 'USD', 'BRL', {
+        USD: 1,
+        BRL: 5.4,
+        JPY: 150,
+      }),
+    );
+  });
+
   it('rounds a half minor unit up during conversion', () => {
     assert.equal(convertMinor(2, 'BRL', 'USD', { USD: 1, BRL: 4 }), 1);
   });
@@ -131,9 +171,10 @@ describe('money', () => {
   });
 
   it('accepts valid exchange rates', () => {
-    assert.deepEqual(validateFxRates({ USD: 1, BRL: 5.4 }), {
+    assert.deepEqual(validateFxRates({ USD: 1, BRL: 5.4, JPY: 150 }), {
       USD: 1,
       BRL: 5.4,
+      JPY: 150,
     });
   });
 
@@ -166,6 +207,15 @@ describe('money', () => {
 
   it('rejects a rate with 7 decimals', () => {
     expectFxRatesError(() => validateFxRates({ USD: 1, BRL: 5.4000001 }));
+    expectFxRatesError(() =>
+      validateFxRates({ USD: 1, BRL: 5.4, JPY: 150.0000001 }),
+    );
+  });
+
+  it('rejects invalid JPY rates', () => {
+    for (const JPY of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expectFxRatesError(() => validateFxRates({ USD: 1, BRL: 5.4, JPY }));
+    }
   });
 
   it('reports fxRates details for invalid rates', () => {

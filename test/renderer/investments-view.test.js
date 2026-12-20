@@ -234,6 +234,180 @@ describe('InvestmentsView', () => {
     const { wrapper } = await mountView();
 
     expect(wrapper.text()).not.toMatch(/refresh prices|auto-refresh/i);
+    expect(wrapper.text()).toContain(
+      'prices change only when a quote is updated manually',
+    );
+    expect(wrapper.text()).not.toMatch(/live prices/i);
+  });
+
+  it('renders valuation basis, freshness, missing data, maturities, returns and FX', async () => {
+    api.investments.portfolio.mockResolvedValue(
+      makePortfolio({
+        asOf: '2026-04-01',
+        basisSummary: { actualCount: 1, estimatedCount: 1 },
+        perCurrency: [
+          { currency: 'USD', valueMinor: 105000 },
+          { currency: 'BRL', valueMinor: 27000 },
+          { currency: 'JPY', valueMinor: 1200 },
+        ],
+        holdings: [
+          {
+            ...USD_HOLDING,
+            freshness: { stale: true, latestPriceDate: '2026-03-20' },
+            warnings: ['Quote is old'],
+          },
+          {
+            ...BRL_HOLDING,
+            freshness: { stale: false, latestPriceDate: '2026-04-01' },
+            valueMinor: 27000,
+          },
+        ],
+        upcomingMaturities: [
+          {
+            id: 'bond-1',
+            symbol: 'BOND',
+            date: '2026-04-15',
+            daysRemaining: 14,
+          },
+        ],
+        returns: {
+          period: 'Year to date',
+          boundary: 'Return starts at the first available valuation.',
+          economicGainMinor: 8000,
+          netExternalFlowsMinor: 2000,
+          timeWeighted: {
+            available: true,
+            value: 0.125,
+            period: 'Year to date',
+          },
+          moneyWeighted: {
+            available: false,
+            reason: 'Insufficient cash-flow history.',
+          },
+        },
+        fxEffects: {
+          items: [
+            {
+              currency: 'BRL',
+              nativeValueMinor: 27000,
+              baseValueMinor: 5000,
+              rate: 0.185,
+              observationDate: '2026-04-01',
+              source: 'official',
+              effect: {
+                available: true,
+                totalBaseGainMinor: 500,
+                assetLocalGainMinor: 300,
+                fxImpactMinor: 150,
+                crossTermMinor: 50,
+              },
+            },
+            {
+              currency: 'JPY',
+              nativeValueMinor: 120000,
+              baseValueMinor: 800,
+              rate: 150,
+              observationDate: null,
+              source: 'settings',
+              effect: {
+                available: false,
+                reason: 'No historical rate.',
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    const { wrapper } = await mountView();
+    expect(wrapper.get('[data-basis-summary]').text()).toContain('Actual: 1');
+    expect(wrapper.text()).toContain('Estimated: 1');
+    expect(wrapper.text()).toContain('Recorded valuations are actual');
+    expect(wrapper.get('[data-holding-id="usd-1"]').text()).toContain('Stale');
+    expect(wrapper.get('[data-holding-id="usd-1"]').text()).toContain(
+      '2026-03-20',
+    );
+    expect(wrapper.get('[data-missing-data]').text()).toContain('AAPL');
+    expect(wrapper.get('[data-maturities]').text()).toContain(
+      '14 days remaining',
+    );
+    expect(wrapper.get('[data-returns]').text()).toContain('12.5%');
+    expect(wrapper.get('[data-returns]').text()).toContain(
+      'Insufficient cash-flow history.',
+    );
+    expect(wrapper.get('[data-fx-effects]').text()).toContain('FX effect');
+    expect(wrapper.get('[data-fx-effects]').text()).toContain('$1.50');
+    expect(wrapper.get('[data-fx-effects]').text()).toContain('$50.00');
+    expect(wrapper.get('[data-fx-effects]').text()).toContain('$8.00');
+    expect(wrapper.get('[data-fx-effects]').text()).toContain(
+      'No historical rate.',
+    );
+    expect(wrapper.get('[data-currency-line]').text()).toContain('JPY');
+  });
+
+  it('formats gross, net and income amounts in USD, BRL and JPY', async () => {
+    api.investments.portfolio.mockResolvedValue(
+      makePortfolio({
+        grossMinor: 123450,
+        netMinor: 100000,
+        incomeNetMinor: 2500,
+        perCurrency: [
+          { currency: 'USD', valueMinor: 123450 },
+          { currency: 'BRL', valueMinor: 27000 },
+          { currency: 'JPY', valueMinor: 1200 },
+        ],
+      }),
+    );
+    const { wrapper } = await mountView();
+    expect(wrapper.get('[data-summary="gross-value"]').text()).toContain(
+      '$1,234.50',
+    );
+    expect(wrapper.get('[data-summary="net-value"]').text()).toContain(
+      '$1,000.00',
+    );
+    expect(wrapper.get('[data-summary="income"]').text()).toContain('$25.00');
+    expect(wrapper.get('[data-currency-line]').text()).toContain('R$270.00');
+    expect(wrapper.get('[data-currency-line]').text()).toContain('¥1,200');
+  });
+
+  it('shows empty returns and FX states, including unavailable reasons', async () => {
+    api.investments.portfolio.mockResolvedValue(
+      makePortfolio({
+        returns: {
+          timeWeighted: { available: false, reason: 'No valuation boundary.' },
+          moneyWeighted: { available: false, reason: 'No cash flows.' },
+        },
+        fxEffects: [],
+        upcomingMaturities: [],
+      }),
+    );
+    const { wrapper } = await mountView();
+    expect(wrapper.get('[data-returns]').text()).toContain(
+      'No valuation boundary.',
+    );
+    expect(wrapper.get('[data-returns]').text()).toContain('No cash flows.');
+    expect(wrapper.get('[data-fx-effects]').text()).toContain(
+      'No FX effects to report.',
+    );
+    expect(wrapper.get('[data-maturities]').text()).toContain(
+      'No upcoming maturities.',
+    );
+  });
+
+  it('reloads portfolio and history on the timer and stops after unmount', async () => {
+    vi.useFakeTimers();
+    const { wrapper } = await mountView();
+    const portfolioCalls = api.investments.portfolio.mock.calls.length;
+    const historyCalls = api.investments.history.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60000);
+    await flushPromises();
+    expect(api.investments.portfolio).toHaveBeenCalledTimes(portfolioCalls + 1);
+    expect(api.investments.history).toHaveBeenCalledTimes(historyCalls + 1);
+    wrapper.unmount();
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(api.investments.portfolio).toHaveBeenCalledTimes(portfolioCalls + 1);
+    expect(api.investments.history).toHaveBeenCalledTimes(historyCalls + 1);
+    vi.useRealTimers();
   });
 
   it('gives every holding row a price control and native amounts', async () => {

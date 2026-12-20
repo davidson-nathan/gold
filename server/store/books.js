@@ -78,15 +78,18 @@ async function initializeStore(store) {
       `The store at ${store.dbPath} cannot be opened without settings.`,
     );
   } else {
-    const missingCategoryRules = !Object.hasOwn(store.data, 'categoryRules');
-    const missingCardReductionPlans = !Object.hasOwn(
-      store.data,
+    const missingCollections = [
+      'categoryRules',
       'cardReductionPlans',
-    );
-    if (!missingCategoryRules && !missingCardReductionPlans) return;
+      'investmentLots',
+      'investmentEvents',
+      'investmentValuations',
+      'indexObservations',
+      'fxObservations',
+    ].filter((name) => !Object.hasOwn(store.data, name));
+    if (missingCollections.length === 0) return;
     await store.update((draft) => {
-      if (missingCategoryRules) draft.categoryRules = [];
-      if (missingCardReductionPlans) draft.cardReductionPlans = [];
+      for (const name of missingCollections) draft[name] = [];
     });
   }
 }

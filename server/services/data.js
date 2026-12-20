@@ -25,6 +25,11 @@ const COUNTED_COLLECTIONS = Object.freeze([
   'contributions',
   'holdings',
   'activities',
+  'investmentLots',
+  'investmentEvents',
+  'investmentValuations',
+  'indexObservations',
+  'fxObservations',
   'sampleBatches',
 ]);
 
@@ -87,15 +92,18 @@ export async function importData({ store }, payload) {
     ]);
   }
 
-  const data = {
-    ...payload.data,
-    ...(Object.hasOwn(payload.data, 'categoryRules')
-      ? {}
-      : { categoryRules: [] }),
-    ...(Object.hasOwn(payload.data, 'cardReductionPlans')
-      ? {}
-      : { cardReductionPlans: [] }),
-  };
+  const data = structuredClone(payload.data);
+  for (const name of [
+    'categoryRules',
+    'cardReductionPlans',
+    'investmentLots',
+    'investmentEvents',
+    'investmentValuations',
+    'indexObservations',
+    'fxObservations',
+  ]) {
+    if (!Object.hasOwn(payload.data, name)) data[name] = [];
+  }
   validateStore(data);
   await store.replace(data);
   return { counts: collectionCounts(store.data) };

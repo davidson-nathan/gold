@@ -6,7 +6,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'system',
   accent: 'gold',
   firstDayOfWeek: 0,
-  fxRates: Object.freeze({ USD: 1, BRL: 5.4 }),
+  fxRates: Object.freeze({ USD: 1, BRL: 5.4, JPY: 150 }),
   onboarded: false,
   demoProfile: null,
 });
@@ -32,6 +32,11 @@ export function createEmptyStore() {
     contributions: [],
     holdings: [],
     activities: [],
+    investmentLots: [],
+    investmentEvents: [],
+    investmentValuations: [],
+    indexObservations: [],
+    fxObservations: [],
     prices: {},
     sampleBatches: [],
   };

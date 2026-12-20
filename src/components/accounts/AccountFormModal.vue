@@ -45,6 +45,7 @@ const TYPE_ENTRIES = Object.freeze([
 const CURRENCY_ENTRIES = Object.freeze([
   { id: 'USD', label: 'USD ($)' },
   { id: 'BRL', label: 'BRL (R$)' },
+  { id: 'JPY', label: 'JPY (¥)' },
 ]);
 
 const DEFAULT_COLOR = '#c9951b';

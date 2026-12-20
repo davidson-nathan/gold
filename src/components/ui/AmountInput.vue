@@ -10,7 +10,7 @@ import { currencyExponent } from '../../lib/format.js';
  *
  * @typedef {Object} AmountInputProps
  * @property {number|null} [modelValue] integer minor-unit amount, null when empty
- * @property {'USD'|'BRL'} [currency] currency of the amount, which fixes the
+ * @property {'USD'|'BRL'|'JPY'} [currency] currency of the amount, which fixes the
  *   prefix and the number of decimal places
  * @property {string} [label] visible label, also the accessible name
  * @property {string} [placeholder]
@@ -23,7 +23,7 @@ const props = defineProps({
   currency: {
     type: String,
     default: 'USD',
-    validator: (value) => ['USD', 'BRL'].includes(value),
+    validator: (value) => ['USD', 'BRL', 'JPY'].includes(value),
   },
   label: { type: String, default: 'Amount' },
   placeholder: { type: String, default: '' },
@@ -43,7 +43,9 @@ const uid = useId();
 const inputId = `amount-input-${uid}`;
 
 const exponent = computed(() => currencyExponent(props.currency));
-const prefix = computed(() => (props.currency === 'BRL' ? 'R$' : '$'));
+const prefix = computed(
+  () => ({ USD: '$', BRL: 'R$', JPY: '¥' })[props.currency],
+);
 
 /**
  * @param {number|null} minor integer minor-unit amount

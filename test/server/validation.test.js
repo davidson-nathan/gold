@@ -332,7 +332,7 @@ describe('validation', () => {
     assert.equal(detailFor(error, 'amount').message, 'Must be positive.');
   });
 
-  it('accepts both supported currency codes', () => {
+  it('accepts all supported currency codes', () => {
     const schema = { currency: { type: 'currency', required: true } };
 
     assert.deepEqual(validate({ currency: 'USD' }, schema), {
@@ -340,6 +340,9 @@ describe('validation', () => {
     });
     assert.deepEqual(validate({ currency: 'BRL' }, schema), {
       currency: 'BRL',
+    });
+    assert.deepEqual(validate({ currency: 'JPY' }, schema), {
+      currency: 'JPY',
     });
   });
 
@@ -353,7 +356,7 @@ describe('validation', () => {
 
     assert.equal(
       detailFor(error, 'currency').message,
-      'Expected one of: USD, BRL.',
+      'Expected one of: USD, BRL, JPY.',
     );
   });
 

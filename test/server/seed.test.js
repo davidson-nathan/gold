@@ -10,6 +10,7 @@ import {
   DEMO_PROFILE_IDS,
 } from '../../server/store/demo-profiles.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
+import { exportData, importData } from '../../server/services/data.js';
 import { validateStore } from '../../server/store/schema.js';
 import { createDemoData } from '../../server/store/seed.js';
 
@@ -49,7 +50,7 @@ describe('store defaults', () => {
 
     assert.deepEqual(validateStore(store), store);
     assert.equal(store.settings.currency, 'USD');
-    assert.deepEqual(store.settings.fxRates, { USD: 1, BRL: 5.4 });
+    assert.deepEqual(store.settings.fxRates, { USD: 1, BRL: 5.4, JPY: 150 });
     assert.equal(store.settings.locale, 'en-US');
     assert.equal(store.settings.theme, 'system');
     assert.equal(store.settings.accent, 'gold');
@@ -468,6 +469,23 @@ describe('demo profiles', () => {
       assert.deepEqual(validateStore(first), first);
       assert.deepEqual(second, first);
     }
+  });
+
+  it('round-trips the demo dataset through export and import', async () => {
+    const source = demoStore();
+    const store = {
+      data: createEmptyStore(),
+      async replace(data) {
+        this.data = structuredClone(data);
+      },
+    };
+    const payload = exportData({
+      store,
+      now: () => new Date('2026-06-15T00:00:00.000Z'),
+    });
+    payload.data = source;
+    await importData({ store }, payload);
+    assert.deepEqual(validateStore(store.data), source);
   });
 
   it('rejects an unknown profile', () => {

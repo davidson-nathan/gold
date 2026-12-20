@@ -1,7 +1,8 @@
 import { AppError } from '../errors.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
 import { DEMO_PROFILE_IDS } from './demo-profiles.js';
-import { isValidUuid, rules, validate } from '../validation.js';
+import { CURRENCY_CODES, isValidUuid, rules, validate } from '../validation.js';
+import { holdingPriceKey } from '../domain/investments.js';
 
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -40,6 +41,11 @@ export const STORE_COLLECTIONS = Object.freeze([
   'contributions',
   'holdings',
   'activities',
+  'investmentLots',
+  'investmentEvents',
+  'investmentValuations',
+  'indexObservations',
+  'fxObservations',
   'prices',
   'sampleBatches',
 ]);
@@ -56,6 +62,11 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'contributions',
   'holdings',
   'activities',
+  'investmentLots',
+  'investmentEvents',
+  'investmentValuations',
+  'indexObservations',
+  'fxObservations',
   'sampleBatches',
 ]);
 
@@ -136,6 +147,7 @@ export const SETTINGS_SCHEMA = {
     schema: {
       USD: { type: 'number', required: true },
       BRL: { type: 'number', required: true },
+      JPY: { type: 'number', required: false },
     },
     check: (value) => {
       try {
@@ -428,13 +440,145 @@ export const HOLDING_SCHEMA = {
   assetClass: {
     type: 'string',
     required: true,
-    enum: ['stock', 'etf', 'fund', 'bond', 'crypto', 'cash', 'other'],
+    enum: [
+      'stock',
+      'etf',
+      'fund',
+      'bond',
+      'crypto',
+      'cash',
+      'other',
+      'fixed-income',
+    ],
+  },
+  productType: {
+    type: 'string',
+    enum: [
+      'cdb',
+      'rdb',
+      'lci',
+      'lca',
+      'tesouro-selic',
+      'tesouro-prefixado',
+      'tesouro-ipca',
+      'debenture',
+      'cri',
+      'cra',
+      'coe',
+      'stock',
+      'fii',
+      'bdr',
+      'etf',
+      'fund',
+      'international-stock',
+      'reit',
+      'bond',
+      'us-treasury',
+      'cd',
+      'time-deposit',
+      'crypto',
+      'cash',
+      'other',
+      'custom',
+    ],
+  },
+  issuer: optionalText(120),
+  custodian: optionalText(120),
+  institution: optionalText(120),
+  market: optionalText(30),
+  identifier: optionalText(80),
+  quoteCurrency: { type: 'currency', nullable: true },
+  terms: {
+    type: 'object',
+    schema: {
+      valuationMode: {
+        type: 'string',
+        required: true,
+        enum: [
+          'fixed-rate',
+          'cdi',
+          'index-plus-spread',
+          'selic',
+          'ipca',
+          'market-price',
+          'bond',
+          'coe',
+          'manual',
+        ],
+      },
+      principalMinor: {
+        type: 'number',
+        required: false,
+        int: true,
+        min: 0,
+        check: Number.isSafeInteger,
+      },
+      applicationDate: rules.date({ required: false }),
+      maturityDate: { type: 'date', nullable: true },
+      openEnded: { type: 'boolean', required: false },
+      rateType: { type: 'string', enum: ['simple', 'compound'] },
+      annualRate: {
+        type: 'string',
+        check: (value) => /^\d+(?:\.\d+)?$/.test(value),
+      },
+      rateFrequency: optionalText(30),
+      index: optionalText(80),
+      indexMultiplier: {
+        type: 'string',
+        check: (value) => /^\d+(?:\.\d+)?$/.test(value),
+      },
+      spread: {
+        type: 'string',
+        check: (value) => /^-?\d+(?:\.\d+)?$/.test(value),
+      },
+      dayCount: { type: 'string', enum: ['252', '365', '360', 'actual'] },
+      liquidity: optionalText(120),
+      fees: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: true,
+          schema: {
+            kind: rules.text(40),
+            amountMinor: { type: 'number', int: true, min: 0, nullable: true },
+            percent: { type: 'number', min: 0, nullable: true },
+            base: rules.text(40),
+            timing: rules.text(40),
+          },
+        },
+      },
+      taxMode: {
+        type: 'string',
+        enum: ['none', 'exempt', 'fixed-rate', 'rule', 'manual'],
+      },
+      taxRuleVersion: { type: 'string', nullable: true, maxLength: 80 },
+      couponSchedule: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: true,
+          schema: { date: rules.date(), amountMinor: rules.money({ min: 0 }) },
+        },
+      },
+      redemptionTerms: optionalText(500),
+      principalProtection: { type: 'boolean' },
+      underlying: optionalText(120),
+      participation: {
+        type: 'string',
+        check: (value) => /^\d+(?:\.\d+)?$/.test(value),
+      },
+      barrier: optionalText(120),
+      cap: optionalText(120),
+      payoutDescription: optionalText(500),
+      contractVersion: optionalText(80),
+      notes: optionalText(1000),
+    },
   },
   quantity: {
     type: 'string',
     required: true,
     check: (value) =>
-      isPositiveDecimal(value)
+      isPositiveDecimal(value) || value === '0'
         ? true
         : 'Expected a positive decimal quantity as a string.',
   },
@@ -443,6 +587,106 @@ export const HOLDING_SCHEMA = {
   note: optionalText(500),
   createdAt: timestampRule(),
   updatedAt: timestampRule(),
+  archivedAt: { type: 'date', nullable: true },
+};
+
+const decimalQuantityRule = {
+  type: 'string',
+  required: true,
+  check: isPositiveDecimal,
+};
+const safeMinorRule = (extra = {}) => ({
+  type: 'number',
+  required: true,
+  int: true,
+  check: Number.isSafeInteger,
+  ...extra,
+});
+const sourceRule = {
+  type: 'string',
+  required: true,
+  enum: ['manual', 'official', 'estimated'],
+};
+const recordTimestamps = {
+  createdAt: timestampRule(),
+  updatedAt: timestampRule(),
+};
+export const INVESTMENT_LOT_SCHEMA = {
+  id: rules.uuid(),
+  holdingId: rules.uuid(),
+  accountId: rules.uuid(),
+  acquiredDate: rules.date(),
+  quantity: decimalQuantityRule,
+  costMinor: safeMinorRule({ min: 0 }),
+  currency: rules.currency(),
+  note: optionalText(500),
+  ...recordTimestamps,
+};
+export const INVESTMENT_EVENT_SCHEMA = {
+  id: rules.uuid(),
+  holdingId: rules.uuid(),
+  accountId: rules.uuid(),
+  date: rules.date(),
+  type: {
+    type: 'string',
+    required: true,
+    enum: ['buy', 'sell', 'income', 'fee', 'adjustment', 'split', 'reversal'],
+  },
+  quantity: { ...decimalQuantityRule, nullable: true, required: false },
+  priceMinor: safeMinorRule({ min: 0, nullable: true, required: false }),
+  amountMinor: safeMinorRule(),
+  currency: rules.currency(),
+  feeMinor: safeMinorRule({ min: 0 }),
+  taxMinor: safeMinorRule({ min: 0 }),
+  withholdingMinor: safeMinorRule({ min: 0 }),
+  lotId: { type: 'uuid', nullable: true },
+  replacesEventId: { type: 'uuid', nullable: true },
+  activityId: { type: 'uuid', nullable: true },
+  transactionId: { type: 'uuid', nullable: true },
+  note: optionalText(500),
+  ...recordTimestamps,
+};
+export const INVESTMENT_VALUATION_SCHEMA = {
+  id: rules.uuid(),
+  holdingId: rules.uuid(),
+  accountId: { ...rules.uuid(), required: false },
+  date: rules.date(),
+  valueMinor: safeMinorRule(),
+  currency: rules.currency(),
+  source: {
+    type: 'string',
+    required: true,
+    enum: ['manual', 'quoted', 'estimated'],
+  },
+  note: optionalText(500),
+  ...recordTimestamps,
+};
+export const INDEX_OBSERVATION_SCHEMA = {
+  id: rules.uuid(),
+  index: rules.text(80),
+  date: rules.date(),
+  value: {
+    type: 'string',
+    required: true,
+    check: (value) =>
+      /^-?\d+(?:\.\d{1,8})?$/.test(value) &&
+      Number.isFinite(Number(value)) &&
+      Math.abs(Number(value)) <= 1000,
+  },
+  source: sourceRule,
+  ...recordTimestamps,
+};
+export const FX_OBSERVATION_SCHEMA = {
+  id: rules.uuid(),
+  currency: rules.currency(),
+  date: rules.date(),
+  rate: {
+    type: 'string',
+    required: true,
+    check: (value) => /^\d+\.\d{6}$/.test(value) && Number(value) > 0,
+  },
+  source: sourceRule,
+  ...recordTimestamps,
 };
 
 export const ACTIVITY_SCHEMA = {
@@ -528,6 +772,11 @@ export const SAMPLE_BATCH_SCHEMA = {
       contributions: UUID_ARRAY_RULE,
       holdings: UUID_ARRAY_RULE,
       activities: UUID_ARRAY_RULE,
+      investmentLots: { ...UUID_ARRAY_RULE, required: false },
+      investmentEvents: { ...UUID_ARRAY_RULE, required: false },
+      investmentValuations: { ...UUID_ARRAY_RULE, required: false },
+      indexObservations: { ...UUID_ARRAY_RULE, required: false },
+      fxObservations: { ...UUID_ARRAY_RULE, required: false },
       prices: SYMBOL_ARRAY_RULE,
     },
   },
@@ -766,8 +1015,40 @@ export function validateContribution(value) {
 }
 
 export function validateHolding(value) {
-  return validate(value, HOLDING_SCHEMA);
+  const holding = validate(value, HOLDING_SCHEMA);
+  if (holding.quantity === '0' && !holding.archivedAt) {
+    throw entityError(
+      'quantity',
+      'An active holding must have a positive quantity.',
+    );
+  }
+  if (
+    holding.terms?.applicationDate &&
+    holding.terms.maturityDate &&
+    holding.terms.maturityDate < holding.terms.applicationDate
+  ) {
+    throw entityError(
+      'terms.maturityDate',
+      'Must not be before applicationDate.',
+    );
+  }
+  if (
+    holding.archivedAt !== undefined &&
+    holding.archivedAt !== null &&
+    holding.quantity !== '0'
+  ) {
+    throw entityError(
+      'archivedAt',
+      'An archived holding must have zero quantity.',
+    );
+  }
+  return holding;
 }
+
+export const validateInvestmentEvent = (value) =>
+  validate(value, INVESTMENT_EVENT_SCHEMA);
+export const validateInvestmentValuation = (value) =>
+  validate(value, INVESTMENT_VALUATION_SCHEMA);
 
 export function validateActivity(value) {
   const activity = validate(value, ACTIVITY_SCHEMA);
@@ -810,6 +1091,11 @@ const ENTITY_VALIDATORS = {
   contributions: validateContribution,
   holdings: validateHolding,
   activities: validateActivity,
+  investmentLots: (value) => validate(value, INVESTMENT_LOT_SCHEMA),
+  investmentEvents: (value) => validate(value, INVESTMENT_EVENT_SCHEMA),
+  investmentValuations: (value) => validate(value, INVESTMENT_VALUATION_SCHEMA),
+  indexObservations: (value) => validate(value, INDEX_OBSERVATION_SCHEMA),
+  fxObservations: (value) => validate(value, FX_OBSERVATION_SCHEMA),
   sampleBatches: validateSampleBatch,
 };
 
@@ -1232,7 +1518,8 @@ function checkReferences(store, details) {
       });
     }
 
-    const price = store.prices[holding.symbol];
+    const priceKey = holdingPriceKey(holding, store.prices);
+    const price = store.prices[priceKey];
     if (!price) {
       details.push({
         field: `${path}.symbol`,
@@ -1243,6 +1530,20 @@ function checkReferences(store, details) {
         field: `${path}.symbol`,
         message: `Expected a ${holding.currency} price entry for ${holding.symbol}.`,
       });
+    }
+  });
+
+  const priceCurrencies = new Map();
+  store.holdings.forEach((holding, index) => {
+    const key = holdingPriceKey(holding, store.prices);
+    const currency = priceCurrencies.get(key);
+    if (currency && currency !== holding.currency) {
+      details.push({
+        field: `holdings[${index}].currency`,
+        message: `Price key ${key} is used with different currencies.`,
+      });
+    } else {
+      priceCurrencies.set(key, holding.currency);
     }
   });
 
@@ -1273,6 +1574,123 @@ function checkReferences(store, details) {
         message: `Expected the holding currency (${holding.currency}).`,
       });
     }
+  });
+
+  const lots = new Map(store.investmentLots.map((item) => [item.id, item]));
+  const events = new Map(store.investmentEvents.map((item) => [item.id, item]));
+  const checkInvestmentRecord = (item, index, collection) => {
+    const path = `${collection}[${index}]`;
+    const holding = holdings.get(item.holdingId);
+    if (!holding) {
+      details.push({
+        field: `${path}.holdingId`,
+        message: 'Holding does not exist.',
+      });
+      return;
+    }
+    if (item.accountId !== undefined) {
+      const account = accounts.get(item.accountId);
+      if (!account) {
+        details.push({
+          field: `${path}.accountId`,
+          message: 'Account does not exist.',
+        });
+      } else if (account.currency !== item.currency) {
+        details.push({
+          field: `${path}.accountId`,
+          message: 'The record must use the holding account and currency.',
+        });
+      }
+      if (holding.accountId !== item.accountId)
+        details.push({
+          field: `${path}.accountId`,
+          message: 'The record must use the holding account.',
+        });
+    }
+    if (holding.currency !== item.currency)
+      details.push({
+        field: `${path}.currency`,
+        message: `Expected the holding currency (${holding.currency}).`,
+      });
+  };
+  store.investmentLots.forEach((item, index) =>
+    checkInvestmentRecord(item, index, 'investmentLots'),
+  );
+  store.investmentEvents.forEach((item, index) => {
+    checkInvestmentRecord(item, index, 'investmentEvents');
+    const holding = holdings.get(item.holdingId);
+    if (
+      item.lotId &&
+      (!lots.has(item.lotId) ||
+        lots.get(item.lotId).holdingId !== item.holdingId)
+    ) {
+      details.push({
+        field: `investmentEvents[${index}].lotId`,
+        message: 'Lot does not belong to this holding.',
+      });
+    }
+    if (
+      item.replacesEventId &&
+      (!events.has(item.replacesEventId) ||
+        events.get(item.replacesEventId).holdingId !== item.holdingId)
+    ) {
+      details.push({
+        field: `investmentEvents[${index}].replacesEventId`,
+        message: 'Event does not belong to this holding.',
+      });
+    }
+    for (const field of ['activityId', 'transactionId']) {
+      const reference = item[field];
+      if (!reference) continue;
+      const record =
+        field === 'activityId'
+          ? store.activities.find((activity) => activity.id === reference)
+          : transactions.get(reference);
+      if (!record || record.accountId !== item.accountId) {
+        details.push({
+          field: `investmentEvents[${index}].${field}`,
+          message: 'Linked cash record must belong to the holding account.',
+        });
+      }
+    }
+  });
+  store.investmentValuations.forEach((item, index) =>
+    checkInvestmentRecord(item, index, 'investmentValuations'),
+  );
+  const valuationDates = new Set();
+  store.investmentValuations.forEach((item, index) => {
+    const key = `${item.holdingId}|${item.date}`;
+    if (valuationDates.has(key))
+      details.push({
+        field: `investmentValuations[${index}].date`,
+        message: 'A valuation already exists for this holding and date.',
+      });
+    valuationDates.add(key);
+  });
+  const indexDates = new Set();
+  store.indexObservations.forEach((item, index) => {
+    const key = `${item.index}|${item.date}`;
+    if (indexDates.has(key))
+      details.push({
+        field: `indexObservations[${index}].date`,
+        message: 'An observation already exists for this index and date.',
+      });
+    indexDates.add(key);
+  });
+  const fxDates = new Set();
+  store.fxObservations.forEach((item, index) => {
+    if (!CURRENCY_CODES.includes(item.currency) || item.currency === 'USD')
+      details.push({
+        field: `fxObservations[${index}].currency`,
+        message: 'Expected a supported non-USD currency.',
+      });
+    const key = `${item.currency}|${item.date}`;
+    if (fxDates.has(key))
+      details.push({
+        field: `fxObservations[${index}].date`,
+        message: 'An observation already exists for this currency and date.',
+      });
+    fxDates.add(key);
   });
 }
 
@@ -1324,7 +1742,9 @@ export function validateStore(store) {
     details.push({ field: 'prices', message: 'Expected an object.' });
   } else {
     for (const [symbol, entry] of Object.entries(store.prices)) {
-      if (!isSymbol(symbol)) {
+      if (!(
+        isSymbol(symbol) || /^[^:]{1,30}:[A-Z0-9._-]{1,20}$/.test(symbol)
+      )) {
         details.push({
           field: `prices.${symbol}`,
           message:

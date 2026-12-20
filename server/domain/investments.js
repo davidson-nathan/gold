@@ -108,6 +108,26 @@ export function holdingValuation(holding, priceEntry) {
   };
 }
 
+/** Resolves qualified market prices first while retaining legacy symbol keys. */
+export function holdingPriceKey(holding, prices = {}) {
+  const qualified = holding.market
+    ? `${holding.market}:${holding.symbol}`
+    : null;
+  return qualified && Object.hasOwn(prices, qualified)
+    ? qualified
+    : holding.symbol;
+}
+
+/** Looks up a holding price without invalidating symbol-keyed legacy entries. */
+export function priceForHolding(holding, prices = {}) {
+  return prices[holdingPriceKey(holding, prices)] ?? null;
+}
+
+/** Supplies a product category for legacy holdings without persisting it. */
+export function productTypeForHolding(holding) {
+  return holding.productType ?? holding.assetClass;
+}
+
 /**
  * Applies a buy to a holding. The quantity grows by the traded quantity and
  * the average cost becomes the weighted average of the previous cost basis
@@ -231,7 +251,10 @@ function investmentCash(store, settings) {
 export function portfolioSummary(store, settings = store.settings) {
   const prices = store.prices ?? {};
   const valuations = (store.holdings ?? []).map((holding) => {
-    const valuation = holdingValuation(holding, prices[holding.symbol] ?? null);
+    const valuation = holdingValuation(
+      holding,
+      priceForHolding(holding, prices),
+    );
     const valueBase = toBase(valuation.value, holding.currency, settings);
     const costBasisBase = toBase(
       valuation.costBasis,
@@ -244,6 +267,7 @@ export function portfolioSummary(store, settings = store.settings) {
       symbol: holding.symbol,
       name: holding.name,
       assetClass: holding.assetClass,
+      productType: productTypeForHolding(holding),
       currency: holding.currency,
       quantity: holding.quantity,
       avgCost: holding.avgCost,

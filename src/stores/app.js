@@ -14,7 +14,7 @@ import api from '../api/index.js';
 const DEFAULT_LOCALE = 'en-US';
 const DEFAULT_THEME = 'system';
 const DEFAULT_ACCENT = 'gold';
-const DEFAULT_FX_RATES = Object.freeze({ USD: 1, BRL: 5.4 });
+const DEFAULT_FX_RATES = Object.freeze({ USD: 1, BRL: 5.4, JPY: 150 });
 
 export const useAppStore = defineStore('app', () => {
   const ready = ref(false);

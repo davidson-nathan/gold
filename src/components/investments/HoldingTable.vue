@@ -111,6 +111,20 @@ function onMenu(action, holding) {
             <Badge tone="neutral">
               {{ assetClassLabel(holding.assetClass) }}
             </Badge>
+            <span
+              class="freshness"
+              :data-stale="holding.freshness?.stale ? 'true' : undefined"
+            >
+              <Badge :tone="holding.freshness?.stale ? 'warning' : 'success'">
+                {{ holding.freshness?.stale ? 'Stale' : 'Current' }}
+              </Badge>
+              <span class="muted">{{
+                holding.freshness?.latestPriceDate ??
+                holding.latestPriceDate ??
+                holding.valuationDate ??
+                'No valuation date'
+              }}</span>
+            </span>
           </td>
           <td class="numeric">{{ holding.quantity }}</td>
           <td class="numeric">
@@ -176,6 +190,14 @@ function onMenu(action, holding) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.freshness {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-1);
+  font-size: 11px;
 }
 
 .price-button {

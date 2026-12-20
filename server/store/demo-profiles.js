@@ -47,7 +47,7 @@ const BRL_PAYEES = Object.freeze({
   shopping: Object.freeze(['Shopping Central', 'Lojas Brasileiras']),
 });
 
-export const DEMO_FX_RATES = Object.freeze({ USD: 1, BRL: 5.4 });
+export const DEMO_FX_RATES = Object.freeze({ USD: 1, BRL: 5.4, JPY: 150 });
 export const DEMO_PROFILE_IDS = Object.freeze(['usd', 'brl', 'mixed']);
 export const DEMO_PROFILES = Object.freeze({
   usd: Object.freeze({

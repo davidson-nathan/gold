@@ -1,11 +1,10 @@
 /**
  * Pure currency and number formatting helpers for the renderer.
  *
- * Gold supports exactly two currencies, each with an exponent of two:
- * USD and BRL. Every amount arrives as an integer minor unit.
+ * Every amount arrives as an integer minor unit using its currency exponent.
  */
 
-const CURRENCY_EXPONENTS = Object.freeze({ USD: 2, BRL: 2 });
+const CURRENCY_EXPONENTS = Object.freeze({ USD: 2, BRL: 2, JPY: 0 });
 
 /** Currencies accepted by the formatters. */
 export const CURRENCIES = Object.freeze(Object.keys(CURRENCY_EXPONENTS));
@@ -13,8 +12,8 @@ export const CURRENCIES = Object.freeze(Object.keys(CURRENCY_EXPONENTS));
 /**
  * Returns the number of minor-unit digits of a supported currency.
  *
- * @param {string} currencyCode ISO 4217 code, USD or BRL
- * @returns {number} exponent, always 2 for the supported currencies
+ * @param {string} currencyCode supported ISO 4217 code
+ * @returns {number} exponent for the currency
  * @throws {RangeError} when the currency is not supported
  */
 export function currencyExponent(currencyCode) {
@@ -41,7 +40,7 @@ function requireMinor(amountMinor) {
  * Formats a minor-unit amount as a currency string.
  *
  * @param {number} amountMinor integer amount in minor units
- * @param {string} currencyCode USD or BRL
+ * @param {string} currencyCode supported currency code
  * @param {string} [locale] BCP 47 locale, en-US by default
  * @returns {string} formatted currency, including the currency symbol
  * @throws {RangeError} when the currency is not supported

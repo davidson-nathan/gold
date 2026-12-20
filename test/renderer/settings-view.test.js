@@ -15,6 +15,17 @@ const api = vi.hoisted(() => ({
   },
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
+  reference: {
+    fxObservations: vi.fn(),
+    createFxObservation: vi.fn(),
+    updateFxObservation: vi.fn(),
+    removeFxObservation: vi.fn(),
+    previewFxConversion: vi.fn(),
+    indexObservations: vi.fn(),
+    createIndexObservation: vi.fn(),
+    updateIndexObservation: vi.fn(),
+    removeIndexObservation: vi.fn(),
+  },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
@@ -27,6 +38,7 @@ import {
 import { useAppStore } from '../../src/stores/app.js';
 import { useReferenceStore } from '../../src/stores/reference.js';
 import CurrencyRatesSettings from '../../src/components/settings/CurrencyRatesSettings.vue';
+import IndexDataSettings from '../../src/components/settings/IndexDataSettings.vue';
 import DataManagementPanel from '../../src/components/settings/DataManagementPanel.vue';
 import DemoAccountPanel from '../../src/components/settings/DemoAccountPanel.vue';
 import WelcomeDialog from '../../src/components/onboarding/WelcomeDialog.vue';
@@ -108,6 +120,40 @@ beforeEach(() => {
   api.data.reset.mockResolvedValue({});
   api.accounts.list.mockResolvedValue({ items: [] });
   api.categories.list.mockResolvedValue({ items: [] });
+  api.reference.fxObservations.mockResolvedValue({
+    items: [],
+    gaps: {
+      cadence: 'daily',
+      observedFrom: null,
+      observedTo: null,
+      missing: [],
+    },
+    freshness: { latestObservationDate: null, asOf: '2026-12-19', stale: true },
+  });
+  api.reference.indexObservations.mockResolvedValue({
+    items: [],
+    gaps: {
+      cadence: 'monthly',
+      observedFrom: null,
+      observedTo: null,
+      missing: [],
+    },
+    freshness: { latestObservationDate: null, asOf: '2026-12-19', stale: true },
+  });
+  api.reference.createFxObservation.mockResolvedValue({});
+  api.reference.updateFxObservation.mockResolvedValue({});
+  api.reference.removeFxObservation.mockResolvedValue({});
+  api.reference.createIndexObservation.mockResolvedValue({});
+  api.reference.updateIndexObservation.mockResolvedValue({});
+  api.reference.removeIndexObservation.mockResolvedValue({});
+  api.reference.previewFxConversion.mockResolvedValue({
+    rate: '5.400000',
+    source: 'manual',
+    observationDate: '2026-12-01',
+    fallback: false,
+    convertedMinor: 540,
+    rounding: 'half-up to target minor units',
+  });
   globalThis.window.gold = undefined;
 });
 
@@ -135,6 +181,7 @@ describe('CurrencyRatesSettings', () => {
 
     expect(wrapper.find('select').exists()).toBe(true);
     expect(wrapper.find('[data-field="fx-brl"]').exists()).toBe(true);
+    expect(wrapper.find('[data-field="fx-jpy"]').exists()).toBe(true);
   });
 
   it('rejects zero and seven decimals client side and saves a valid rate', async () => {
@@ -156,7 +203,17 @@ describe('CurrencyRatesSettings', () => {
     await save.trigger('click');
     await flushPromises();
     expect(api.settings.update).toHaveBeenCalledWith({
-      fxRates: { USD: 1, BRL: 5.4 },
+      fxRates: { USD: 1, BRL: 5.4, JPY: 150 },
+    });
+  });
+
+  it('saves a positive JPY-per-USD rate', async () => {
+    const wrapper = await mountSection(CurrencyRatesSettings);
+    await wrapper.get('[data-field="fx-jpy"]').setValue('155.25');
+    await wrapper.get('[data-action="save-jpy-rate"]').trigger('click');
+    await flushPromises();
+    expect(api.settings.update).toHaveBeenCalledWith({
+      fxRates: { USD: 1, BRL: 5.4, JPY: 155.25 },
     });
   });
 
@@ -171,6 +228,123 @@ describe('CurrencyRatesSettings', () => {
     expect(wrapper.get('[data-preview="brl-to-usd"]').text()).toContain(
       '$18.52',
     );
+  });
+
+  it('loads, creates, updates and deletes dated FX observations', async () => {
+    api.reference.fxObservations.mockResolvedValue({
+      items: [
+        {
+          id: 'fx-1',
+          currency: 'BRL',
+          date: '2026-12-01',
+          rate: '5.400000',
+          source: 'official',
+        },
+      ],
+      freshness: {
+        latestObservationDate: '2026-12-01',
+        asOf: '2026-12-19',
+        stale: true,
+      },
+    });
+    const wrapper = await mountSection(CurrencyRatesSettings);
+    expect(api.reference.fxObservations).toHaveBeenCalled();
+    expect(wrapper.text()).toContain('Stale');
+    expect(wrapper.find('[data-edit-fx="fx-1"]').exists()).toBe(true);
+    await wrapper.get('[data-action="add-fx-observation"]').trigger('click');
+    await wrapper
+      .get('[role="dialog"] input[type="date"]')
+      .setValue('2026-12-19');
+    const fields = wrapper.findAll('input[type="text"]');
+    await fields[fields.length - 1].setValue('5.500000');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.reference.createFxObservation).toHaveBeenCalledWith({
+      currency: 'BRL',
+      date: '2026-12-19',
+      rate: '5.500000',
+      source: 'manual',
+    });
+    await wrapper.get('[data-edit-fx="fx-1"]').trigger('click');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.reference.updateFxObservation).toHaveBeenCalled();
+    await wrapper.get('[data-delete-fx="fx-1"]').trigger('click');
+    await flushPromises();
+    expect(api.reference.removeFxObservation).toHaveBeenCalledWith('fx-1');
+  });
+
+  it('reports fallback and rounding in the dated preview', async () => {
+    api.reference.previewFxConversion.mockResolvedValue({
+      rate: '5.400000',
+      source: 'settings',
+      observationDate: null,
+      fallback: true,
+      convertedMinor: 540,
+      rounding: 'half-up to target minor units',
+    });
+    const wrapper = await mountSection(CurrencyRatesSettings);
+    const dates = wrapper.findAll('input[type="date"]');
+    await dates[0].setValue('2026-12-19');
+    await wrapper.get('[data-action="dated-preview"]').trigger('click');
+    await flushPromises();
+    expect(api.reference.previewFxConversion).toHaveBeenCalled();
+    expect(wrapper.get('[data-dated-preview]').text()).toContain(
+      'source: settings',
+    );
+    expect(wrapper.get('[data-dated-preview]').text()).toContain(
+      'Fallback to settings rate',
+    );
+    expect(wrapper.get('[data-dated-preview]').text()).toContain('half-up');
+  });
+});
+
+describe('IndexDataSettings', () => {
+  it('renders gaps and creates a negative IPCA observation', async () => {
+    api.reference.indexObservations.mockResolvedValue({
+      items: [],
+      gaps: {
+        cadence: 'monthly',
+        observedFrom: '2026-01-01',
+        observedTo: '2026-03-01',
+        missing: ['2026-02'],
+      },
+      freshness: {
+        latestObservationDate: '2026-03-01',
+        asOf: '2026-12-19',
+        stale: true,
+      },
+    });
+    const wrapper = await mountSection(IndexDataSettings);
+    await wrapper.get('select').setValue('IPCA');
+    await flushPromises();
+    expect(wrapper.text()).toContain('2026-02');
+    await wrapper.get('[data-action="add-index-observation"]').trigger('click');
+    await wrapper.get('input[type="date"]').setValue('2026-12-01');
+    await wrapper.get('input[type="text"]').setValue('-0.12000000');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.reference.createIndexObservation).toHaveBeenCalledWith({
+      index: 'IPCA',
+      date: '2026-12-01',
+      value: '-0.12000000',
+      source: 'manual',
+    });
+  });
+
+  it('shows inline validation, empty and API error states', async () => {
+    const wrapper = await mountSection(IndexDataSettings);
+    await wrapper.get('[data-action="add-index-observation"]').trigger('click');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+    await wrapper.get('button[aria-label="Close dialog"]').trigger('click');
+    expect(wrapper.text()).toContain('No observations');
+    api.reference.indexObservations.mockRejectedValueOnce(
+      new Error('Unavailable'),
+    );
+    await wrapper.get('select').setValue('IPCA');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Unavailable');
   });
 });
 
@@ -326,7 +500,7 @@ describe('DemoAccountPanel', () => {
 });
 
 describe('WelcomeDialog', () => {
-  it('renders two currency options while onboarding and hides afterwards', async () => {
+  it('renders every currency option while onboarding and hides afterwards', async () => {
     const app = useAppStore();
     app.ready = true;
     app.settings = { ...SETTINGS, onboarded: false };
@@ -338,7 +512,7 @@ describe('WelcomeDialog', () => {
       '[data-dialog="welcome"] [data-field="currency"]',
     );
     const values = [...select.element.options].map((option) => option.value);
-    expect(values).toEqual(['USD', 'BRL']);
+    expect(values).toEqual(['USD', 'BRL', 'JPY']);
 
     app.settings = { ...SETTINGS, onboarded: true };
     await flushPromises();
