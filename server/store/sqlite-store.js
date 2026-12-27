@@ -9,6 +9,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { AppError } from '../errors.js';
 
 const STORE_FILE = 'gold.db';
 const BACKUP_DIRECTORY = 'backups';
@@ -276,6 +277,7 @@ export async function openStore(options = {}) {
     dataDir,
     openDatabase = defaultOpenDatabase,
     now = () => new Date(),
+    bookId = null,
   } = options;
 
   if (typeof dataDir !== 'string' || dataDir.length === 0) {
@@ -391,7 +393,7 @@ export async function openStore(options = {}) {
     if (!existing.some((backup) => backup.day === day)) {
       await mkdir(backupDir, { recursive: true });
       const target = await uniquePath(backupDir, `gold-${day}.db`);
-      database.exec(`VACUUM INTO ${quoteSqlPath(target)}`);
+      writeSnapshotFile(target);
     }
     await pruneDailyBackups(backupDir);
   }
@@ -400,7 +402,60 @@ export async function openStore(options = {}) {
     await mkdir(backupDir, { recursive: true });
     const stamp = localStamp(toDate(now()));
     const target = await uniquePath(backupDir, `pre-${operation}-${stamp}.db`);
+    writeSnapshotFile(target);
+  }
+
+  function writeSnapshotFile(target) {
     database.exec(`VACUUM INTO ${quoteSqlPath(target)}`);
+    if (!bookId) return;
+    const snapshot = new DatabaseSync(target);
+    try {
+      snapshot.exec(
+        'CREATE TABLE IF NOT EXISTS backup_identity (id INTEGER PRIMARY KEY CHECK (id = 1), book_id TEXT NOT NULL)',
+      );
+      snapshot
+        .prepare(
+          'INSERT OR REPLACE INTO backup_identity(id, book_id) VALUES (1, ?)',
+        )
+        .run(bookId);
+    } finally {
+      snapshot.close();
+    }
+  }
+
+  function replaceRows(next, entries, version = null) {
+    const current = statementsFor();
+    transaction(() => {
+      current.clear.run();
+      for (const [key, value] of entries) current.upsert.run(key, value);
+      if (version !== null) {
+        database
+          .prepare(
+            'INSERT INTO store_metadata(id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
+          )
+          .run(version);
+      }
+    });
+    store.data = next;
+    if (version !== null) schemaVersion = version;
+    return store.data;
+  }
+
+  function serializeState(state) {
+    if (state === null || typeof state !== 'object' || Array.isArray(state)) {
+      throw new TypeError('replace requires a state object.');
+    }
+    const next = structuredClone(state);
+    const entries = Object.entries(next).map(([key, value]) => {
+      const serialized = JSON.stringify(value);
+      if (serialized === undefined) {
+        throw new TypeError(
+          `The top-level value for "${key}" is not serializable.`,
+        );
+      }
+      return [key, serialized];
+    });
+    return { next, entries };
   }
 
   const store = {
@@ -475,39 +530,29 @@ export async function openStore(options = {}) {
     },
     replace(state) {
       return enqueue(async () => {
-        if (
-          state === null ||
-          typeof state !== 'object' ||
-          Array.isArray(state)
-        ) {
-          throw new TypeError('replace requires a state object.');
-        }
-
-        const next = structuredClone(state);
-        const entries = [];
-        for (const [key, value] of Object.entries(next)) {
-          const serialized = JSON.stringify(value);
-          if (serialized === undefined) {
-            throw new TypeError(
-              `The top-level value for "${key}" is not serializable.`,
-            );
-          }
-          entries.push([key, serialized]);
-        }
-
+        const { next, entries } = serializeState(state);
         if (hasRows()) {
           await writeSnapshot('import');
         }
-
-        const current = statementsFor();
-        transaction(() => {
-          current.clear.run();
-          for (const [key, value] of entries) {
-            current.upsert.run(key, value);
-          }
-        });
-        store.data = next;
-        return store.data;
+        return replaceRows(next, entries);
+      });
+    },
+    restoreBackup(prepare, version) {
+      return enqueue(async () => {
+        if (!Number.isSafeInteger(version) || version < 1)
+          throw new TypeError('Expected a positive schema version.');
+        // Verification and serialization finish before the recovery copy is made.
+        const { next, entries } = serializeState(await prepare());
+        try {
+          await writeSnapshot('restore');
+        } catch {
+          throw new AppError(
+            'BACKUP_WRITE_FAILED',
+            409,
+            'The recovery backup could not be written. Check disk space and backup permissions. The active book was left unchanged.',
+          );
+        }
+        return replaceRows(next, entries, version);
       });
     },
     close() {

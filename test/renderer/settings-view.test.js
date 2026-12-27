@@ -7,6 +7,9 @@ const api = vi.hoisted(() => ({
   settings: { get: vi.fn(), update: vi.fn() },
   data: {
     info: vi.fn(),
+    backups: vi.fn(),
+    verifyBackup: vi.fn(),
+    restoreBackup: vi.fn(),
     export: vi.fn(),
     import: vi.fn(),
     reset: vi.fn(),
@@ -93,6 +96,7 @@ beforeEach(() => {
     ...partial,
   }));
   api.data.info.mockResolvedValue(DATA_INFO);
+  api.data.backups.mockResolvedValue({ backups: [] });
   api.data.demoProfiles.mockResolvedValue({
     current: 'usd',
     profiles: [

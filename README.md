@@ -206,12 +206,19 @@ Backups are written inside each book's directory, under `backups/`:
   daily backups are kept.
 - **Pre-import**: every replacement (import, demo data, sample data in replace mode) first writes
   `backups/pre-import-YYYYMMDD-HHMMSS.db`.
+- **Pre-restore**: restoring a backup first writes `backups/pre-restore-YYYYMMDD-HHMMSS.db`.
+  Recovery snapshots, including pre-restore and pre-upgrade snapshots, are kept until
+  the user removes them. Daily retention applies only to daily backups.
 - **Corrupt-file recovery**: at startup an unreadable database is moved to
   `backups/corrupt-<timestamp>.db`, and the newest daily backup is copied into its place. If no
   backup exists, an empty database is created.
 
 Settings > Data shows the open book's data directory and available backups, and provides export,
-import, demo account switching, and reset actions. All of them act on the open book only. The
+import, demo account switching, and reset actions. Verify a backup to inspect its record counts,
+then confirm Restore to replace the active book. Gold verifies it again before writing the
+recovery copy and committing the replacement. Older snapshots without a recorded book identity
+cannot be restored from the screen. Keep a copy and use the manual recovery procedure below.
+All actions apply to the open book only. The
 Demo account panel shows the active demo account, if any, with a Switch button for each profile
 and an **Exit demo and start fresh** action.
 

@@ -1,5 +1,10 @@
 import express from 'express';
 import {
+  listBackups,
+  restoreBackup,
+  verifyBackup,
+} from '../services/backups.js';
+import {
   archiveCategory,
   createCategory,
   deleteCategory,
@@ -63,6 +68,20 @@ export function createMetaRouter({ store, now = () => new Date() }) {
 
   router.get('/data/info', async (req, res) => {
     res.status(200).json(await dataInfo({ store }));
+  });
+
+  router.get('/data/backups', async (req, res) => {
+    res.status(200).json(await listBackups({ store }));
+  });
+
+  router.post('/data/backups/:id/verify', async (req, res) => {
+    res.status(200).json(await verifyBackup({ store }, req.params.id));
+  });
+
+  router.post('/data/backups/:id/restore', async (req, res) => {
+    res
+      .status(200)
+      .json(await restoreBackup({ store }, req.params.id, req.body));
   });
 
   router.post('/data/reset', async (req, res) => {

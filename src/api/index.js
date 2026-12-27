@@ -331,6 +331,14 @@ export const api = {
     export: () => request('/api/export'),
     import: (body) => request('/api/import', { method: 'POST', body }),
     info: () => request('/api/data/info'),
+    backups: () => request('/api/data/backups'),
+    verifyBackup: (id) =>
+      request(`/api/data/backups/${segment(id)}/verify`, { method: 'POST' }),
+    restoreBackup: (id) =>
+      request(`/api/data/backups/${segment(id)}/restore`, {
+        method: 'POST',
+        body: { confirm: true },
+      }),
     reset: () => request('/api/data/reset', { method: 'POST' }),
     demo: (profile) =>
       profile === undefined

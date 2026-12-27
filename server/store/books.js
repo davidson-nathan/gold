@@ -181,7 +181,7 @@ export function createBookManager({
     let store;
     try {
       try {
-        store = await openStore({ dataDir: directory, now });
+        store = await openStore({ dataDir: directory, now, bookId: id });
       } catch {
         throw new AppError(
           'BOOK_OPEN_FAILED',
@@ -272,6 +272,27 @@ export function createBookManager({
         return result;
       });
     },
+    withActive(operation) {
+      return enqueue(state, () => operation(requireActive(), state.activeId));
+    },
+    restoreBackup(prepare, version) {
+      return enqueue(state, async () => {
+        const store = requireActive();
+        const id = state.activeId;
+        const result = await store.restoreBackup(
+          () => prepare(store, id),
+          version,
+        );
+        try {
+          await refreshActiveCurrencies(store, id);
+          return { result, metadataWarning: false };
+        } catch {
+          // The database has committed. Opening the book refreshes its metadata.
+          state.entries = null;
+          return { result, metadataWarning: true };
+        }
+      });
+    },
     list() {
       return refreshEntries().then((books) => ({
         activeId: state.activeId,
@@ -342,7 +363,7 @@ export function createBookManager({
           source.type === 'empty' ? currency : stateData.settings.currency;
         validateStore(stateData);
         await mkdir(directory, { recursive: true });
-        const store = await openStore({ dataDir: directory, now });
+        const store = await openStore({ dataDir: directory, now, bookId: id });
         let registryPersisted = false;
         try {
           await store.commitSchema(stateData, STORE_VERSION, { backup: false });
@@ -431,7 +452,11 @@ export function createBookManager({
         } catch {
           throw notFound(`Book not found: ${id}.`);
         }
-        const temporaryStore = await openStore({ dataDir: directory, now });
+        const temporaryStore = await openStore({
+          dataDir: directory,
+          now,
+          bookId: id,
+        });
         try {
           await initializeStore(temporaryStore);
           const exportsDir = resolve(dataDir, EXPORT_DIRECTORY);

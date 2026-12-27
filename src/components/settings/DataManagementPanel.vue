@@ -9,6 +9,7 @@ import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import Icon from '../ui/Icon.vue';
+import BackupsPanel from './BackupsPanel.vue';
 
 /** Human labels of the collections counted in an import summary. */
 const COLLECTION_LABELS = Object.freeze({
@@ -318,7 +319,7 @@ async function resetAll() {
           </Button>
         </div>
 
-        <!-- Insertion point: additional data panels mount here. -->
+        <BackupsPanel @restored="reloadInfo" />
       </div>
     </Card>
 
