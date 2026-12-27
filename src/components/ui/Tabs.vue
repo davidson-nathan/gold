@@ -159,18 +159,19 @@ function onKeydown(event) {
 <style scoped>
 .tabs {
   display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  min-width: 0;
   border-bottom: 1px solid var(--border);
 }
 
 .tab {
   flex: none;
   display: inline-flex;
-  gap: var(--space-2);
+  gap: 6px;
   align-items: center;
-  padding: var(--space-2) var(--space-3);
-  margin-bottom: -1px;
+  padding: var(--space-2);
+  margin-bottom: 0;
   color: var(--text-muted);
   font-weight: 600;
   white-space: nowrap;

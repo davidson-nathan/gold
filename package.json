@@ -10,6 +10,7 @@
     "url": "git+https://github.com/davidson-nathan/gold.git"
   },
   "productName": "Gold",
+  "desktopName": "gold.desktop",
   "type": "module",
   "main": "electron/main.js",
   "engines": {

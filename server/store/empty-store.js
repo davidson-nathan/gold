@@ -1,6 +1,7 @@
 import { defaultCategories } from './default-categories.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
+  bookType: 'personal',
   currency: 'USD',
   locale: 'en-US',
   theme: 'system',
@@ -21,6 +22,7 @@ export function createEmptyStore() {
       ...DEFAULT_SETTINGS,
       fxRates: { ...DEFAULT_SETTINGS.fxRates },
     },
+    business: null,
     categories: defaultCategories(),
     accounts: [],
     cardReductionPlans: [],

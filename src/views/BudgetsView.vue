@@ -678,7 +678,7 @@ onMounted(async () => {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -755,17 +755,5 @@ onMounted(async () => {
 .unbudgeted-spent {
   font-weight: 600;
   white-space: nowrap;
-}
-
-@media (max-width: 1160px) {
-  .summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 584px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

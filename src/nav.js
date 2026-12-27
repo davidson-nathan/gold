@@ -42,3 +42,23 @@ export function addNavEntry(entry) {
   navItems.push(entry);
   return entry;
 }
+
+export const businessNavItems = [
+  { label: 'Business home', icon: 'layout-dashboard', route: '/business/home' },
+  { label: 'Sales', icon: 'receipt-text', route: '/business/sales' },
+  { label: 'Expenses and bills', icon: 'arrow-down', route: '/business/bills' },
+  {
+    label: 'Customers and vendors',
+    icon: 'briefcase',
+    route: '/business/contacts',
+  },
+  { label: 'Accounts', icon: 'wallet', route: '/business/accounts' },
+  { label: 'Journal', icon: 'file-text', route: '/business/journal' },
+  {
+    label: 'Reconciliation',
+    icon: 'credit-card',
+    route: '/business/reconciliation',
+  },
+  { label: 'Reports', icon: 'chart-pie', route: '/business/reports' },
+  { label: 'Business settings', icon: 'settings', route: '/business/settings' },
+];

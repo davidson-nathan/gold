@@ -193,7 +193,7 @@ onMounted(() => {
             :currency="currency"
             :locale="app.locale"
             label="Projected liquid balance"
-            height="100%"
+            height="var(--chart-height, 260px)"
           />
         </div>
       </Card>
@@ -214,13 +214,13 @@ onMounted(() => {
             :currency="selectedCurrency"
             :locale="app.locale"
             :label="`${selectedAccount.name} projected balance`"
-            height="100%"
+            height="var(--chart-height, 260px)"
           />
         </div>
       </Card>
 
       <Card title="Upcoming flows" subtitle="Projected items in this horizon">
-        <div class="table-scroll">
+        <div class="table-scroll compact-table">
           <table>
             <thead>
               <tr>
@@ -237,12 +237,12 @@ onMounted(() => {
                 :key="`${flow.date}-${flow.name}-${index}`"
               >
                 <td>{{ flow.date }}</td>
-                <td>{{ flow.name }}</td>
-                <td>{{ flow.accountName }}</td>
-                <td class="numeric">
+                <td data-label="Flow">{{ flow.name }}</td>
+                <td data-label="Account">{{ flow.accountName }}</td>
+                <td class="numeric" data-label="Amount">
                   {{ money(flow.amount ?? 0, flow.currency) }}
                 </td>
-                <td>
+                <td data-label="Status">
                   <div class="flow-badges">
                     <Badge v-if="flow.overdue" tone="danger"> Overdue </Badge>
                     <Badge v-if="flow.estimated" tone="warning">Estimate</Badge>
@@ -267,7 +267,7 @@ onMounted(() => {
         title="Month ends"
         subtitle="Projected liquid balance at each month end"
       >
-        <div class="table-scroll">
+        <div class="table-scroll compact-table">
           <table>
             <thead>
               <tr>
@@ -279,8 +279,8 @@ onMounted(() => {
             <tbody>
               <tr v-for="entry in monthEnds" :key="entry.month">
                 <td>{{ entry.month }}</td>
-                <td>{{ entry.date }}</td>
-                <td class="numeric">
+                <td data-label="Date">{{ entry.date }}</td>
+                <td class="numeric" data-label="Liquid balance">
                   {{ money(entry.balance ?? 0, currency) }}
                 </td>
               </tr>
@@ -350,12 +350,12 @@ onMounted(() => {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
 .chart-frame {
-  height: 280px;
+  --chart-height: 280px;
 }
 
 .table-scroll {
@@ -399,17 +399,5 @@ td.numeric {
 
 .assumption-note {
   font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  .summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 460px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

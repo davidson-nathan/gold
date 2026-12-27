@@ -3,6 +3,7 @@ import { validationError } from '../errors.js';
 import { methodNotAllowedHandler } from '../middleware/errors.js';
 import { validate } from '../validation.js';
 import { DEFAULT_SETTINGS } from '../store/empty-store.js';
+import { BUSINESS_TEMPLATES } from '../domain/business/templates.js';
 import { SAMPLE_IDS } from '../store/schema.js';
 import { pickPreferences } from '../store/device-preferences.js';
 
@@ -27,6 +28,11 @@ const CREATE_SCHEMA = Object.freeze({
   name: { ...BOOK_FIELDS.name, required: false },
   color: { ...BOOK_FIELDS.color, required: false },
   currency: { ...BOOK_FIELDS.currency, required: false },
+  example: { type: 'boolean' },
+  bookType: { type: 'string', enum: ['personal', 'business'] },
+  templateId: { type: 'string', enum: BUSINESS_TEMPLATES.map((t) => t.id) },
+  financialYearStart: { type: 'string', maxLength: 5 },
+  openingDate: { type: 'date' },
   source: {
     type: 'object',
     required: true,

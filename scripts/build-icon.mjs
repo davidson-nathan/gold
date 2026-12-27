@@ -131,7 +131,9 @@ function encodePng(pixels) {
   ]);
 }
 
-const target = fileURLToPath(new URL('../src/assets/icons/brand/icon.png', import.meta.url));
+const target = fileURLToPath(
+  new URL('../src/assets/icons/brand/icon.png', import.meta.url),
+);
 mkdirSync(dirname(target), { recursive: true });
 const png = encodePng(renderPixels());
 writeFileSync(target, png);

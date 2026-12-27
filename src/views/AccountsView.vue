@@ -634,6 +634,39 @@ async function onSaved(result) {
   white-space: nowrap;
 }
 
+@media (max-width: 600px) {
+  .account-row {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    align-items: start;
+  }
+
+  .account-icon {
+    grid-row: 1 / 3;
+  }
+
+  .account-balances {
+    grid-row: 2;
+    grid-column: 2;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .account-row > .dropdown {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .account-balance,
+  .account-sub,
+  .account-base,
+  .account-meta {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 .archived-section {
   padding: var(--space-3) var(--space-4);
   background: var(--surface);

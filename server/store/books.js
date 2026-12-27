@@ -10,6 +10,9 @@ import {
 } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
+import { seedBusinessExample } from '../services/business/commands.js';
+import { readStoredRows } from './business-sqlite.js';
+import { createBusiness } from '../domain/business/templates.js';
 import { today } from '../domain/dates.js';
 import { AppError, bookClosed, notFound, validationError } from '../errors.js';
 import { postDue } from '../services/recurring.js';
@@ -72,7 +75,11 @@ function currenciesFor(data) {
 }
 
 function entryFrom(data, meta) {
-  return { ...meta, currencies: currenciesFor(data) };
+  return {
+    ...meta,
+    bookType: data.settings.bookType ?? 'personal',
+    currencies: currenciesFor(data),
+  };
 }
 
 function enqueue(state, operation) {
@@ -189,8 +196,15 @@ export function createBookManager({
     const directory = bookDirectory(dataDir, id);
     const meta = await readBookMeta(directory);
     const currencies = currenciesFor(store.data);
-    if (JSON.stringify(meta.currencies) !== JSON.stringify(currencies)) {
-      await writeBookMeta(directory, { ...meta, currencies });
+    if (
+      JSON.stringify(meta.currencies) !== JSON.stringify(currencies) ||
+      meta.bookType !== (store.data.settings.bookType ?? 'personal')
+    ) {
+      await writeBookMeta(directory, {
+        ...meta,
+        currencies,
+        bookType: store.data.settings.bookType ?? 'personal',
+      });
       state.entries = null;
     }
   }
@@ -250,6 +264,7 @@ export function createBookManager({
       const updatedMeta = {
         ...currentMeta,
         currencies: currenciesFor(store.data),
+        bookType: store.data.settings.bookType ?? 'personal',
       };
       await writeBookMeta(directory, updatedMeta);
       await closeActive();
@@ -412,6 +427,9 @@ export function createBookManager({
             { field: 'source.sampleId', message: 'Unknown sample book.' },
           ]);
         }
+        if (options.bookType === 'business' && source.type !== 'empty') {
+          throw validationError('Business books must start empty.');
+        }
         const id = randomUUID();
         const directory = join(dataDir, BOOKS_DIRECTORY, id);
         const settings = state.active?.data.settings;
@@ -432,10 +450,21 @@ export function createBookManager({
           stateData = createEmptyStore();
           stateData.settings.currency = currency;
           stateData.settings.onboarded = true;
+          if (options.bookType === 'business') {
+            stateData.settings.bookType = 'business';
+            stateData.business = createBusiness({
+              name: options.name ?? 'Business',
+              templateId: options.templateId,
+              financialYearStart: options.financialYearStart,
+              openingDate: options.openingDate ?? today(now()),
+            });
+          }
         }
         if (device) Object.assign(stateData.settings, device);
         stateData.settings.currency =
           source.type === 'empty' ? currency : stateData.settings.currency;
+        if (options.bookType === 'business' && options.example)
+          await seedBusinessExample(stateData, now);
         validateStore(stateData);
         await mkdir(directory, { recursive: true });
         const store = await openStore({ dataDir: directory, now, bookId: id });
@@ -449,6 +478,7 @@ export function createBookManager({
               options.name ?? (sampleId ? SAMPLE_NAMES[sampleId] : 'New book'),
             color: options.color ?? '#c99a2e',
             sampleId,
+            bookType: stateData.settings.bookType ?? 'personal',
             createdAt: (time instanceof Date
               ? time
               : new Date(time)
@@ -645,12 +675,7 @@ export function createBookManager({
             database
               .prepare('SELECT version FROM store_metadata WHERE id = 1')
               .get()?.version ?? LEGACY_STORE_VERSION;
-          const data = Object.fromEntries(
-            database
-              .prepare('SELECT key, value FROM store_entries')
-              .all()
-              .map(({ key, value }) => [key, JSON.parse(value)]),
-          );
+          const data = readStoredRows(database);
           migrateStore(data, version);
         } finally {
           database.close();

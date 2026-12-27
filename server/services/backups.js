@@ -1,3 +1,4 @@
+import { readStoredRows } from '../store/business-sqlite.js';
 import { createHmac, randomBytes } from 'node:crypto';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -132,14 +133,7 @@ function readBackup(file, bookId) {
           .prepare('SELECT version FROM store_metadata WHERE id = 1')
           .get()?.version ?? LEGACY_STORE_VERSION)
       : LEGACY_STORE_VERSION;
-    const rows = database.prepare('SELECT key, value FROM store_entries').all();
-    const data = Object.fromEntries(
-      rows.map(({ key, value }) => {
-        if (typeof key !== 'string' || typeof value !== 'string')
-          throw backupError('The backup contains an invalid entry.');
-        return [key, JSON.parse(value)];
-      }),
-    );
+    const data = readStoredRows(database);
     return migrateStore(data, version);
   } catch (error) {
     if (error instanceof AppError) throw error;

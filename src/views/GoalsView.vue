@@ -350,8 +350,8 @@ onMounted(async () => {
 
 .tabs {
   display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
   border-bottom: 1px solid var(--border);
 }
 

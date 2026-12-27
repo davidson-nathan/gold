@@ -8,6 +8,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import {
   BOOK_META_CORRUPT_PATTERN,
@@ -122,6 +123,23 @@ async function moveCorruptFile(file, prefix, now) {
   return destination;
 }
 
+// Read only the identity setting when reconstructing a missing metadata cache.
+function recoveredType(directory) {
+  let db;
+  try {
+    db = new DatabaseSync(join(directory, DB_FILE), { readOnly: true });
+    const row = db
+      .prepare("SELECT value FROM store_entries WHERE key = 'settings'")
+      .get();
+    const settings = JSON.parse(row?.value ?? '{}');
+    return settings.bookType === 'business' ? 'business' : 'personal';
+  } catch {
+    return 'personal';
+  } finally {
+    db?.close();
+  }
+}
+
 async function inspectBook({ directory, id, name, now, root }) {
   const database = join(directory, DB_FILE);
   if (!(await exists(database))) return null;
@@ -135,7 +153,10 @@ async function inspectBook({ directory, id, name, now, root }) {
     if (await exists(metaFile)) {
       await moveCorruptFile(metaFile, 'book-meta', now());
     }
-    meta = createRecoveredBookMeta(id, now);
+    meta = {
+      ...createRecoveredBookMeta(id, now),
+      bookType: recoveredType(directory),
+    };
     if (root) meta.name = name;
     await writeBookMeta(directory, meta);
   }
@@ -330,7 +351,10 @@ export async function listRecoveredBooks({ dataDir, now = () => new Date() }) {
     try {
       books.push(await readBookMeta(directory));
     } catch {
-      const meta = createRecoveredBookMeta(id, now);
+      const meta = {
+        ...createRecoveredBookMeta(id, now),
+        bookType: recoveredType(directory),
+      };
       await writeBookMeta(directory, meta);
       books.push(meta);
     }

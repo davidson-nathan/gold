@@ -2,6 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { today } from '../domain/dates.js';
 import { AppError } from '../errors.js';
+import { createBusiness } from '../domain/business/templates.js';
 import { createEmptyStore } from '../store/empty-store.js';
 import { migrateStore, STORE_VERSION } from '../store/migrations.js';
 import {
@@ -14,7 +15,7 @@ import { createDemoData } from '../store/seed.js';
 import { validate } from '../validation.js';
 
 // Export envelope versions are independent of SQLite storage versions.
-export const EXPORT_SCHEMA_VERSION = 10;
+export const EXPORT_SCHEMA_VERSION = 11;
 const EXPORT_STORE_VERSIONS = new Map([
   [1, 1],
   [2, 2],
@@ -26,6 +27,7 @@ const EXPORT_STORE_VERSIONS = new Map([
   [8, 8],
   [9, 9],
   [10, 10],
+  [11, 11],
 ]);
 const COUNTED_COLLECTIONS = Object.freeze([
   'categories',
@@ -120,6 +122,11 @@ export async function importData({ store }, payload) {
   }
 
   const data = migrateStore(payload.data, storeVersion);
+  if (
+    (data.settings.bookType ?? 'personal') !==
+    (store.data?.settings?.bookType ?? 'personal')
+  )
+    throw unprocessable('Import a backup of the same book type.');
   const result = await store.replace(data, {
     operation: 'import',
     validate: validateStore,
@@ -192,6 +199,16 @@ export async function resetData({ store }) {
         onboarded: false,
         demoProfile: null,
       };
+      if (draft.settings.bookType === 'business') {
+        const { name, templateId, openingDate, financialYearStart } =
+          draft.business;
+        state.business = createBusiness({
+          name,
+          templateId,
+          openingDate,
+          financialYearStart,
+        });
+      }
       return state;
     },
     { operation: 'reset', validate: validateStore, version: STORE_VERSION },
@@ -212,6 +229,8 @@ export async function loadDemoData(
   { store, now = () => new Date() },
   body = {},
 ) {
+  if (store.data.settings.bookType === 'business')
+    throw unprocessable('Personal samples cannot replace a business book.');
   const { profile = 'usd' } = validate(body ?? {}, {
     profile: { type: 'string', enum: DEMO_PROFILE_IDS },
   });

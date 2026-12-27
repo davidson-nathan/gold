@@ -57,10 +57,10 @@ function select(option) {
 <style scoped>
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
   max-width: 100%;
   gap: 2px;
   padding: 2px;
-  overflow-x: auto;
   background: var(--surface-2);
   border-radius: var(--radius-s);
 }
@@ -86,7 +86,7 @@ function select(option) {
 
 .segment:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .segment[aria-pressed='true'] {

@@ -815,7 +815,7 @@ async function exportInvestments() {
         <Card title="Activity ledger" subtitle="The 50 newest activities">
           <div
             v-if="activityItems.length > 0"
-            class="activity-table-wrap"
+            class="activity-table-wrap compact-table-wide"
             data-hscroll
           >
             <table class="activity-table">
@@ -838,7 +838,7 @@ async function exportInvestments() {
                   :data-activity-id="activity.id"
                 >
                   <td class="activity-date">{{ formatDate(activity.date) }}</td>
-                  <td>
+                  <td data-label="Holding">
                     <span class="activity-symbol">
                       {{ activity.holdingSymbol ?? 'Unknown' }}
                     </span>
@@ -849,22 +849,24 @@ async function exportInvestments() {
                       {{ activity.holdingName }}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Side">
                     <Badge :tone="activity.type === 'buy' ? 'info' : 'warning'">
                       {{ activity.type === 'buy' ? 'Buy' : 'Sell' }}
                     </Badge>
                   </td>
-                  <td class="numeric">{{ activity.quantity }}</td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Quantity">
+                    {{ activity.quantity }}
+                  </td>
+                  <td class="numeric" data-label="Price">
                     {{ money(activity.price, activity.currency) }}
                   </td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Fee">
                     {{ money(activity.fee, activity.currency) }}
                   </td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Amount">
                     {{ money(activity.amount, activity.currency) }}
                   </td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Realized gain">
                     {{
                       activity.realizedGain === null ||
                       activity.realizedGain === undefined
@@ -1005,7 +1007,7 @@ async function exportInvestments() {
 
 .summary-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -1085,7 +1087,7 @@ async function exportInvestments() {
 }
 
 .activity-table {
-  min-width: 720px;
+  width: 100%;
 }
 
 .investment-chart-scroll {
@@ -1121,18 +1123,6 @@ async function exportInvestments() {
 .form-error {
   color: var(--danger);
   font-size: 12px;
-}
-
-@media (max-width: 1160px) {
-  .summary-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 584px) {
-  .summary-strip {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 964px) {

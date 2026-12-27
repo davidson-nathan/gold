@@ -1,3 +1,4 @@
+import { AppError } from '../errors.js';
 import { validateFxRates } from '../domain/money.js';
 import { SETTINGS_SCHEMA, validateSettings } from '../store/schema.js';
 import { validate } from '../validation.js';
@@ -45,10 +46,23 @@ export async function updateSettings({ store }, patch) {
   const settingsPatch =
     typeof patch === 'object' && patch !== null && !Array.isArray(patch)
       ? Object.fromEntries(
-          Object.entries(patch).filter(([key]) => key !== 'demoProfile'),
+          Object.entries(patch).filter(
+            ([key]) => !['demoProfile', 'bookType'].includes(key),
+          ),
         )
       : (patch ?? {});
   const changes = validate(settingsPatch, PARTIAL_SETTINGS_SCHEMA);
+  if (
+    store.data.settings.bookType === 'business' &&
+    changes.currency &&
+    changes.currency !== store.data.settings.currency
+  ) {
+    throw new AppError(
+      'BUSINESS_CONFLICT',
+      409,
+      'Business accounting currency cannot be changed.',
+    );
+  }
   const deviceChanges = Object.fromEntries(
     Object.entries(changes).filter(([key]) => DEVICE_FIELDS.includes(key)),
   );

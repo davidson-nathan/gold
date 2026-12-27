@@ -180,7 +180,7 @@ const achievedCount = computed(
 
 .summary-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -250,11 +250,5 @@ const achievedCount = computed(
 .archived-amount {
   font-size: 12px;
   white-space: nowrap;
-}
-
-@media (max-width: 720px) {
-  .summary-strip {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

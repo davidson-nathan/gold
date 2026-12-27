@@ -323,8 +323,8 @@ describe('icon registry', () => {
   });
 
   it('keeps every vendored file parseable and script free', () => {
-    const vendored = walk(join(ROOT, 'src/assets/icons')).filter((file) =>
-      file.endsWith('.svg'),
+    const vendored = walk(join(ROOT, 'src/assets/icons')).filter(
+      (file) => file.endsWith('.svg') && !file.includes('/brand/'),
     );
     expect(vendored).toHaveLength(Object.keys(iconFiles).length);
 

@@ -529,6 +529,7 @@ function createBuilder(today, seed) {
   function finish(baseCurrency) {
     return {
       settings: {
+        bookType: 'personal',
         currency: baseCurrency,
         fxRates: { USD: 1, BRL: 5.4, JPY: 150 },
         locale: 'en-US',
@@ -537,6 +538,7 @@ function createBuilder(today, seed) {
         firstDayOfWeek: 0,
         onboarded: true,
       },
+      business: null,
       categories,
       accounts,
       transactions,

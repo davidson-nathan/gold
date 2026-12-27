@@ -363,7 +363,7 @@ describe('financial scenarios', () => {
   it('upgrades version nine books without changing the source', () => {
     const data = createEmptyStore();
     delete data.financialScenarios;
-    assert.equal(STORE_VERSION, 10);
+    assert.equal(STORE_VERSION, 11);
     assert.deepEqual(migrateStore(data, 9).financialScenarios, []);
     assert.equal(data.financialScenarios, undefined);
   });

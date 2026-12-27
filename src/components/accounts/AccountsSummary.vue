@@ -90,7 +90,7 @@ onMounted(reload);
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -150,11 +150,5 @@ onMounted(reload);
 
 .summary-currency-code {
   font-weight: 600;
-}
-
-@media (max-width: 720px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

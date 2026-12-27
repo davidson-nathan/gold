@@ -81,7 +81,7 @@ function onMenu(action, holding) {
 </script>
 
 <template>
-  <div class="holding-table-wrap" data-hscroll>
+  <div class="holding-table-wrap compact-table-wide" data-hscroll>
     <table class="holding-table">
       <thead>
         <tr>
@@ -106,8 +106,8 @@ function onMenu(action, holding) {
             <span class="holding-symbol">{{ holding.symbol }}</span>
             <span class="holding-currency muted">{{ holding.currency }}</span>
           </td>
-          <td class="holding-name">{{ holding.name }}</td>
-          <td>
+          <td class="holding-name" data-label="Name">{{ holding.name }}</td>
+          <td data-label="Asset class">
             <Badge tone="neutral">
               {{ assetClassLabel(holding.assetClass) }}
             </Badge>
@@ -126,8 +126,8 @@ function onMenu(action, holding) {
               }}</span>
             </span>
           </td>
-          <td class="numeric">{{ holding.quantity }}</td>
-          <td class="numeric">
+          <td class="numeric" data-label="Quantity">{{ holding.quantity }}</td>
+          <td class="numeric" data-label="Price">
             <button
               type="button"
               class="price-button"
@@ -138,18 +138,25 @@ function onMenu(action, holding) {
               {{ money(holding.price, holding.currency) }}
             </button>
           </td>
-          <td class="numeric">{{ money(holding.value, holding.currency) }}</td>
-          <td class="numeric" :class="gainClass(holding.gain)">
+          <td class="numeric" data-label="Value">
+            {{ money(holding.value, holding.currency) }}
+          </td>
+          <td
+            class="numeric"
+            data-label="Gain"
+            :class="gainClass(holding.gain)"
+          >
             {{ signed(holding.gain, holding.currency) }}
           </td>
-          <td class="weight-cell">
+          <td class="weight-cell" data-label="Weight">
             <ProgressBar
               :value="weightPercent(holding.weight)"
               :label="`${holding.symbol} weight`"
             />
           </td>
-          <td>
+          <td data-label="Actions">
             <DropdownMenu
+              floating
               :items="MENU_ITEMS"
               :label="`Actions for ${holding.symbol}`"
               @select="onMenu($event, holding)"
@@ -172,8 +179,9 @@ function onMenu(action, holding) {
   overflow-x: auto;
 }
 
-.holding-table {
-  min-width: 760px;
+.holding-table th,
+.holding-table td {
+  padding: var(--space-2) var(--space-1);
 }
 
 .holding-symbol {
@@ -232,6 +240,14 @@ function onMenu(action, holding) {
 }
 
 .weight-cell {
-  min-width: 140px;
+  min-width: 80px;
+}
+
+@container (max-width: 680px) {
+  .holding-name {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+  }
 }
 </style>

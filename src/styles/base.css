@@ -4,6 +4,12 @@
   box-sizing: border-box;
 }
 
+/* Keep necessary table and dialog scrolling legible in both themes. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-muted) var(--surface-2);
+}
+
 html,
 body,
 #app {
@@ -11,7 +17,7 @@ body,
 }
 
 body {
-  min-width: 320px;
+  min-width: 0;
   margin: 0;
   background-color: var(--bg);
   color: var(--text);
@@ -238,6 +244,113 @@ hr {
   padding: var(--layout-gutter);
 }
 
+.view-header > *,
+.view-actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.view-header h2,
+.view-header p {
+  overflow-wrap: anywhere;
+}
+
+.stack,
+.grid,
+.cluster,
+.card,
+.card-body,
+.field {
+  min-width: 0;
+}
+
+.field > input,
+.field > select,
+.field > textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Preserve local scrolling for wide tables while containing it in the layout. */
+[data-hscroll] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.compact-table,
+.compact-table-wide {
+  position: relative;
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .compact-table table,
+  .compact-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .compact-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .compact-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .compact-table td {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    border: 0;
+  }
+
+  .compact-table tbody th,
+  .compact-table tbody td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .compact-table tbody th {
+    padding: 0;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: normal;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .compact-table td.share-cell {
+    width: auto;
+  }
+
+  .compact-table td > .badge {
+    align-self: flex-start;
+  }
+
+  .compact-table td[data-label]::before {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    content: attr(data-label);
+  }
+
+  .compact-table table td.numeric {
+    white-space: normal;
+  }
+}
+
 .stack {
   display: flex;
   flex-direction: column;
@@ -255,6 +368,89 @@ hr {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: var(--grid-gap, var(--space-4));
+}
+
+@container (max-width: 680px) {
+  .compact-table-wide table,
+  .compact-table-wide tbody,
+  .compact-table-wide tfoot {
+    display: block;
+    width: 100%;
+  }
+
+  .compact-table-wide thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .compact-table-wide tbody tr,
+  .compact-table-wide tfoot tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .compact-table-wide td {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    border: 0;
+  }
+
+  .compact-table-wide tbody th,
+  .compact-table-wide tfoot th,
+  .compact-table-wide tbody td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .compact-table-wide tbody th,
+  .compact-table-wide tfoot th {
+    padding: 0;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: normal;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .compact-table-wide td.share-cell {
+    width: auto;
+  }
+
+  .compact-table-wide td > .badge {
+    align-self: flex-start;
+  }
+
+  .compact-table-wide td[data-label]::before {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    content: attr(data-label);
+  }
+
+  .compact-table-wide table td.numeric {
+    white-space: normal;
+  }
+
+  .compact-table-wide table td.action-cell,
+  .compact-table-wide table td.row-actions {
+    width: auto;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .compact-table-wide tfoot td:empty {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

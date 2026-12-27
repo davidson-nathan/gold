@@ -88,8 +88,13 @@ export const useBooksStore = defineStore('books', () => {
     const reference = useReferenceStore();
     await app.reloadSettings();
     app.applyAppearance();
-    await reference.refresh();
-    await router.push('/dashboard');
+    if (entry?.bookType === 'business') {
+      reference.$patch({ accounts: [], categories: [], loaded: false });
+      await router.push('/business/home');
+    } else {
+      await reference.refresh();
+      await router.push('/dashboard');
+    }
     return entry;
   }
 

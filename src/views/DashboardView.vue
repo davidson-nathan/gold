@@ -324,7 +324,7 @@ async function skip(ruleId) {
 
 .stat-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -432,12 +432,7 @@ async function skip(ruleId) {
   color: var(--transfer);
 }
 
-/* Four stat cards stay on one row, wrap to an even two by two, then stack. */
 @media (max-width: 1160px) {
-  .stat-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .dashboard-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -450,18 +445,8 @@ async function skip(ruleId) {
 }
 
 @media (min-width: 1120px) and (max-width: 1160px) {
-  .stat-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
   .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 584px) {
-  .stat-row {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

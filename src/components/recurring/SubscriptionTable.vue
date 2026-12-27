@@ -189,7 +189,7 @@ function onMenu(rule, action) {
       </template>
     </EmptyState>
 
-    <div v-else class="table-scroll" data-hscroll>
+    <div v-else class="table-scroll compact-table-wide" data-hscroll>
       <table>
         <caption class="sr-only">
           Subscriptions with their cycle, next due date and monthly cost
@@ -219,14 +219,18 @@ function onMenu(rule, action) {
                 <Badge v-if="!row.rule.active" tone="neutral">Paused</Badge>
               </span>
             </td>
-            <td class="numeric">
+            <td class="numeric" data-label="Amount">
               {{ money(row.rule.amount, row.rule.currency) }}
             </td>
-            <td>{{ cycleLabel(row.rule) }}</td>
-            <td>{{ row.rule.nextDue ? formatDate(row.rule.nextDue) : '-' }}</td>
-            <td>{{ categoryName(row.rule.categoryId) }}</td>
-            <td>{{ accountName(row.rule.accountId) }}</td>
-            <td class="numeric">
+            <td data-label="Cycle">{{ cycleLabel(row.rule) }}</td>
+            <td data-label="Next due">
+              {{ row.rule.nextDue ? formatDate(row.rule.nextDue) : '-' }}
+            </td>
+            <td data-label="Category">
+              {{ categoryName(row.rule.categoryId) }}
+            </td>
+            <td data-label="Account">{{ accountName(row.rule.accountId) }}</td>
+            <td class="numeric" data-label="Per month">
               {{
                 money(
                   row.rule.monthlyEquivalent ?? row.rule.amount,
@@ -234,7 +238,7 @@ function onMenu(rule, action) {
                 )
               }}
             </td>
-            <td>
+            <td data-label="Price change">
               <Badge
                 v-if="row.change"
                 :tone="row.change.direction === 'up' ? 'warning' : 'success'"
@@ -244,8 +248,9 @@ function onMenu(rule, action) {
               </Badge>
               <span v-else class="muted">-</span>
             </td>
-            <td class="action-cell">
+            <td class="action-cell" data-label="Actions">
               <DropdownMenu
+                floating
                 :items="menuFor(row.rule)"
                 :label="`Actions for ${row.rule.name}`"
                 @select="onMenu(row.rule, $event)"
@@ -290,7 +295,7 @@ function onMenu(rule, action) {
 }
 
 .table-scroll table {
-  min-width: 900px;
+  width: 100%;
 }
 
 .name-cell {

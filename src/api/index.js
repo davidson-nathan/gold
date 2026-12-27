@@ -84,6 +84,19 @@ function remove(path) {
 export const api = {
   health: () => request('/api/health'),
 
+  business: {
+    get: () => read('/api/business'),
+    templates: () => read('/api/business/templates'),
+    records: (collection, query) =>
+      read('/api/business/records/' + segment(collection), query),
+    journal: (id) => read('/api/business/journal/' + segment(id)),
+    report: (query) => read('/api/business/report', query),
+    reconciliation: (query) =>
+      read('/api/business/reconciliation-preview', query),
+    action: (body) => create('/api/business/actions', body),
+    preview: (body) => create('/api/business/preview', body),
+  },
+
   settings: {
     get: () => request('/api/settings'),
     update: (body) => update('/api/settings', body),

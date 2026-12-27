@@ -8,7 +8,8 @@ For practical workflows, see [Using Gold day to day](app-workflows.md),
 [Budgeting and cash flow](budgeting-and-cash-flow.md),
 [Savings planning](savings-planning.md), [Debt payoff](debt-payoff.md),
 [Investing with Gold](investing-with-gold.md) and
-[Financial review](financial-review.md).
+[Financial review](financial-review.md). For business books, see
+[Business bookkeeping](business-bookkeeping.md).
 
 ## Install and start
 
@@ -35,6 +36,9 @@ after replacing `FILE.deb` with its filename.
 ## Create and switch books
 
 On the Books screen, choose **New book**, enter a name and choose a currency.
+Choose Personal or Business. Business books use a separate bookkeeping workspace
+and require an opening date, financial year start and template. Book type and
+the business accounting currency cannot be changed after creation.
 Start empty for default categories, or copy a sample to explore with example
 data. Sample copies retain their base currency. Select **Enter** to open the
 book. Use the sidebar book switcher to change books or close the current one.

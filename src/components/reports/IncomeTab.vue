@@ -246,7 +246,7 @@ onMounted(async () => {
           >
             <div
               v-if="latestSources.length > 0"
-              class="table-scroll"
+              class="table-scroll compact-table"
               data-hscroll
             >
               <table class="data-table">
@@ -264,12 +264,18 @@ onMounted(async () => {
                     :key="source.categoryId"
                     :data-income-source="source.categoryId"
                   >
-                    <td class="row-name">{{ source.name }}</td>
-                    <td class="numeric">
+                    <td class="row-name" data-label="Source">
+                      {{ source.name }}
+                    </td>
+                    <td class="numeric" data-label="Amount">
                       {{ money(source.amount, currency) }}
                     </td>
-                    <td class="numeric">{{ percent(sourceShare(source)) }}</td>
-                    <td class="numeric">{{ changeLabel(source.changePct) }}</td>
+                    <td class="numeric" data-label="Share">
+                      {{ percent(sourceShare(source)) }}
+                    </td>
+                    <td class="numeric" data-label="Change">
+                      {{ changeLabel(source.changePct) }}
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -295,7 +301,7 @@ onMounted(async () => {
                 :currency="currency"
                 :locale="locale"
                 label="Income by source per month"
-                height="100%"
+                height="var(--chart-height, 260px)"
               />
             </div>
           </Card>
@@ -317,7 +323,7 @@ onMounted(async () => {
               :points="savingsPoints"
               :locale="locale"
               label="Savings rate per month"
-              height="100%"
+              height="var(--chart-height, 260px)"
             />
           </div>
           <p v-else class="muted table-empty">No savings rate yet.</p>
@@ -380,17 +386,16 @@ onMounted(async () => {
 }
 
 .chart-frame {
-  height: 260px;
+  --chart-height: 260px;
 }
 
 .chart-frame-line {
-  height: 240px;
+  --chart-height: 240px;
 }
 
 .chart-scroll {
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
 }
 
 .data-table th,
@@ -402,10 +407,6 @@ onMounted(async () => {
   width: 100%;
   min-width: 0;
   overflow-x: auto;
-}
-
-.data-table {
-  min-width: 480px;
 }
 
 .row-name {

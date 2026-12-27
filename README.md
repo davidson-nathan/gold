@@ -3,9 +3,8 @@
   <span style="vertical-align: middle;">Gold</span>
 </h1>
 
-Gold is a local-first personal finance app for Linux. Track accounts and
-transactions, plan budgets and goals, manage bills, and follow investments
-in separate books on your device.
+Gold is a local-first finance app for Linux. Track personal finances or manage
+business bookkeeping in separate books on your device.
 
 Gold works offline. You enter exchange rates and investment prices manually.
 Your financial data stays on your device.
@@ -45,6 +44,8 @@ a copy of a sample book. Select **Enter** to open it.
 - **Bills and calendar** — schedule recurring activity and review upcoming payments.
 - **Investments** — track holdings, purchases, sales, dividends and returns.
 - **Reports** — explore cash flow, spending, net worth and forecasts.
+- **Business bookkeeping** — record sales, bills and payments, reconcile
+  accounts and review accrual-based financial statements.
 
 ## User guides
 
@@ -65,6 +66,7 @@ a copy of a sample book. Select **Enter** to open it.
 - [Currencies](docs/currencies.md) — manage exchange rates and conversions
 - [Investments](docs/investments.md) — understand holdings and returns
 - [Backups and privacy](docs/backups-and-privacy.md) — restore data and protect access
+- [Business bookkeeping](docs/business-bookkeeping.md) — set up and maintain a business book
 
 Keep backups and exports private. Gold's optional app lock does not encrypt
 your books or backups.

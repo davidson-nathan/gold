@@ -10,6 +10,12 @@ const chartMock = vi.hoisted(() => {
       this.config = config;
       this.update = vi.fn();
       this.destroy = vi.fn();
+      this.hidden = new Set();
+      this.getDataVisibility = (index) => !this.hidden.has(index);
+      this.toggleDataVisibility = (index) => {
+        if (this.hidden.has(index)) this.hidden.delete(index);
+        else this.hidden.add(index);
+      };
       instances.push(this);
     }
   }
@@ -164,6 +170,25 @@ describe('DonutChart', () => {
     expect(chart.config.type).toBe('doughnut');
     expect(chart.config.data.datasets[0].backgroundColor).toEqual(['#111111']);
 
+    wrapper.unmount();
+  });
+
+  it('toggles segments from the responsive legend and resets on new data', async () => {
+    const wrapper = mount(DonutChart, {
+      props: { segments: [{ value: 10, label: 'Food' }] },
+    });
+    const chart = chartMock.instances[0];
+    const legend = wrapper.get('.donut-legend button');
+
+    expect(chart.config.options.plugins.legend.display).toBe(false);
+    expect(legend.attributes('aria-pressed')).toBe('true');
+    await legend.trigger('click');
+    expect(legend.attributes('aria-pressed')).toBe('false');
+    expect(chart.getDataVisibility(0)).toBe(false);
+
+    await wrapper.setProps({ segments: [{ value: 20, label: 'Rent' }] });
+    expect(legend.attributes('aria-pressed')).toBe('true');
+    expect(chart.getDataVisibility(0)).toBe(true);
     wrapper.unmount();
   });
 });

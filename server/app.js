@@ -7,7 +7,7 @@ import {
   methodNotAllowedHandler,
   notFoundHandler,
 } from './middleware/errors.js';
-import { bookClosed } from './errors.js';
+import { AppError, bookClosed } from './errors.js';
 import { mountRoutes } from './routes/index.js';
 
 export function createApp({
@@ -42,6 +42,35 @@ export function createApp({
         return;
       }
       if (store.active) {
+        const path = req.path;
+        const allowed = [
+          '/settings',
+          '/export',
+          '/import',
+          '/data/info',
+          '/data/reset',
+          '/data/backups',
+          '/data/recovery',
+          '/data/demo-profiles',
+          '/data/demo',
+        ];
+        if (
+          store.data.settings.bookType === 'business' &&
+          !path.startsWith('/books') &&
+          !path.startsWith('/business') &&
+          !allowed.includes(path) &&
+          !path.startsWith('/data/backups/') &&
+          !path.startsWith('/data/recovery/')
+        ) {
+          next(
+            new AppError(
+              'BUSINESS_CONFLICT',
+              409,
+              'This endpoint is unavailable in a business book.',
+            ),
+          );
+          return;
+        }
         next();
         return;
       }

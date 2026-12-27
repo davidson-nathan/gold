@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue';
 import Badge from '../ui/Badge.vue';
 import Button from '../ui/Button.vue';
 import CurrencyIcon from '../ui/CurrencyIcon.vue';
@@ -23,6 +24,7 @@ const props = defineProps({
  * @type {(event: 'enter'|'rename'|'delete', payload: object) => void}
  */
 const emit = defineEmits(['enter', 'rename', 'delete']);
+const isBusiness = computed(() => props.book.bookType === 'business');
 
 /**
  * @param {string} color book color
@@ -51,6 +53,7 @@ function currencies() {
       <div class="book-title">
         <h3 class="book-name">{{ book.name }}</h3>
         <div class="book-tags">
+          <Badge v-if="isBusiness" tone="info">Business</Badge>
           <Badge v-if="book.sampleId" tone="info">Sample</Badge>
         </div>
       </div>

@@ -16,6 +16,7 @@ publish:
   repo: gold
   private: true
 linux:
+  syncDesktopName: true
   target:
     - AppImage
     - deb
@@ -23,6 +24,8 @@ linux:
   category: Finance
   maintainer: Davidson Nathan <contact@nathansan.dev>
   icon: src/assets/icons/brand/icon.png
+appImage:
+  artifactName: Gold-${version}.AppImage
 deb:
   packageName: gold
   artifactName: Gold-${version}.deb

@@ -1250,6 +1250,7 @@ export function createDemoData({
   });
 
   const settings = {
+    bookType: 'personal',
     currency: profile.baseCurrency,
     locale: 'en-US',
     theme: 'system',
@@ -1261,6 +1262,7 @@ export function createDemoData({
 
   return {
     settings,
+    business: null,
     categories,
     accounts,
     transactions,

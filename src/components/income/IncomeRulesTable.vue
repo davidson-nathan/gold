@@ -145,7 +145,7 @@ function onSelect(rule, id) {
     title="Income rules"
     subtitle="Paydays, next pay dates and monthly equivalents."
   >
-    <div class="table-scroll" data-hscroll>
+    <div class="table-scroll compact-table" data-hscroll>
       <table class="rules-table" data-income-rules>
         <thead>
           <tr>
@@ -167,26 +167,33 @@ function onSelect(rule, id) {
               <span class="rule-name">{{ rule.name }}</span>
               <Badge v-if="!rule.active" tone="neutral">Inactive</Badge>
             </td>
-            <td class="numeric" data-native-amount>
+            <td class="numeric" data-native-amount data-label="Amount">
               {{ money(rule.amount, rule.currency) }}
             </td>
-            <td class="schedule">{{ scheduleText(rule) }}</td>
-            <td class="numeric" data-next-pay-date>
+            <td class="schedule" data-label="Payday">
+              {{ scheduleText(rule) }}
+            </td>
+            <td class="numeric" data-next-pay-date data-label="Next pay date">
               {{
                 rule.nextPayDate
                   ? formatDate(rule.nextPayDate)
                   : 'Not scheduled'
               }}
             </td>
-            <td class="numeric" data-monthly-equivalent>
+            <td
+              class="numeric"
+              data-monthly-equivalent
+              data-label="Monthly equivalent"
+            >
               {{
                 rule.monthlyEquivalent === null
                   ? 'Not available'
                   : money(rule.monthlyEquivalent, rule.currency)
               }}
             </td>
-            <td class="row-actions">
+            <td class="row-actions" data-label="Actions">
               <DropdownMenu
+                floating
                 :items="MENU_ITEMS"
                 :label="`Actions for ${rule.name}`"
                 @select="onSelect(rule, $event)"
@@ -212,7 +219,7 @@ function onSelect(rule, id) {
 }
 
 .rules-table {
-  min-width: 720px;
+  width: 100%;
 }
 
 .rule-name {

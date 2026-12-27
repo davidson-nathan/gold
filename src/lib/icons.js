@@ -9,16 +9,21 @@
 /**
  * Raw SVG sources keyed by their project path.
  */
-export const iconFiles = import.meta.glob('/src/assets/icons/**/*.svg', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-});
+export const iconFiles = import.meta.glob(
+  ['/src/assets/icons/lucide/*.svg', '/src/assets/icons/font-awesome/**/*.svg'],
+  {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  },
+);
 
 /**
  * Short UI names mapped to vendored icon ids.
  */
 export const iconAliases = Object.freeze({
+  car: 'font-awesome:solid:car',
+  'table-2': 'lucide:table',
   dashboard: 'lucide:layout-dashboard',
   alert: 'lucide:triangle-alert',
   edit: 'lucide:pencil',

@@ -43,6 +43,8 @@ defineProps({
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--border);

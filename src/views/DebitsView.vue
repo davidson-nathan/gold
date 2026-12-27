@@ -582,7 +582,10 @@ onMounted(async () => {
           </Button>
         </template>
       </EmptyState>
-      <div v-else-if="activity.items.length" class="table-scroll">
+      <div
+        v-else-if="activity.items.length"
+        class="table-scroll compact-table-wide"
+      >
         <table>
           <thead>
             <tr>
@@ -598,7 +601,7 @@ onMounted(async () => {
           <tbody>
             <tr v-for="item in activity.items" :key="item.id">
               <td>{{ item.date }}</td>
-              <td>
+              <td data-label="Payee">
                 <RouterLink
                   class="row-link"
                   :to="`/transactions/${encodeURIComponent(item.id)}/edit`"
@@ -606,17 +609,21 @@ onMounted(async () => {
                   {{ item.payee || item.description || 'Transaction' }}
                 </RouterLink>
               </td>
-              <td>{{ item.category || 'Uncategorized' }}</td>
-              <td>{{ item.accountName }}</td>
-              <td>
+              <td data-label="Category">
+                {{ item.category || 'Uncategorized' }}
+              </td>
+              <td data-label="Account">{{ item.accountName }}</td>
+              <td data-label="Payment method">
                 {{
                   PAYMENT_METHOD_LABELS[item.paymentMethod] || 'Not specified'
                 }}
               </td>
-              <td>
+              <td data-label="Amount">
                 {{ item.currency }} {{ money(item.amountMinor, item.currency) }}
               </td>
-              <td>{{ item.status === 'pending' ? 'Pending' : 'Cleared' }}</td>
+              <td data-label="Status">
+                {{ item.status === 'pending' ? 'Pending' : 'Cleared' }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -790,7 +797,7 @@ th,
 td {
   padding: var(--space-3);
   border-bottom: 1px solid var(--border);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 th {

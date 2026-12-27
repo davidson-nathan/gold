@@ -342,8 +342,17 @@ describe('AppShell', () => {
 
     await toggle.trigger('click');
     expect(wrapper.classes()).not.toContain('shell-rail');
+    expect(wrapper.classes()).toContain('shell-narrow-expanded');
+    expect(wrapper.get('.shell-mobile-menu').attributes('aria-expanded')).toBe(
+      'true',
+    );
     expect(toggle.attributes('aria-expanded')).toBe('true');
     expect(localStorage.getItem('gold.sidebar.collapsed')).toBeNull();
+
+    await wrapper.get('.shell-nav-backdrop').trigger('click');
+    expect(wrapper.classes()).toContain('shell-rail');
+    await wrapper.get('.shell-mobile-menu').trigger('click');
+    expect(wrapper.classes()).toContain('shell-narrow-expanded');
 
     media.matches = false;
     for (const listener of listeners) {

@@ -1,4 +1,5 @@
 import { AppError } from '../errors.js';
+import { validateBusiness } from '../domain/business/validation.js';
 import { validateReportDefinition } from '../domain/custom-reports.js';
 import { validateScenario } from '../domain/financial-scenarios.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
@@ -41,6 +42,7 @@ export const ACCOUNT_TYPES = Object.freeze([
 
 export const STORE_COLLECTIONS = Object.freeze([
   'settings',
+  'business',
   'categories',
   'accounts',
   'cardReductionPlans',
@@ -170,6 +172,7 @@ function symbolRule() {
 }
 
 export const SETTINGS_SCHEMA = {
+  bookType: { type: 'string', required: false, enum: ['personal', 'business'] },
   currency: rules.currency(),
   fxRates: {
     type: 'object',
@@ -2788,6 +2791,11 @@ export function validateStore(store) {
     details.push({ field: 'settings', message: 'Expected an object.' });
   } else {
     collectEntity(details, validateSettings, store.settings, 'settings');
+  }
+  try {
+    validateBusiness(store.business, store.settings);
+  } catch (error) {
+    details.push({ field: 'business', message: error.message });
   }
   if (!isPlainObject(store.planSettings)) {
     details.push({ field: 'planSettings', message: 'Expected an object.' });

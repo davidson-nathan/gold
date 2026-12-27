@@ -37,6 +37,7 @@ const ASSET_CLASS_LABELS = Object.freeze({
 });
 
 const mode = ref('asset-class');
+const donut = ref(null);
 
 /**
  * Reads one design token, falling back when the stylesheet is unavailable.
@@ -113,8 +114,10 @@ const segments = computed(() =>
     <div class="allocation-body">
       <DonutChart
         v-if="segments.length > 0"
+        ref="donut"
         :segments="segments"
         :currency="currency"
+        :show-legend="false"
         :label="`Allocation by ${mode === 'holding' ? 'holding' : 'asset class'}`"
         height="220px"
       />
@@ -122,23 +125,29 @@ const segments = computed(() =>
 
       <ul class="legend">
         <li
-          v-for="entry in entries"
+          v-for="(entry, index) in entries"
           :key="entry.key"
-          class="legend-item"
           :data-legend="entry.key"
         >
-          <span
-            class="legend-swatch"
-            :style="{ background: entry.color }"
-            aria-hidden="true"
-          />
-          <span class="legend-label">{{ entry.label }}</span>
-          <span class="legend-value numeric">
-            {{ money(entry.value, currency) }}
-          </span>
-          <span class="legend-weight muted numeric">
-            {{ percent(entry.weight) }}
-          </span>
+          <button
+            type="button"
+            class="legend-item"
+            :aria-pressed="!donut?.hiddenSegments?.has(index)"
+            @click="donut?.toggleSegment?.(index)"
+          >
+            <span
+              class="legend-swatch"
+              :style="{ background: entry.color }"
+              aria-hidden="true"
+            />
+            <span class="legend-label">{{ entry.label }}</span>
+            <span class="legend-value numeric">
+              {{ money(entry.value, currency) }}
+            </span>
+            <span class="legend-weight muted numeric">
+              {{ percent(entry.weight) }}
+            </span>
+          </button>
         </li>
       </ul>
     </div>
@@ -189,8 +198,15 @@ const segments = computed(() =>
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  width: 100%;
+  text-align: left;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-s);
+}
+
+.legend-item[aria-pressed='false'] {
+  opacity: 0.65;
+  text-decoration: line-through;
 }
 
 .legend-item:hover {

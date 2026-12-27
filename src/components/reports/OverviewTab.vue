@@ -245,7 +245,7 @@ onMounted(async () => {
                 :currency="currency"
                 :locale="locale"
                 label="Income and expenses per month"
-                height="100%"
+                height="var(--chart-height, 260px)"
               />
             </div>
           </Card>
@@ -266,7 +266,7 @@ onMounted(async () => {
                 :currency="currency"
                 :locale="locale"
                 label="Spending by category this month"
-                height="100%"
+                height="var(--chart-height, 260px)"
               />
             </div>
           </Card>
@@ -286,7 +286,7 @@ onMounted(async () => {
                 :currency="currency"
                 :locale="locale"
                 label="Net cash flow per month"
-                height="100%"
+                height="var(--chart-height, 260px)"
               />
             </div>
           </Card>
@@ -297,7 +297,7 @@ onMounted(async () => {
           >
             <div
               v-if="spendingItems.length > 0"
-              class="table-scroll"
+              class="table-scroll compact-table"
               data-hscroll
             >
               <table class="data-table">
@@ -315,13 +315,13 @@ onMounted(async () => {
                     :key="item.id"
                     :data-spending-id="item.id"
                   >
-                    <td>
+                    <td data-label="Category">
                       <span class="row-name">{{ item.name }}</span>
                       <span v-if="item.group" class="row-group muted">
                         {{ item.group }}
                       </span>
                     </td>
-                    <td class="share-cell">
+                    <td class="share-cell" data-label="Share">
                       <div
                         class="share-bar"
                         role="img"
@@ -333,8 +333,10 @@ onMounted(async () => {
                         />
                       </div>
                     </td>
-                    <td class="numeric">{{ money(item.amount, currency) }}</td>
-                    <td class="numeric">
+                    <td class="numeric" data-label="Amount">
+                      {{ money(item.amount, currency) }}
+                    </td>
+                    <td class="numeric" data-label="Change">
                       <Badge :tone="changeTone(item.changePct)">
                         {{ changeText(item.changePct) }}
                       </Badge>
@@ -388,7 +390,7 @@ onMounted(async () => {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -403,10 +405,6 @@ onMounted(async () => {
   overflow-x: auto;
 }
 
-.data-table {
-  min-width: 560px;
-}
-
 .chart-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
@@ -415,17 +413,16 @@ onMounted(async () => {
 }
 
 .chart-frame {
-  height: 260px;
+  --chart-height: 260px;
 }
 
 .chart-frame-donut {
-  height: 240px;
+  --chart-height: 240px;
 }
 
 .chart-scroll {
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
 }
 
 .data-table th,
@@ -444,7 +441,7 @@ onMounted(async () => {
 }
 
 .share-cell {
-  min-width: 120px;
+  width: 25%;
 }
 
 .share-bar {
@@ -465,11 +462,5 @@ onMounted(async () => {
 .table-empty {
   padding: var(--space-4) 0;
   text-align: center;
-}
-
-@media (max-width: 720px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

@@ -5,6 +5,7 @@
  * `routes` array; the shell never needs to change for a new view.
  */
 import { createRouter, createWebHashHistory } from 'vue-router';
+import BooksView from './views/BooksView.vue';
 
 /**
  * Route records, in match order.
@@ -112,7 +113,7 @@ export const routes = [
   {
     path: '/books',
     name: 'books',
-    component: () => import('./views/BooksView.vue'),
+    component: BooksView,
     meta: { title: 'Books (ledgers)' },
   },
   {
@@ -126,6 +127,12 @@ export const routes = [
     name: 'reports',
     component: () => import('./views/ReportsView.vue'),
     meta: { title: 'Reports' },
+  },
+  {
+    path: '/business/:section?',
+    name: 'business',
+    component: () => import('./views/business/BusinessView.vue'),
+    meta: { title: 'Business bookkeeping' },
   },
   {
     path: '/:pathMatch(.*)*',

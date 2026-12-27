@@ -17,6 +17,11 @@ function isObject(value) {
 
 export function validateBookMeta(value) {
   if (!isObject(value)) return false;
+  if (
+    value.bookType !== undefined &&
+    !['personal', 'business'].includes(value.bookType)
+  )
+    return false;
   if (typeof value.id !== 'string' || !ID_PATTERN.test(value.id)) return false;
   if (
     typeof value.name !== 'string' ||
@@ -95,6 +100,7 @@ export function createRecoveredBookMeta(id, now = () => new Date()) {
     name: id === 'personal' ? 'Personal' : `Recovered book ${id.slice(0, 4)}`,
     color: '#c99a2e',
     sampleId: null,
+    bookType: 'personal',
     createdAt: (time instanceof Date ? time : new Date(time)).toISOString(),
     currencies: [],
   };

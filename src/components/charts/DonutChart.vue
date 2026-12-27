@@ -29,6 +29,7 @@ const props = defineProps({
   height: { type: String, default: '260px' },
   theme: { type: Object, default: null },
   label: { type: String, default: 'Doughnut chart' },
+  showLegend: { type: Boolean, default: true },
 });
 
 const tableLabels = computed(() =>
@@ -39,6 +40,8 @@ const tableSeries = computed(() => [
 ]);
 const container = ref(null);
 const canvas = ref(null);
+const legendColors = ref([]);
+const hiddenSegments = ref(new Set());
 let chart = null;
 let observer = null;
 let stopMotion = null;
@@ -49,12 +52,15 @@ let stopMotion = null;
  * @returns {Object} Chart.js configuration
  */
 function buildConfig() {
-  return doughnutConfig({
+  const config = doughnutConfig({
     segments: props.segments,
     theme: props.theme ?? readThemeTokens(container.value),
     currency: props.currency || undefined,
     locale: props.locale,
   });
+  legendColors.value = config.data.datasets[0].backgroundColor;
+  config.options.plugins.legend.display = false;
+  return config;
 }
 
 /** Rebuilds the configuration and updates the live chart. */
@@ -66,6 +72,17 @@ function rebuild() {
   const config = buildConfig();
   chart.data = config.data;
   chart.options = config.options;
+  chart.update();
+}
+
+function toggleSegment(index) {
+  if (!chart) return;
+  chart.toggleDataVisibility(index);
+  hiddenSegments.value = new Set(
+    Array.from({ length: props.segments.length }, (_, i) => i).filter(
+      (i) => !chart.getDataVisibility(i),
+    ),
+  );
   chart.update();
 }
 
@@ -89,16 +106,52 @@ onBeforeUnmount(() => {
   chart = null;
 });
 
-watch(() => props.segments, rebuild, { deep: true });
+watch(
+  () => props.segments,
+  () => {
+    if (chart) {
+      for (const index of hiddenSegments.value) {
+        chart.toggleDataVisibility(index);
+      }
+    }
+    hiddenSegments.value = new Set();
+    rebuild();
+  },
+  { deep: true },
+);
 watch(() => [props.currency, props.locale, props.theme], rebuild, {
   deep: true,
 });
+
+defineExpose({ toggleSegment, hiddenSegments });
 </script>
 
 <template>
-  <div class="chart-block">
-    <div ref="container" class="chart" :style="{ height }">
-      <canvas ref="canvas" role="img" :aria-label="label"></canvas>
+  <div class="chart-block donut-block">
+    <div class="donut-layout" :class="{ 'without-legend': !showLegend }">
+      <div ref="container" class="chart" :style="{ height }">
+        <canvas ref="canvas" role="img" :aria-label="label"></canvas>
+      </div>
+      <ul
+        v-if="showLegend && segments.length"
+        class="donut-legend"
+        aria-label="Chart legend"
+      >
+        <li v-for="(segment, index) in segments" :key="index">
+          <button
+            type="button"
+            :aria-pressed="!hiddenSegments.has(index)"
+            @click="toggleSegment(index)"
+          >
+            <span
+              class="legend-swatch"
+              :style="{ backgroundColor: legendColors[index] }"
+              aria-hidden="true"
+            ></span>
+            <span>{{ segment.label || `Item ${index + 1}` }}</span>
+          </button>
+        </li>
+      </ul>
     </div>
     <ChartDataTable
       :label="label"
@@ -111,6 +164,62 @@ watch(() => [props.currency, props.locale, props.theme], rebuild, {
 </template>
 
 <style scoped>
+.donut-block {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.donut-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 0.65fr);
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.donut-layout.without-legend {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.donut-legend {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  list-style: none;
+}
+
+.donut-legend button {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.donut-legend button[aria-pressed='false'] {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.legend-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+@container (max-width: 420px) {
+  .donut-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .donut-legend {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  }
+}
+
 .chart {
   position: relative;
   width: 100%;

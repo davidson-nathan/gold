@@ -314,7 +314,7 @@ describe('monthly financial review', () => {
     delete old.budgetCarryovers;
     delete old.monthlyReviews;
     const upgraded = migrateStore(old, 7);
-    assert.equal(STORE_VERSION, 10);
+    assert.equal(STORE_VERSION, 11);
     assert.deepEqual(upgraded.budgetCarryovers, []);
     assert.deepEqual(upgraded.monthlyReviews, []);
     assert.equal(old.monthlyReviews, undefined);

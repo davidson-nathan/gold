@@ -228,7 +228,7 @@ function requestEdit() {
 
 .panel-figures {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
@@ -294,10 +294,6 @@ function requestEdit() {
 }
 
 @media (max-width: 584px) {
-  .panel-figures {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .panel-link {
     margin-left: 0;
   }

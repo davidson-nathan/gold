@@ -199,7 +199,7 @@ onMounted(async () => {
               :currency="currency"
               :locale="locale"
               label="Assets, liabilities and net worth per month"
-              height="100%"
+              height="var(--chart-height, 260px)"
             />
           </div>
         </Card>
@@ -245,7 +245,7 @@ onMounted(async () => {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -254,12 +254,6 @@ onMounted(async () => {
 }
 
 .chart-frame {
-  height: 280px;
-}
-
-@media (max-width: 720px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  --chart-height: 280px;
 }
 </style>

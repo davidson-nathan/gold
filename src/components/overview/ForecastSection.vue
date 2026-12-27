@@ -92,7 +92,7 @@ onMounted(() => void reload());
             :currency="currency"
             :locale="app.locale"
             label="Projected liquid balance over 90 days"
-            height="100%"
+            height="var(--chart-height, 260px)"
           />
         </div>
         <a class="section-link" href="#/reports?tab=forecast">
@@ -112,7 +112,7 @@ onMounted(() => void reload());
 }
 
 .chart-frame {
-  height: 150px;
+  --chart-height: 150px;
   margin-top: var(--space-4);
 }
 

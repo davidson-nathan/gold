@@ -89,7 +89,7 @@ const { onKeydown } = useDialogFocus(
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-6);
+  padding: clamp(12px, 3vw, 24px);
   overflow-y: auto;
   background: color-mix(in srgb, var(--bg) 60%, transparent);
   backdrop-filter: blur(2px);
@@ -125,6 +125,7 @@ const { onKeydown } = useDialogFocus(
 
 .modal-header {
   display: flex;
+  flex: none;
   gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
@@ -134,6 +135,7 @@ const { onKeydown } = useDialogFocus(
 
 .modal-close {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 28px;
@@ -156,16 +158,28 @@ const { onKeydown } = useDialogFocus(
 }
 
 .modal-body {
+  min-height: 0;
+  min-width: 0;
   padding: var(--space-5);
   overflow-y: auto;
 }
 
 .modal-footer {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
   padding: var(--space-3) var(--space-5);
   background: var(--surface-2);
   border-top: 1px solid var(--border);
+}
+
+@media (max-width: 600px) {
+  .modal-body,
+  .modal-header,
+  .modal-footer {
+    padding: var(--space-3);
+  }
 }
 </style>

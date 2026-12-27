@@ -4,3 +4,9 @@
 # project never builds.
 allowBuilds:
   electron-winstaller: false
+
+# Packaging tools still request tar 7, which has high-severity advisories.
+# Remove these overrides when their upstream dependencies adopt tar 8.
+overrides:
+  app-builder-lib>tar: 8.0.2
+  node-gyp>tar: 8.0.2

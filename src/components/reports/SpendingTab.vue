@@ -317,7 +317,11 @@ onMounted(async () => {
           "
           subtitle="Share of the period total, amount and change versus the previous period"
         >
-          <div v-if="items.length > 0" class="table-scroll" data-hscroll>
+          <div
+            v-if="items.length > 0"
+            class="table-scroll compact-table"
+            data-hscroll
+          >
             <table class="data-table">
               <thead>
                 <tr>
@@ -333,13 +337,13 @@ onMounted(async () => {
                   :key="item.id"
                   :data-spending-id="item.id"
                 >
-                  <td>
+                  <td data-label="Category">
                     <span class="row-name">{{ item.name }}</span>
                     <span v-if="item.group" class="row-group muted">
                       {{ item.group }}
                     </span>
                   </td>
-                  <td class="share-cell">
+                  <td class="share-cell" data-label="Share">
                     <div
                       class="share-bar"
                       role="img"
@@ -352,8 +356,10 @@ onMounted(async () => {
                     </div>
                     <span class="share-value">{{ percent(item.pct) }}</span>
                   </td>
-                  <td class="numeric">{{ money(item.amount, currency) }}</td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Amount">
+                    {{ money(item.amount, currency) }}
+                  </td>
+                  <td class="numeric" data-label="Change">
                     <Badge :tone="changeTone(item.changePct)">
                       {{ changeText(item.changePct) }}
                     </Badge>
@@ -382,7 +388,7 @@ onMounted(async () => {
               :currency="currency"
               :locale="locale"
               label="Spending per month for the top categories"
-              height="100%"
+              height="var(--chart-height, 260px)"
             />
           </div>
           <p v-else class="muted table-empty">No trend data yet.</p>
@@ -456,7 +462,7 @@ onMounted(async () => {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
@@ -468,10 +474,6 @@ onMounted(async () => {
   width: 100%;
   min-width: 0;
   overflow-x: auto;
-}
-
-.data-table {
-  min-width: 560px;
 }
 
 .data-table th,
@@ -490,7 +492,7 @@ onMounted(async () => {
 }
 
 .share-cell {
-  min-width: 120px;
+  width: 25%;
 }
 
 .share-bar {
@@ -522,18 +524,11 @@ onMounted(async () => {
 }
 
 .chart-frame {
-  height: 280px;
+  --chart-height: 280px;
 }
 
 .chart-scroll {
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
-}
-
-@media (max-width: 720px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

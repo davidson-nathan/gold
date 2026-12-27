@@ -52,7 +52,7 @@
   --layout-sidebar-rail: 64px;
   --layout-topbar: 56px;
   --layout-content-max: 1200px;
-  --layout-gutter: 24px;
+  --layout-gutter: clamp(12px, 2.2vw, 24px);
 
   --transition-fast: 150ms ease;
 }

@@ -221,7 +221,7 @@ function obligationLink(item) {
         </p>
       </Card>
       <Card title="Comparisons">
-        <div class="table-scroll" data-hscroll>
+        <div class="table-scroll compact-table" data-hscroll>
           <table class="data-table">
             <thead>
               <tr>
@@ -234,21 +234,29 @@ function obligationLink(item) {
             <tbody>
               <tr v-if="data.prior">
                 <th>{{ data.prior.month }}</th>
-                <td>{{ format(data.prior.income) }}</td>
-                <td>{{ format(data.prior.expenses) }}</td>
-                <td>{{ format(data.prior.cashFlow) }}</td>
+                <td data-label="Income">{{ format(data.prior.income) }}</td>
+                <td data-label="Expenses">{{ format(data.prior.expenses) }}</td>
+                <td data-label="Cash flow">
+                  {{ format(data.prior.cashFlow) }}
+                </td>
               </tr>
               <tr>
                 <th>Year to date</th>
-                <td>{{ format(data.ytd.income) }}</td>
-                <td>{{ format(data.ytd.expenses) }}</td>
-                <td>{{ format(data.ytd.cashFlow) }}</td>
+                <td data-label="Income">{{ format(data.ytd.income) }}</td>
+                <td data-label="Expenses">{{ format(data.ytd.expenses) }}</td>
+                <td data-label="Cash flow">{{ format(data.ytd.cashFlow) }}</td>
               </tr>
               <tr v-if="data.ytd.previous">
                 <th>Prior year to date</th>
-                <td>{{ format(data.ytd.previous.income) }}</td>
-                <td>{{ format(data.ytd.previous.expenses) }}</td>
-                <td>{{ format(data.ytd.previous.cashFlow) }}</td>
+                <td data-label="Income">
+                  {{ format(data.ytd.previous.income) }}
+                </td>
+                <td data-label="Expenses">
+                  {{ format(data.ytd.previous.expenses) }}
+                </td>
+                <td data-label="Cash flow">
+                  {{ format(data.ytd.previous.cashFlow) }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -280,7 +288,11 @@ function obligationLink(item) {
             >View expenses</RouterLink
           >
         </p>
-        <div v-if="budgetRows.length" class="table-scroll" data-hscroll>
+        <div
+          v-if="budgetRows.length"
+          class="table-scroll compact-table"
+          data-hscroll
+        >
           <table class="data-table">
             <thead>
               <tr>
@@ -304,18 +316,22 @@ function obligationLink(item) {
                     closing carryover</small
                   >
                 </th>
-                <td>{{ format(row.opening) }}</td>
-                <td>{{ format(row.allocation) }}</td>
-                <td>{{ format(row.available) }}</td>
-                <td>{{ format(row.actual) }}</td>
-                <td>{{ format(row.variance) }}</td>
-                <td>{{ pct(row.percent) }}</td>
+                <td data-label="Opening">{{ format(row.opening) }}</td>
+                <td data-label="Allocation">{{ format(row.allocation) }}</td>
+                <td data-label="Available">{{ format(row.available) }}</td>
+                <td data-label="Cleared">{{ format(row.actual) }}</td>
+                <td data-label="Variance">{{ format(row.variance) }}</td>
+                <td data-label="Used">{{ pct(row.percent) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <h4>Groups</h4>
-        <div v-if="data.groups.length" class="table-scroll" data-hscroll>
+        <div
+          v-if="data.groups.length"
+          class="table-scroll compact-table"
+          data-hscroll
+        >
           <table class="data-table">
             <thead>
               <tr>
@@ -331,10 +347,10 @@ function obligationLink(item) {
                 <th>
                   <RouterLink :to="row.link">{{ row.group }}</RouterLink>
                 </th>
-                <td>{{ format(row.allocation) }}</td>
-                <td>{{ format(row.actual) }}</td>
-                <td>{{ format(row.variance) }}</td>
-                <td>{{ pct(row.percent) }}</td>
+                <td data-label="Budget">{{ format(row.allocation) }}</td>
+                <td data-label="Cleared">{{ format(row.actual) }}</td>
+                <td data-label="Variance">{{ format(row.variance) }}</td>
+                <td data-label="Used">{{ pct(row.percent) }}</td>
               </tr>
             </tbody>
           </table>

@@ -94,7 +94,7 @@ const savingsText = computed(() =>
 <style scoped>
 .month-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-4);
   align-items: end;
 }
@@ -141,24 +141,5 @@ const savingsText = computed(() =>
 
 .amount-expense {
   color: var(--expense);
-}
-
-/* Four metrics stay on one row, wrap to an even two by two, then stack. */
-@media (max-width: 1160px) {
-  .month-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1120px) and (max-width: 1160px) {
-  .month-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 584px) {
-  .month-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

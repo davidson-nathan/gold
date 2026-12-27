@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { RouterView, useRoute } from 'vue-router';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 import Icon from '../components/ui/Icon.vue';
 import BookSwitcher from '../components/books/BookSwitcher.vue';
 import RemindersMenu from '../components/shell/RemindersMenu.vue';
-import { navItems } from '../nav.js';
+import { navItems, businessNavItems } from '../nav.js';
 import { useTheme } from '../composables/useTheme.js';
+import { useBooksStore } from '../stores/books.js';
 import { useAppStore } from '../stores/app.js';
 
 /** localStorage key holding whether the sidebar is collapsed to its rail. */
@@ -21,6 +22,26 @@ const THEME_ICONS = Object.freeze({
 
 const route = useRoute();
 const app = useAppStore();
+const books = useBooksStore();
+const router = useRouter();
+const visibleNav = computed(() =>
+  books.active?.bookType === 'business' ? businessNavItems : navItems,
+);
+watch(
+  [() => books.active?.bookType, () => route.path],
+  ([type, path]) => {
+    if (
+      type === 'business' &&
+      !path.startsWith('/business') &&
+      !['/books', '/settings'].includes(path)
+    ) {
+      router.replace('/business/home');
+    } else if (type === 'personal' && path.startsWith('/business')) {
+      router.replace('/dashboard');
+    }
+  },
+  { immediate: true },
+);
 async function lockGold() {
   await window.gold.lock();
 }
@@ -46,10 +67,11 @@ const media =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia(AUTO_COLLAPSE_QUERY)
     : null;
-const narrow = ref(media ? media.matches : false);
+const narrow = ref(media?.matches ?? false);
 const preferenceCollapsed = ref(readCollapsed());
 /** Explicit expansion while narrow; it never overrides the stored preference. */
 const narrowExpanded = ref(false);
+let viewportObserver;
 
 const collapsed = computed(() =>
   narrow.value ? !narrowExpanded.value : preferenceCollapsed.value,
@@ -70,12 +92,27 @@ function onViewportChange(event) {
   }
 }
 
+function syncViewport() {
+  const isNarrow = media?.matches ?? false;
+  if (narrow.value !== isNarrow) {
+    onViewportChange({ matches: isNarrow });
+  }
+}
+
 onMounted(() => {
   media?.addEventListener('change', onViewportChange);
+  window.addEventListener('resize', syncViewport);
+  if (typeof ResizeObserver !== 'undefined') {
+    viewportObserver = new ResizeObserver(syncViewport);
+    viewportObserver.observe(document.documentElement);
+  }
+  syncViewport();
 });
 
 onBeforeUnmount(() => {
   media?.removeEventListener('change', onViewportChange);
+  window.removeEventListener('resize', syncViewport);
+  viewportObserver?.disconnect();
 });
 
 /**
@@ -90,7 +127,7 @@ function isActive(path) {
 }
 
 const activeEntry = computed(
-  () => navItems.find((item) => isActive(item.route)) ?? null,
+  () => visibleNav.value.find((item) => isActive(item.route)) ?? null,
 );
 
 const title = computed(
@@ -101,7 +138,8 @@ const themeIcon = computed(() => THEME_ICONS[theme.value] ?? 'monitor');
 const themeLabel = computed(() => `Theme: ${theme.value}. Change theme`);
 
 function toggleCollapsed() {
-  if (narrow.value) {
+  if (media?.matches || narrow.value) {
+    narrow.value = true;
     narrowExpanded.value = !narrowExpanded.value;
     return;
   }
@@ -110,33 +148,48 @@ function toggleCollapsed() {
 </script>
 
 <template>
-  <div class="shell" :class="{ 'shell-rail': collapsed }">
+  <div
+    class="shell"
+    :class="{
+      'shell-rail': collapsed,
+      'shell-narrow-expanded': narrow && narrowExpanded,
+    }"
+    @keydown.esc="narrowExpanded = false"
+  >
     <a
       class="skip-link"
       href="#main-content"
       @click.prevent="$refs.mainContent?.focus()"
       >Skip to main content</a
     >
+    <button
+      v-if="narrow && narrowExpanded"
+      type="button"
+      class="shell-nav-backdrop"
+      aria-label="Close sidebar"
+      @click="narrowExpanded = false"
+    ></button>
     <aside class="shell-sidebar" aria-label="Sidebar">
       <div class="shell-brand">
         <span class="shell-mark" aria-hidden="true">G</span>
-        <span v-if="!collapsed" class="shell-name">Gold</span>
+        <span class="shell-name">Gold</span>
       </div>
 
       <BookSwitcher :compact="collapsed" />
 
       <nav id="primary-nav" class="shell-nav" aria-label="Primary">
         <a
-          v-for="item in navItems"
+          v-for="item in visibleNav"
           :key="item.route"
           class="shell-link"
           :href="`#${item.route}`"
           :aria-current="isActive(item.route) ? 'page' : undefined"
-          :title="collapsed ? item.label : undefined"
+          :aria-label="item.label"
+          :title="item.label"
+          @click="narrowExpanded = false"
         >
           <Icon :name="item.icon" :size="20" />
-          <span v-if="!collapsed" class="shell-label">{{ item.label }}</span>
-          <span v-else class="sr-only">{{ item.label }}</span>
+          <span class="shell-label">{{ item.label }}</span>
         </a>
       </nav>
 
@@ -154,6 +207,16 @@ function toggleCollapsed() {
 
     <div class="shell-body">
       <header class="shell-topbar">
+        <button
+          type="button"
+          class="shell-mobile-menu"
+          aria-controls="primary-nav"
+          :aria-expanded="!collapsed"
+          :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          @click="toggleCollapsed"
+        >
+          <Icon name="panel-left" :size="20" />
+        </button>
         <h1 class="shell-title">{{ title }}</h1>
         <div class="shell-actions">
           <button
@@ -232,7 +295,6 @@ function toggleCollapsed() {
   padding: var(--space-4) var(--space-3);
   background: var(--surface);
   border-right: 1px solid var(--border);
-  transition: width var(--transition-fast);
 }
 
 .shell-rail .shell-sidebar {
@@ -274,6 +336,11 @@ function toggleCollapsed() {
   overflow-y: auto;
 }
 
+.shell-nav-backdrop,
+.shell-mobile-menu {
+  display: none;
+}
+
 .shell-link {
   display: flex;
   gap: var(--space-3);
@@ -309,6 +376,11 @@ function toggleCollapsed() {
   justify-content: center;
   padding: 0;
   margin: 0;
+}
+
+.shell-rail .shell-name,
+.shell-rail .shell-label {
+  display: none;
 }
 
 .shell-label {
@@ -418,6 +490,40 @@ function toggleCollapsed() {
 }
 
 @media (max-width: 1120px) {
+  .shell:not(.shell-narrow-expanded) .shell-sidebar {
+    width: var(--layout-sidebar-rail);
+    align-items: center;
+  }
+
+  .shell:not(.shell-narrow-expanded) .shell-name,
+  .shell:not(.shell-narrow-expanded) .shell-label {
+    display: none;
+  }
+
+  .shell:not(.shell-narrow-expanded) .shell-link {
+    justify-content: center;
+    width: 40px;
+  }
+
+  .shell-narrow-expanded .shell-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 31;
+    height: 100dvh;
+  }
+
+  .shell-narrow-expanded .shell-body {
+    margin-left: var(--layout-sidebar-rail);
+  }
+
+  .shell-narrow-expanded .shell-nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: block;
+    background: color-mix(in srgb, var(--bg) 55%, transparent);
+  }
+
   .shell-topbar {
     flex-wrap: wrap;
     height: auto;
@@ -432,6 +538,41 @@ function toggleCollapsed() {
   .shell-actions {
     flex-wrap: wrap;
     min-width: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .shell:not(.shell-narrow-expanded) .shell-sidebar {
+    display: none;
+  }
+
+  .shell-narrow-expanded .shell-body {
+    margin-left: 0;
+  }
+
+  .shell-mobile-menu {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--text-muted);
+    border-radius: var(--radius-s);
+  }
+
+  .shell-topbar {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    padding: 0 var(--layout-gutter);
+  }
+
+  .shell-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .shell-search {
+    display: none;
   }
 }
 </style>

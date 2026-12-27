@@ -116,6 +116,7 @@ const { onKeydown } = useDialogFocus(
 
 .drawer-header {
   display: flex;
+  flex: none;
   gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
@@ -125,6 +126,7 @@ const { onKeydown } = useDialogFocus(
 
 .drawer-close {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 28px;
@@ -148,16 +150,28 @@ const { onKeydown } = useDialogFocus(
 
 .drawer-body {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   padding: var(--space-5);
   overflow-y: auto;
 }
 
 .drawer-footer {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
   padding: var(--space-3) var(--space-5);
   background: var(--surface-2);
   border-top: 1px solid var(--border);
+}
+
+@media (max-width: 600px) {
+  .drawer-body,
+  .drawer-header,
+  .drawer-footer {
+    padding: var(--space-3);
+  }
 }
 </style>

@@ -43,6 +43,11 @@ const DEFAULT_COLOR = '#c99a2e';
 
 const form = reactive({
   name: '',
+  bookType: 'personal',
+  example: false,
+  templateId: 'general',
+  financialYearStart: '01-01',
+  openingDate: '',
   color: DEFAULT_COLOR,
   currency: 'USD',
   source: 'empty',
@@ -61,6 +66,16 @@ const sampleEntries = () =>
  */
 function reset() {
   form.name = '';
+  form.bookType = 'personal';
+  form.example = false;
+  form.templateId = 'general';
+  form.financialYearStart = '01-01';
+  const now = new Date();
+  form.openingDate = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
   form.color = DEFAULT_COLOR;
   form.currency = props.baseCurrency || 'USD';
   form.source = props.initialSampleId ? 'sample' : 'empty';
@@ -117,6 +132,20 @@ function submit() {
         : { type: 'empty' },
   };
   const name = form.name.trim();
+  if (form.bookType === 'business') {
+    if (!name) {
+      error.value = 'Enter a business name.';
+      return;
+    }
+    Object.assign(body, {
+      bookType: 'business',
+      example: form.example,
+      templateId: form.templateId,
+      financialYearStart: form.financialYearStart,
+      openingDate: form.openingDate,
+      source: { type: 'empty' },
+    });
+  }
   if (name) {
     body.name = name;
   }
@@ -132,6 +161,14 @@ function submit() {
     @close="emit('close')"
   >
     <form class="new-book-form" data-form="new-book" @submit.prevent="submit">
+      <SelectInput
+        v-model="form.bookType"
+        label="Book type"
+        :entries="[
+          { id: 'personal', label: 'Personal' },
+          { id: 'business', label: 'Business' },
+        ]"
+      />
       <TextInput
         v-model="form.name"
         label="Name"
@@ -163,7 +200,33 @@ function submit() {
         </div>
       </div>
 
-      <fieldset class="source-block">
+      <template v-if="form.bookType === 'business'">
+        <label
+          ><input v-model="form.example" type="checkbox" /> Include example
+          business activity</label
+        >
+        <SelectInput
+          v-model="form.templateId"
+          label="Business template"
+          :entries="[
+            { id: 'general', label: 'General business' },
+            { id: 'retail', label: 'Retail shop' },
+            { id: 'services', label: 'Services' },
+            { id: 'food', label: 'Food service' },
+          ]"
+        />
+        <label
+          >Opening date <input v-model="form.openingDate" type="date" required
+        /></label>
+        <label
+          >Financial year start (MM-DD)
+          <input
+            v-model="form.financialYearStart"
+            pattern="\d{2}-\d{2}"
+            required
+        /></label>
+      </template>
+      <fieldset v-if="form.bookType === 'personal'" class="source-block">
         <legend class="field-label">Start from</legend>
         <div class="source-options">
           <button
@@ -190,7 +253,7 @@ function submit() {
       </fieldset>
 
       <div
-        v-if="form.source === 'sample'"
+        v-if="form.bookType === 'personal' && form.source === 'sample'"
         class="field-block"
         data-field="sample"
       >

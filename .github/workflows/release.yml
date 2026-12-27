@@ -42,6 +42,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run verify
       - run: pnpm run dist
+      - name: Install headless display tools if needed
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
+      - name: Smoke test packaged application
+        env:
+          GOLD_SMOKE_BINARY: ${{ github.workspace }}/release/linux-unpacked/gold
+        run: node scripts/smoke-electron.mjs
       - name: Verify and publish Linux packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +62,7 @@ jobs:
           test -s "$appimage"
           test -s "$deb"
           (
-            cd release
+            cd release || exit
             sha256sum "Gold-${version}.AppImage" > "Gold-${version}.AppImage.sha256"
             sha256sum "Gold-${version}.deb" > "Gold-${version}.deb.sha256"
             sha256sum --check "Gold-${version}.AppImage.sha256" "Gold-${version}.deb.sha256"

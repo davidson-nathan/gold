@@ -251,7 +251,7 @@ function onMenu(rule, action) {
       </template>
     </EmptyState>
 
-    <div v-else class="table-scroll" data-hscroll>
+    <div v-else class="table-scroll compact-table-wide" data-hscroll>
       <header class="bills-header">
         <h3>Estimated versus posted</h3>
         <span class="muted">{{ month ? monthLabel(month) : '' }}</span>
@@ -284,15 +284,22 @@ function onMenu(rule, action) {
                 <Badge v-if="!row.rule.active" tone="neutral">Paused</Badge>
               </span>
             </td>
-            <td>{{ accountName(row.rule.accountId) }}</td>
-            <td>{{ row.rule.nextDue ? formatDate(row.rule.nextDue) : '-' }}</td>
-            <td class="numeric">{{ row.dueCount }}</td>
-            <td class="numeric">
+            <td data-label="Account">{{ accountName(row.rule.accountId) }}</td>
+            <td data-label="Next due">
+              {{ row.rule.nextDue ? formatDate(row.rule.nextDue) : '-' }}
+            </td>
+            <td class="numeric" data-label="Due this month">
+              {{ row.dueCount }}
+            </td>
+            <td class="numeric" data-label="Estimated">
               {{ money(row.estimated, row.rule.currency) }}
             </td>
-            <td class="numeric">{{ money(row.posted, row.rule.currency) }}</td>
-            <td class="action-cell">
+            <td class="numeric" data-label="Posted">
+              {{ money(row.posted, row.rule.currency) }}
+            </td>
+            <td class="action-cell" data-label="Actions">
               <DropdownMenu
+                floating
                 :items="menuFor(row.rule)"
                 :label="`Actions for ${row.rule.name}`"
                 @select="onMenu(row.rule, $event)"
@@ -308,10 +315,12 @@ function onMenu(rule, action) {
           <tr v-for="total in totals" :key="total.currency" class="total-row">
             <th scope="row" colspan="3">Total {{ total.currency }}</th>
             <td />
-            <td class="numeric">
+            <td class="numeric" data-label="Estimated">
               {{ money(total.estimated, total.currency) }}
             </td>
-            <td class="numeric">{{ money(total.posted, total.currency) }}</td>
+            <td class="numeric" data-label="Posted">
+              {{ money(total.posted, total.currency) }}
+            </td>
             <td />
           </tr>
         </tfoot>
@@ -338,7 +347,7 @@ function onMenu(rule, action) {
 }
 
 .table-scroll table {
-  min-width: 760px;
+  width: 100%;
 }
 
 .bills-header {

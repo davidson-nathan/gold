@@ -12,6 +12,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../errors.js';
+import {
+  BUSINESS_TABLE_SQL,
+  clearBusinessRows,
+  readStoredRows,
+  writeBusinessRows,
+} from './business-sqlite.js';
 
 const STORE_FILE = 'gold.db';
 const BACKUP_DIRECTORY = 'backups';
@@ -193,21 +199,11 @@ async function pruneDailyBackups(backupDir) {
 }
 
 function readRows(database) {
-  const rows = database.prepare('SELECT key, value FROM store_entries').all();
-  const data = {};
-  for (const row of rows) {
-    if (typeof row.key !== 'string' || typeof row.value !== 'string') {
-      throw corruptionError('The database holds an invalid store entry.');
-    }
-    try {
-      data[row.key] = JSON.parse(row.value);
-    } catch {
-      throw corruptionError(
-        `The stored value for "${row.key}" is not valid JSON.`,
-      );
-    }
+  try {
+    return readStoredRows(database);
+  } catch {
+    throw corruptionError('The database contains invalid stored records.');
   }
-  return data;
 }
 
 function assertHealthy(database) {
@@ -224,6 +220,7 @@ function initializeDatabase(database) {
   database.exec(CREATE_TABLE_SQL);
   database.exec(CREATE_METADATA_SQL);
   database.exec(CREATE_RECOVERY_SQL);
+  database.exec(BUSINESS_TABLE_SQL);
   assertHealthy(database);
   return readRows(database);
 }
@@ -461,7 +458,11 @@ export async function openStore(options = {}) {
     const current = statementsFor();
     transaction(() => {
       current.clear.run();
-      for (const [key, value] of entries) current.upsert.run(key, value);
+      clearBusinessRows(database);
+      for (const [key, value] of entries) {
+        if (key === 'business') writeBusinessRows(database, next.business);
+        else current.upsert.run(key, value);
+      }
       if (clearRecovery) database.exec('DELETE FROM deletion_recovery');
       if (version !== null) {
         database
@@ -499,8 +500,15 @@ export async function openStore(options = {}) {
   function commitUpdate(draft, writes, { recovery, consume } = {}) {
     const current = statementsFor();
     transaction(() => {
-      for (const [key, value] of writes.changed) current.upsert.run(key, value);
-      for (const key of writes.removed) current.remove.run(key);
+      for (const [key, value] of writes.changed) {
+        if (key === 'business')
+          writeBusinessRows(database, draft.business, store.data.business);
+        else current.upsert.run(key, value);
+      }
+      for (const key of writes.removed) {
+        current.remove.run(key);
+        if (key === 'business') clearBusinessRows(database);
+      }
       if (recovery) {
         database
           .prepare('DELETE FROM deletion_recovery WHERE expires_at <= ?')
@@ -581,10 +589,13 @@ export async function openStore(options = {}) {
         const current = statementsFor();
         transaction(() => {
           for (const [key, value] of writes.changed) {
-            current.upsert.run(key, value);
+            if (key === 'business')
+              writeBusinessRows(database, draft.business, previous.business);
+            else current.upsert.run(key, value);
           }
           for (const key of writes.removed) {
             current.remove.run(key);
+            if (key === 'business') clearBusinessRows(database);
           }
         });
         store.data = draft;

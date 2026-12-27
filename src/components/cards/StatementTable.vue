@@ -186,7 +186,7 @@ function rows(items) {
           </div>
         </dl>
 
-        <div class="items-scroll" data-hscroll>
+        <div class="items-scroll compact-table" data-hscroll>
           <table class="statement-items">
             <thead>
               <tr>
@@ -199,9 +199,13 @@ function rows(items) {
             <tbody>
               <tr v-for="row in rows(statement.items)" :key="row.id">
                 <td>{{ formatDate(row.date) }}</td>
-                <td>{{ row.payee }}</td>
-                <td>{{ row.category }}</td>
-                <td class="amount-col numeric" :class="`tone-${row.tone}`">
+                <td data-label="Payee">{{ row.payee }}</td>
+                <td data-label="Category">{{ row.category }}</td>
+                <td
+                  class="amount-col numeric"
+                  data-label="Amount"
+                  :class="`tone-${row.tone}`"
+                >
                   {{ row.amount }}
                 </td>
               </tr>
@@ -287,7 +291,7 @@ function rows(items) {
 }
 
 .statement-items {
-  min-width: 520px;
+  width: 100%;
   background: var(--surface);
   border-radius: var(--radius-s);
 }

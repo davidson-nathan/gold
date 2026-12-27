@@ -199,7 +199,7 @@ onMounted(reload);
               :series="returnSeries"
               :locale="locale"
               label="Monthly portfolio return, percent"
-              height="100%"
+              height="var(--chart-height, 260px)"
             />
           </div>
           <p class="muted price-note">
@@ -216,7 +216,11 @@ onMounted(reload);
           <p class="budget-summary" data-performance="budgets">
             {{ budgetSummary }}
           </p>
-          <div v-if="budgetItems.length > 0" class="table-scroll" data-hscroll>
+          <div
+            v-if="budgetItems.length > 0"
+            class="table-scroll compact-table"
+            data-hscroll
+          >
             <table class="data-table">
               <thead>
                 <tr>
@@ -231,24 +235,28 @@ onMounted(reload);
                 <template v-for="item in budgetItems" :key="item.month">
                   <tr v-if="item.budgets.length === 0">
                     <td>{{ monthLabel(item.month) }}</td>
-                    <td colspan="3" class="muted">No budgets set</td>
-                    <td><Badge tone="neutral">No budgets</Badge></td>
+                    <td colspan="3" class="muted" data-label="Budget">
+                      No budgets set
+                    </td>
+                    <td data-label="Status">
+                      <Badge tone="neutral">No budgets</Badge>
+                    </td>
                   </tr>
                   <tr
-                    v-for="(budget, index) in item.budgets"
+                    v-for="budget in item.budgets"
                     :key="`${item.month}-${budget.scopeName}`"
                   >
-                    <td v-if="index === 0" :rowspan="item.budgets.length">
+                    <td>
                       {{ monthLabel(item.month) }}
                     </td>
-                    <td>{{ budget.scopeName }}</td>
-                    <td class="numeric">
+                    <td data-label="Budget">{{ budget.scopeName }}</td>
+                    <td class="numeric" data-label="Limit">
                       {{ money(budget.amountBase, currency) }}
                     </td>
-                    <td class="numeric">
+                    <td class="numeric" data-label="Spent">
                       {{ money(budget.spentBase, currency) }}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <Badge :tone="budget.over ? 'warning' : 'success'">
                         {{ budget.over ? 'Over budget' : 'On budget' }}
                       </Badge>
@@ -294,13 +302,17 @@ onMounted(reload);
               :points="savingsPoints"
               :locale="locale"
               label="Monthly savings rate, percent"
-              height="100%"
+              height="var(--chart-height, 260px)"
             />
           </div>
         </Card>
 
         <Card title="Goals" subtitle="Progress compared with expected progress">
-          <div v-if="goals.length > 0" class="table-scroll" data-hscroll>
+          <div
+            v-if="goals.length > 0"
+            class="table-scroll compact-table"
+            data-hscroll
+          >
             <table class="data-table">
               <thead>
                 <tr>
@@ -315,23 +327,25 @@ onMounted(reload);
               <tbody>
                 <tr v-for="goal in goals" :key="goal.id">
                   <td class="row-name">{{ goal.name }}</td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Progress">
                     {{ percent(goal.progress ?? 0) }}
                   </td>
-                  <td class="numeric">
+                  <td class="numeric" data-label="Expected">
                     {{
                       goal.expectedProgress === null
                         ? '-'
                         : percent(goal.expectedProgress)
                     }}
                   </td>
-                  <td>
+                  <td data-label="Status">
                     <Badge :tone="goalTone(goal.status)">
                       {{ goal.status }}
                     </Badge>
                   </td>
-                  <td>{{ goalDate(goal.predictedDate) }}</td>
-                  <td>{{ goalDate(goal.targetDate) }}</td>
+                  <td data-label="Predicted">
+                    {{ goalDate(goal.predictedDate) }}
+                  </td>
+                  <td data-label="Target">{{ goalDate(goal.targetDate) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -392,17 +406,17 @@ onMounted(reload);
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
 }
 
 .chart-frame {
-  height: 260px;
+  --chart-height: 260px;
   margin-top: var(--space-4);
 }
 
 .chart-frame-line {
-  height: 220px;
+  --chart-height: 220px;
 }
 
 .price-note,
@@ -414,10 +428,6 @@ onMounted(reload);
   width: 100%;
   min-width: 0;
   overflow-x: auto;
-}
-
-.data-table {
-  min-width: 560px;
 }
 
 .data-table th,
@@ -432,11 +442,5 @@ onMounted(reload);
 .table-empty {
   padding: var(--space-4) 0;
   text-align: center;
-}
-
-@media (max-width: 600px) {
-  .summary-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

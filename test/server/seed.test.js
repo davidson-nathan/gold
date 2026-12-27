@@ -383,6 +383,8 @@ describe('demo profiles', () => {
   it('preserves the default USD dataset', () => {
     assert.deepEqual(createDemoData({ today: TODAY, seed: SEED }), {
       ...fixture,
+      settings: { ...fixture.settings, bookType: 'personal' },
+      business: null,
       financialScenarios: [],
       contributions: fixture.contributions.map((entry) => ({
         kind: 'contribution',

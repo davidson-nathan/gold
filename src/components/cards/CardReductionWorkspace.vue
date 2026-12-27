@@ -173,7 +173,7 @@ function selectCard(card) {
         <p v-if="data.cards.length === 0" class="muted">
           No active credit cards for this month.
         </p>
-        <div v-else class="table-scroll">
+        <div v-else class="table-scroll compact-table-wide">
           <table>
             <thead>
               <tr>
@@ -205,30 +205,40 @@ function selectCard(card) {
                     {{ card.name }}
                   </button>
                 </th>
-                <td>{{ card.currency }}</td>
-                <td>{{ money(card.grossPurchasesMinor, card.currency) }}</td>
-                <td>
+                <td data-label="Currency">{{ card.currency }}</td>
+                <td data-label="Gross purchases">
+                  {{ money(card.grossPurchasesMinor, card.currency) }}
+                </td>
+                <td data-label="Other debt increases">
                   {{ money(card.otherDebtIncreasesMinor, card.currency) }}
                 </td>
-                <td>{{ money(card.combinedUsageMinor, card.currency) }}</td>
-                <td>{{ money(card.refundsMinor, card.currency) }}</td>
-                <td>{{ money(card.paymentsMinor, card.currency) }}</td>
-                <td>
+                <td data-label="Combined usage">
+                  {{ money(card.combinedUsageMinor, card.currency) }}
+                </td>
+                <td data-label="Refunds">
+                  {{ money(card.refundsMinor, card.currency) }}
+                </td>
+                <td data-label="Payments">
+                  {{ money(card.paymentsMinor, card.currency) }}
+                </td>
+                <td data-label="Target">
                   {{
                     card.targetMinor == null
                       ? 'No target'
                       : money(card.targetMinor, card.currency)
                   }}
                 </td>
-                <td>
+                <td data-label="Remaining allowance">
                   {{
                     card.remainingMinor == null
                       ? 'No target'
                       : money(card.remainingMinor, card.currency)
                   }}
                 </td>
-                <td>{{ money(card.currentBalanceMinor, card.currency) }}</td>
-                <td>{{ formatDate(card.dueDate) }}</td>
+                <td data-label="Balance">
+                  {{ money(card.currentBalanceMinor, card.currency) }}
+                </td>
+                <td data-label="Due date">{{ formatDate(card.dueDate) }}</td>
               </tr>
             </tbody>
           </table>
@@ -337,7 +347,7 @@ function selectCard(card) {
           guarantees.
         </p>
         <h4 id="monthly-schedule">Monthly schedule</h4>
-        <div class="table-scroll">
+        <div class="table-scroll compact-table-wide">
           <table>
             <thead>
               <tr>
@@ -350,21 +360,21 @@ function selectCard(card) {
             <tbody>
               <tr v-for="item in selected.schedule" :key="item.month">
                 <th scope="row">{{ item.month }}</th>
-                <td>
+                <td data-label="Target">
                   {{
                     item.targetMinor === null
                       ? 'No target'
                       : money(item.targetMinor, selected.currency)
                   }}
                 </td>
-                <td>
+                <td data-label="Actual">
                   {{
                     item.actualMinor === null
                       ? 'Not available'
                       : money(item.actualMinor, selected.currency)
                   }}
                 </td>
-                <td>
+                <td data-label="Projected estimate">
                   {{ money(item.projectedUsageMinor, selected.currency) }}
                 </td>
               </tr>
@@ -505,17 +515,22 @@ function selectCard(card) {
   overflow-x: auto;
 }
 .table-scroll table {
-  min-width: 760px;
+  min-width: 0;
   width: 100%;
 }
 .table-scroll th,
 .table-scroll td {
   padding: var(--space-2);
   text-align: left;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .table-scroll td:nth-child(n + 3) {
   text-align: right;
+}
+@container (max-width: 680px) {
+  .compact-table-wide table td:nth-child(n + 3) {
+    text-align: left;
+  }
 }
 .card-select {
   padding: 0;

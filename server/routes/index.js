@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAccountsRouter } from './accounts.js';
+import { createBusinessRouter } from './business.js';
 import { createBooksRouter } from './books.js';
 import { createBudgetsRouter } from './budgets.js';
 import { createCategorizationRouter } from './categorization.js';
@@ -26,6 +27,7 @@ import { createTransactionsRouter } from './transactions.js';
 
 const ROUTE_FACTORIES = Object.freeze([
   createBooksRouter,
+  createBusinessRouter,
   createMetaRouter,
   createMonthlyPlanRouter,
   createAccountsRouter,
