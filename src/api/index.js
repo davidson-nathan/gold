@@ -282,6 +282,8 @@ export const api = {
       update(`/api/reference/fx-observations/${segment(id)}`, body),
     removeFxObservation: (id) =>
       remove(`/api/reference/fx-observations/${segment(id)}`),
+    previewTransactionFx: (query) =>
+      read('/api/reference/transaction-fx-preview', query),
     resolveFxRate: (query) => read('/api/reference/fx-rate', query),
     previewFxConversion: (query) =>
       read('/api/reference/fx-conversion-preview', query),

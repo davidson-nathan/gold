@@ -2,7 +2,7 @@ import { evaluateBudgets } from './budgets.js';
 import { daysInMonth, monthOf, monthRange, today as todayOf } from './dates.js';
 import { elapsedFraction, goalMetrics } from './goals.js';
 import { accountBalances } from './ledger.js';
-import { mulRound, toBase } from './money.js';
+import { historicalConverter, mulRound } from './money.js';
 import { priceAt, quantityAt, roundRatio } from './investments.js';
 import { cashFlowReport, monthsEndingAt } from './reports.js';
 
@@ -24,7 +24,7 @@ function posted(transaction) {
   return !NON_POSTING_STATUSES.has(transaction.status);
 }
 
-function portfolioValue(store, date, settings) {
+function portfolioValue(store, date, fx) {
   const balances = accountBalances(store, { upTo: date });
   const investmentAccounts = new Map(
     (store.accounts ?? [])
@@ -36,7 +36,7 @@ function portfolioValue(store, date, settings) {
   for (const [accountId, balance] of Object.entries(balances)) {
     const account = investmentAccounts.get(accountId);
     if (account) {
-      value += toBase(balance, account.currency, settings);
+      value += fx.convert(balance, account.currency, date);
     }
   }
 
@@ -47,13 +47,13 @@ function portfolioValue(store, date, settings) {
     const quantity = quantityAt(holding, date, store.activities ?? []);
     const price =
       priceAt(store.prices?.[holding.symbol], date) ?? holding.avgCost;
-    value += toBase(mulRound(quantity, price), holding.currency, settings);
+    value += fx.convert(mulRound(quantity, price), holding.currency, date);
   }
 
   return value;
 }
 
-function externalFlows(store, month, date, settings) {
+function externalFlows(store, month, date, fx) {
   const accounts = new Map(
     (store.accounts ?? []).map((account) => [account.id, account]),
   );
@@ -75,16 +75,15 @@ function externalFlows(store, month, date, settings) {
       continue;
     }
     if (destinationIsInvestment) {
-      flows += toBase(
+      flows += fx.convert(
         transaction.toAmount ?? 0,
         transaction.toCurrency,
-        settings,
+        transaction.date,
       );
     } else {
-      flows -= toBase(
-        transaction.amount ?? 0,
+      flows -= fx.transaction(
+        transaction,
         accounts.get(transaction.accountId)?.currency ?? transaction.currency,
-        settings,
       );
     }
   }
@@ -116,6 +115,7 @@ export function portfolioPerformance(
   { months = 12, now, settings } = {},
 ) {
   const activeSettings = resolveSettings(store, settings);
+  const fx = historicalConverter(store, activeSettings);
   const today = resolveToday(now);
   const currentMonth = monthOf(today);
   const monthList = monthsEndingAt(currentMonth, months);
@@ -125,8 +125,8 @@ export function portfolioPerformance(
     return {
       month,
       date,
-      value: portfolioValue(store, date, activeSettings),
-      flows: externalFlows(store, month, date, activeSettings),
+      value: portfolioValue(store, date, fx),
+      flows: externalFlows(store, month, date, fx),
     };
   });
 
@@ -164,16 +164,15 @@ export function portfolioPerformance(
           return sum;
         }
         const flow = destinationIsInvestment
-          ? toBase(
+          ? fx.convert(
               transaction.toAmount ?? 0,
               transaction.toCurrency,
-              activeSettings,
+              transaction.date,
             )
-          : -toBase(
-              transaction.amount ?? 0,
+          : -fx.transaction(
+              transaction,
               accounts.get(transaction.accountId)?.currency ??
                 transaction.currency,
-              activeSettings,
             );
         const day = Number(transaction.date.slice(8, 10));
         return sum + ((days - day) / days) * flow;
@@ -201,6 +200,7 @@ export function portfolioPerformance(
       : round4((1 + totalReturn) ** (365 / periodDays) - 1);
 
   return {
+    ...fx.metadata(),
     items,
     return: round4(totalReturn),
     annualized,

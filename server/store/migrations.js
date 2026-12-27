@@ -4,7 +4,7 @@ import { validateStore } from './schema.js';
 
 // Unversioned SQLite books and original JSON exports use the legacy layout.
 export const LEGACY_STORE_VERSION = 1;
-export const STORE_VERSION = 2;
+export const STORE_VERSION = 3;
 
 const LEGACY_COLLECTIONS = Object.freeze([
   'categoryRules',
@@ -30,7 +30,17 @@ function upgradeLegacy(data) {
 
 // Register each step by its source version. Steps must be deterministic and
 // operate only on the supplied draft. Never change a released step.
-export const STORE_MIGRATIONS = new Map([[1, upgradeLegacy]]);
+function upgradeHistoricalFx(data) {
+  // Existing USD-based observations remain valid. No historical rate is
+  // inferred for an older book, and existing transactions retain no override.
+  data.fxObservations ??= [];
+  return data;
+}
+
+export const STORE_MIGRATIONS = new Map([
+  [1, upgradeLegacy],
+  [2, upgradeHistoricalFx],
+]);
 
 export function migrateStore(
   data,

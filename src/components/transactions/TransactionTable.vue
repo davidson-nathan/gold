@@ -171,6 +171,9 @@ function onMenu(item, action) {
               :data-base-value="money(item.amountBase, baseCurrency)"
             >
               {{ money(item.amountBase, baseCurrency) }}
+              <small v-if="item.conversionRate?.fallback">
+                · Current rate</small
+              >
             </span>
           </td>
           <td class="actions-cell">

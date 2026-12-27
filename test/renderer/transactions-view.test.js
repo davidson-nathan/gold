@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
     saveRule: vi.fn(),
     removeRule: vi.fn(),
   },
+  reference: { previewTransactionFx: vi.fn() },
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn() },
@@ -248,6 +249,58 @@ describe('TransactionDrawer', () => {
     });
     return { promise, resolve };
   }
+
+  it('previews and saves an explicit exchange rate in the selected direction', async () => {
+    vi.useFakeTimers();
+    api.reference.previewTransactionFx.mockResolvedValue({
+      convertedMinor: 2500,
+      rate: {
+        from: 'BRL',
+        to: 'USD',
+        value: '0.25',
+        source: 'override',
+        observations: [],
+      },
+    });
+    const wrapper = mount(TransactionDrawer, {
+      props: {
+        open: true,
+        accountsByType,
+        categories,
+        transaction: makeItem({
+          accountId: BRL_SAVINGS.id,
+          currency: 'BRL',
+          amount: 10000,
+          categoryId: 'category-food',
+        }),
+      },
+    });
+    await wrapper
+      .get('[aria-label="Use an explicit exchange rate"]')
+      .trigger('click');
+    await selectByLabel(wrapper, 'Rate (1 BRL in USD)').setValue('0.25');
+    await vi.advanceTimersByTimeAsync(200);
+    await flushPromises();
+    expect(api.reference.previewTransactionFx).toHaveBeenCalledWith({
+      from: 'BRL',
+      to: 'USD',
+      date: '2026-12-10',
+      amountMinor: 10000,
+      rate: '0.25',
+    });
+    expect(wrapper.get('[data-transaction-fx-preview]').text()).toContain(
+      'override',
+    );
+    await wrapper.get('[data-form="transaction"]').trigger('submit');
+    await flushPromises();
+    expect(api.transactions.update).toHaveBeenCalledWith(
+      'tx-1',
+      expect.objectContaining({
+        fxOverride: { from: 'BRL', to: 'USD', rate: '0.25' },
+      }),
+    );
+    wrapper.unmount();
+  });
 
   it('hides the destination amount for same-currency accounts', async () => {
     const wrapper = mount(TransactionDrawer, {

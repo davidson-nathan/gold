@@ -35,7 +35,9 @@ const fxFreshness = ref({});
 const observationError = ref('');
 const dialogOpen = ref(false);
 const editingObservation = ref(null);
+const pendingDeletion = ref(null);
 const observationDraft = ref({
+  baseCurrency: 'USD',
   currency: 'BRL',
   date: '',
   rate: '',
@@ -47,10 +49,10 @@ const previewDate = ref('');
 const previewAmount = ref('100.00');
 const datedPreview = ref(null);
 const previewError = ref('');
-const observationCurrencies = [
-  { id: 'BRL', label: 'BRL' },
-  { id: 'JPY', label: 'JPY' },
-];
+const observationCurrencies = ['USD', 'BRL', 'JPY'].map((id) => ({
+  id,
+  label: id,
+}));
 const sourceEntries = ['manual', 'official', 'estimated'].map((id) => ({
   id,
   label: id,
@@ -71,18 +73,27 @@ function editObservation(item = null) {
   editingObservation.value = item;
   observationDraft.value = item
     ? {
+        baseCurrency: item.baseCurrency ?? 'USD',
         currency: item.currency,
         date: item.date,
         rate: item.rate,
         source: item.source,
       }
-    : { currency: 'BRL', date: '', rate: '', source: 'manual' };
+    : {
+        baseCurrency: 'USD',
+        currency: 'BRL',
+        date: '',
+        rate: '',
+        source: 'manual',
+      };
   observationErrors.value = {};
   dialogOpen.value = true;
 }
 async function saveObservation() {
   const draft = observationDraft.value;
   observationErrors.value = {};
+  if (draft.baseCurrency === draft.currency)
+    observationErrors.value.currency = 'Choose two different currencies.';
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(draft.date) ||
     Number.isNaN(Date.parse(`${draft.date}T00:00:00Z`)) ||
@@ -99,12 +110,18 @@ async function saveObservation() {
     return;
   observationSaving.value = true;
   try {
+    const payload = { ...draft };
+    if (
+      payload.baseCurrency === 'USD' &&
+      !editingObservation.value?.baseCurrency
+    )
+      delete payload.baseCurrency;
     if (editingObservation.value)
       await api.reference.updateFxObservation(
         editingObservation.value.id,
-        draft,
+        payload,
       );
-    else await api.reference.createFxObservation(draft);
+    else await api.reference.createFxObservation(payload);
     dialogOpen.value = false;
     await loadObservations();
   } catch (error) {
@@ -405,7 +422,7 @@ async function saveRate(currency = 'BRL') {
       <table v-else class="observations">
         <thead>
           <tr>
-            <th>Currency</th>
+            <th>Currency pair</th>
             <th>Date</th>
             <th>Rate</th>
             <th>Source</th>
@@ -415,7 +432,7 @@ async function saveRate(currency = 'BRL') {
         </thead>
         <tbody>
           <tr v-for="item in observations" :key="item.id">
-            <td>{{ item.currency }}</td>
+            <td>{{ item.baseCurrency ?? 'USD' }}/{{ item.currency }}</td>
             <td>{{ item.date }}</td>
             <td>{{ item.rate }}</td>
             <td>{{ item.source }}</td>
@@ -432,7 +449,7 @@ async function saveRate(currency = 'BRL') {
                 size="sm"
                 variant="danger"
                 :data-delete-fx="item.id"
-                @click="deleteObservation(item)"
+                @click="pendingDeletion = item"
               >
                 Delete
               </Button>
@@ -470,6 +487,30 @@ async function saveRate(currency = 'BRL') {
       </div>
     </Card>
     <Modal
+      :open="Boolean(pendingDeletion)"
+      title="Delete FX observation"
+      @close="pendingDeletion = null"
+    >
+      <p>
+        Deleting this observation can change historical reports and forecasts.
+        Conversions will use an earlier observation or the current settings
+        rate.
+      </p>
+      <template #footer>
+        <Button @click="pendingDeletion = null">Cancel</Button>
+        <Button
+          variant="danger"
+          data-confirm-delete-fx
+          @click="
+            deleteObservation(pendingDeletion);
+            pendingDeletion = null;
+          "
+        >
+          Delete observation
+        </Button>
+      </template>
+    </Modal>
+    <Modal
       :open="dialogOpen"
       :title="editingObservation ? 'Edit FX observation' : 'Add FX observation'"
       @close="dialogOpen = false"
@@ -479,6 +520,11 @@ async function saveRate(currency = 'BRL') {
         class="observation-form"
         @submit.prevent="saveObservation"
       >
+        <SelectInput
+          v-model="observationDraft.baseCurrency"
+          :entries="observationCurrencies"
+          label="Base currency"
+        />
         <SelectInput
           v-model="observationDraft.currency"
           :entries="observationCurrencies"
@@ -490,8 +536,8 @@ async function saveRate(currency = 'BRL') {
         </p>
         <TextInput
           v-model="observationDraft.rate"
-          label="Rate per USD"
-          hint="Exactly 6 decimal places."
+          :label="`Rate per 1 ${observationDraft.baseCurrency}`"
+          :hint="`${observationDraft.currency} units per base currency, exactly 6 decimal places.`"
           :error="observationErrors.rate ?? ''"
         />
         <SelectInput

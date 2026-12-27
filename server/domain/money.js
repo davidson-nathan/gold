@@ -263,3 +263,187 @@ export function toBase(minor, currency, settings) {
   }
   return convertMinor(minor, currency, settings.currency, settings.fxRates);
 }
+
+/**
+ * Resolve a dated conversion using the latest direct or inverse observation.
+ * Without a direct pair, cross rates use USD legs. Missing legs use the current
+ * display setting explicitly marked as a fallback. An override applies first
+ * to its pair (or inverse), in target units per one source unit.
+ */
+export function convertHistoricalMinor(
+  minor,
+  from,
+  to,
+  { date, observations = [], fxRates, override = null } = {},
+) {
+  const fromExponent = currencyExponent(from);
+  const toExponent = currencyExponent(to);
+  assertMinorUnits(minor, 'amount');
+  const info = {
+    from,
+    to,
+    date,
+    source: 'identity',
+    fallback: false,
+    observations: [],
+  };
+  if (from === to) return { minor, rate: { ...info, value: '1' } };
+
+  let numerator;
+  let denominator;
+  if (
+    override &&
+    ((override.from === from && override.to === to) ||
+      (override.from === to && override.to === from))
+  ) {
+    const rate = parseDecimal(override.rate, 'fxOverride');
+    if (rate.numerator <= 0n)
+      throw validationError(
+        'Rate is not valid.',
+        'fxOverride',
+        'Rate must be positive.',
+      );
+    const inverse = override.from !== from;
+    numerator = inverse ? rate.denominator : rate.numerator;
+    denominator = inverse ? rate.numerator : rate.denominator;
+    info.source = 'override';
+  } else {
+    const direct = observations
+      .filter(
+        (item) =>
+          item.date <= date &&
+          (((item.baseCurrency ?? 'USD') === from && item.currency === to) ||
+            ((item.baseCurrency ?? 'USD') === to && item.currency === from)),
+      )
+      .reduce(
+        (latest, item) => (!latest || item.date > latest.date ? item : latest),
+        null,
+      );
+    if (direct) {
+      const rate = parseDecimal(direct.rate, 'fxRates');
+      const inverse = (direct.baseCurrency ?? 'USD') !== from;
+      numerator = inverse ? rate.denominator : rate.numerator;
+      denominator = inverse ? rate.numerator : rate.denominator;
+      info.source = 'historical';
+      info.observations.push({
+        baseCurrency: direct.baseCurrency ?? 'USD',
+        currency: direct.currency,
+        date: direct.date,
+        source: direct.source,
+        rate: direct.rate,
+      });
+    } else {
+      function leg(currency) {
+        if (currency === 'USD') return { numerator: 1n, denominator: 1n };
+        const observation = observations
+          .filter(
+            (item) =>
+              (item.baseCurrency ?? 'USD') === 'USD' &&
+              item.currency === currency &&
+              item.date <= date,
+          )
+          .reduce(
+            (latest, item) =>
+              !latest || item.date > latest.date ? item : latest,
+            null,
+          );
+        if (observation) {
+          info.observations.push({
+            currency,
+            date: observation.date,
+            source: observation.source,
+            rate: observation.rate,
+          });
+          return parseDecimal(observation.rate, 'fxRates');
+        }
+        const current = validateFxRates(fxRates)[currency];
+        if (current === undefined)
+          throw fxRatesError([
+            {
+              field: 'fxRates',
+              message: `${currency} exchange rate is unavailable.`,
+            },
+          ]);
+        info.fallback = true;
+        info.observations.push({
+          currency,
+          date: null,
+          source: 'settings',
+          rate: String(current),
+        });
+        return parseDecimal(current, 'fxRates');
+      }
+      const a = leg(from);
+      const b = leg(to);
+      numerator = b.numerator * a.denominator;
+      denominator = b.denominator * a.numerator;
+      info.source = info.fallback ? 'settings fallback' : 'historical';
+    }
+  }
+  if (denominator <= 0n || numerator <= 0n)
+    throw validationError(
+      'Rate is not valid.',
+      'fxRates',
+      'Rate must be positive.',
+    );
+  const result = divideRoundHalfUp(
+    BigInt(minor) * numerator * 10n ** BigInt(toExponent),
+    denominator * 10n ** BigInt(fromExponent),
+  );
+  // Display only. The conversion above uses the exact decimal fractions.
+  info.value = (Number(numerator) / Number(denominator)).toLocaleString(
+    'en-US',
+    {
+      useGrouping: false,
+      maximumFractionDigits: 12,
+    },
+  );
+  return { minor: toSafeNumber(result, 'amount'), rate: info };
+}
+
+/** A converter that records the rates used by a report or projection. */
+export function historicalConverter(store, settings = store.settings) {
+  const used = new Map();
+  function convert(
+    amount,
+    currency,
+    date,
+    override = null,
+    target = settings.currency,
+  ) {
+    const result = convertHistoricalMinor(amount, currency, target, {
+      date,
+      override,
+      observations: store.fxObservations ?? [],
+      fxRates: settings.fxRates,
+    });
+    if (currency !== target) {
+      const rate = result.rate;
+      used.set(JSON.stringify(rate), rate);
+    }
+    return result.minor;
+  }
+  return {
+    convert,
+    transaction: (transaction, currency = transaction.currency) =>
+      convert(
+        transaction.amount ?? 0,
+        currency,
+        transaction.date,
+        transaction.fxOverride,
+      ),
+    metadata: () =>
+      used.size
+        ? {
+            fx: {
+              rates: [...used.values()],
+              fallback: [...used.values()].some((rate) => rate.fallback),
+            },
+          }
+        : {},
+    summary: () => ({
+      rates: [...used.values()],
+      fallback: [...used.values()].some((rate) => rate.fallback),
+    }),
+  };
+}

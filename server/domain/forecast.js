@@ -1,7 +1,7 @@
 import { daysInMonth, monthRange, today as todayOf } from './dates.js';
 import { evaluateBudgets } from './budgets.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
-import { toBase } from './money.js';
+import { historicalConverter } from './money.js';
 import { expand } from './recurring.js';
 
 const NON_POSTING_STATUSES = new Set(['pending', 'cancelled', 'void']);
@@ -44,14 +44,9 @@ function postedExpenses(store, start, end) {
   );
 }
 
-function convertedAmount(amount, currency, settings) {
-  return toBase(amount, currency, settings);
-}
-
-function sumTransactions(transactions, settings) {
+function sumTransactions(transactions, fx) {
   return transactions.reduce(
-    (sum, transaction) =>
-      sum + convertedAmount(transaction.amount, transaction.currency, settings),
+    (sum, transaction) => sum + fx.transaction(transaction),
     0,
   );
 }
@@ -69,15 +64,7 @@ function monthScopeMatch(categoryId, scopeType, scopeId, categories) {
   return false;
 }
 
-function scopeRunRate(
-  store,
-  month,
-  today,
-  daysLeft,
-  settings,
-  item,
-  categories,
-) {
+function scopeRunRate(store, month, today, daysLeft, item, categories, fx) {
   const { start, end } = monthRange(month);
   const elapsedDays = elapsedDaysFor(month, today);
   if (elapsedDays === 0 || daysLeft === 0) {
@@ -95,12 +82,7 @@ function scopeRunRate(
           categories,
         ),
     )
-    .reduce(
-      (sum, transaction) =>
-        sum +
-        convertedAmount(transaction.amount, transaction.currency, settings),
-      0,
-    );
+    .reduce((sum, transaction) => sum + fx.transaction(transaction), 0);
   return spent === 0
     ? 0
     : Math.round((spent * daysLeft) / Math.max(1, elapsedDays));
@@ -133,15 +115,16 @@ export function projectedExpenses(
   hypothetical = null,
 ) {
   const active = activeSettings(store, settings);
+  const fx = historicalConverter(store, active);
   const { start, end } = monthRange(month);
   const currentDate = resolveToday(now);
   const lastSpentDate = currentDate < end ? currentDate : end;
   const spentTransactions =
     currentDate < start ? [] : postedExpenses(store, start, lastSpentDate);
-  const spent = sumTransactions(spentTransactions, active);
+  const spent = sumTransactions(spentTransactions, fx);
   const nonRecurringSpent = sumTransactions(
     spentTransactions.filter((transaction) => transaction.recurringId == null),
-    active,
+    fx,
   );
   const daysInSelectedMonth = daysInMonth(month);
   const elapsedDays = elapsedDaysFor(month, currentDate);
@@ -153,15 +136,19 @@ export function projectedExpenses(
   const recurringCosts = occurrences
     .filter(({ rule }) => isCostRule(rule))
     .reduce(
-      (sum, { rule }) =>
-        sum + convertedAmount(rule.amount, rule.currency, active),
+      (sum, { rule, date }) =>
+        sum + fx.convert(rule.amount, rule.currency, date),
       0,
     );
   const committed =
-    sumTransactions(futurePostedExpenses, active) +
+    sumTransactions(futurePostedExpenses, fx) +
     recurringCosts +
     (hypothetical
-      ? convertedAmount(hypothetical.amount, hypothetical.currency, active)
+      ? fx.convert(
+          hypothetical.amount,
+          hypothetical.currency,
+          hypothetical.date ?? currentDate,
+        )
       : 0);
   const runRate =
     elapsedDays === 0 || nonRecurringSpent === 0
@@ -169,6 +156,7 @@ export function projectedExpenses(
       : Math.round((nonRecurringSpent * daysLeft) / Math.max(1, elapsedDays));
 
   return {
+    ...fx.metadata(),
     spent,
     committed,
     runRate,
@@ -189,6 +177,7 @@ export function projectedLiquidBalance(
   hypothetical = null,
 ) {
   const active = activeSettings(store, settings);
+  const fx = historicalConverter(store, active);
   const { end } = monthRange(month);
   const currentDate = resolveToday(now);
   const accounts = new Map(
@@ -199,27 +188,26 @@ export function projectedLiquidBalance(
   );
   const balancesToday = accountBalances(store, { upTo: currentDate });
   const balancesEnd = accountBalances(store, { upTo: end });
-  const totalLiquid = (balances) =>
+  const totalLiquid = (balances, date) =>
     liquidAccounts.reduce(
       (sum, account) =>
-        sum +
-        convertedAmount(balances[account.id] ?? 0, account.currency, active),
+        sum + fx.convert(balances[account.id] ?? 0, account.currency, date),
       0,
     );
-  const current = totalLiquid(balancesToday);
-  let projected = totalLiquid(balancesEnd);
+  const current = totalLiquid(balancesToday, currentDate);
+  let projected = totalLiquid(balancesEnd, end);
 
-  for (const { rule } of monthOccurrences(store, month)) {
+  for (const { rule, date } of monthOccurrences(store, month)) {
     if (rule.type === 'income') {
-      projected += convertedAmount(rule.amount, rule.currency, active);
+      projected += fx.convert(rule.amount, rule.currency, date);
     } else if (isCostRule(rule)) {
-      projected -= convertedAmount(rule.amount, rule.currency, active);
+      projected -= fx.convert(rule.amount, rule.currency, date);
     } else if (rule.type === 'transfer') {
       if (CASH_ACCOUNT_TYPES.has(accounts.get(rule.toAccountId)?.type)) {
-        projected += convertedAmount(rule.toAmount, rule.toCurrency, active);
+        projected += fx.convert(rule.toAmount, rule.toCurrency, date);
       }
       if (CASH_ACCOUNT_TYPES.has(accounts.get(rule.accountId)?.type)) {
-        projected -= convertedAmount(rule.amount, rule.currency, active);
+        projected -= fx.convert(rule.amount, rule.currency, date);
       }
     }
   }
@@ -229,13 +217,13 @@ export function projectedLiquidBalance(
     hypothetical &&
     CASH_ACCOUNT_TYPES.has(accounts.get(hypothetical.accountId)?.type)
   ) {
-    projected -= convertedAmount(
+    projected -= fx.convert(
       hypothetical.amount,
       hypothetical.currency,
-      active,
+      hypothetical.date ?? currentDate,
     );
   }
-  return { current, projected };
+  return { ...fx.metadata(), current, projected };
 }
 
 /**
@@ -250,6 +238,7 @@ export function projectedBudgets(
   hypothetical = null,
 ) {
   const active = activeSettings(store, settings);
+  const fx = historicalConverter(store, active);
   const result = evaluateBudgets(store, month, active, now);
   const { start, end } = monthRange(month);
   const currentDate = resolveToday(now);
@@ -261,49 +250,51 @@ export function projectedBudgets(
   );
   const daysLeft = daysInMonth(month) - elapsedDaysFor(month, currentDate);
 
-  return {
-    ...result,
-    items: result.items.map((item) => {
-      const recurringCommitted = occurrences
-        .filter(({ rule }) =>
-          monthScopeMatch(
-            rule.categoryId,
-            item.scopeType,
-            item.scopeId,
-            categories,
-          ),
-        )
-        .reduce(
-          (sum, { rule }) =>
-            sum + convertedAmount(rule.amount, rule.currency, active),
-          0,
-        );
-      const runRate = scopeRunRate(
-        store,
-        month,
-        currentDate,
-        daysLeft,
-        active,
-        item,
-        categories,
-      );
-      const hypotheticalAmount =
-        hypothetical &&
+  const items = result.items.map((item) => {
+    const recurringCommitted = occurrences
+      .filter(({ rule }) =>
         monthScopeMatch(
-          hypothetical.categoryId,
+          rule.categoryId,
           item.scopeType,
           item.scopeId,
           categories,
-        )
-          ? convertedAmount(hypothetical.amount, hypothetical.currency, active)
-          : 0;
-      const projectedSpent =
-        item.spentBase + recurringCommitted + runRate + hypotheticalAmount;
-      return {
-        ...item,
-        projectedSpent,
-        projectedRemaining: item.amountBase - projectedSpent,
-      };
-    }),
-  };
+        ),
+      )
+      .reduce(
+        (sum, { rule, date }) =>
+          sum + fx.convert(rule.amount, rule.currency, date),
+        0,
+      );
+    const runRate = scopeRunRate(
+      store,
+      month,
+      currentDate,
+      daysLeft,
+      item,
+      categories,
+      fx,
+    );
+    const hypotheticalAmount =
+      hypothetical &&
+      monthScopeMatch(
+        hypothetical.categoryId,
+        item.scopeType,
+        item.scopeId,
+        categories,
+      )
+        ? fx.convert(
+            hypothetical.amount,
+            hypothetical.currency,
+            hypothetical.date ?? currentDate,
+          )
+        : 0;
+    const projectedSpent =
+      item.spentBase + recurringCommitted + runRate + hypotheticalAmount;
+    return {
+      ...item,
+      projectedSpent,
+      projectedRemaining: item.amountBase - projectedSpent,
+    };
+  });
+  return { ...result, ...fx.metadata(), items };
 }

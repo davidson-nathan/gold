@@ -3,6 +3,8 @@ import { computed, reactive, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { ApiError } from '../../api/client.js';
 import { today } from '../../lib/date.js';
+import { useAppStore } from '../../stores/app.js';
+import { useMoney } from '../../composables/useMoney.js';
 import AmountInput from '../ui/AmountInput.vue';
 import Button from '../ui/Button.vue';
 import DateInput from '../ui/DateInput.vue';
@@ -63,6 +65,8 @@ const PAYMENT_METHOD_ENTRIES = Object.freeze([
   { id: 'other', label: 'Other' },
 ]);
 
+const app = useAppStore();
+const { money } = useMoney();
 const form = reactive({
   kind: 'expense',
   date: today(),
@@ -76,6 +80,10 @@ const form = reactive({
   tags: '',
   status: 'cleared',
   paymentMethod: '',
+  useFxOverride: false,
+  fxTo: '',
+  fxFrom: '',
+  fxRate: '',
 });
 
 const errors = ref({});
@@ -116,6 +124,13 @@ const targetAccount = computed(
 
 const sourceCurrency = computed(() => sourceAccount.value?.currency ?? 'USD');
 const targetCurrency = computed(() => targetAccount.value?.currency ?? 'USD');
+const fxTargets = computed(() =>
+  ['USD', 'BRL', 'JPY']
+    .filter((currency) => currency !== sourceCurrency.value)
+    .map((currency) => ({ id: currency, label: currency })),
+);
+const fxPreview = ref(null);
+const fxPreviewError = ref('');
 const isTransfer = computed(() => form.kind === 'transfer');
 const crossCurrency = computed(
   () =>
@@ -223,6 +238,10 @@ function init() {
   suggestedCategory.value = '';
   latestSuggestion.value = null;
 
+  form.useFxOverride = Boolean(props.transaction?.fxOverride);
+  form.fxTo = props.transaction?.fxOverride?.to ?? '';
+  form.fxRate = props.transaction?.fxOverride?.rate ?? '';
+
   if (props.transaction) {
     const item = props.transaction;
     form.kind = item.kind;
@@ -292,6 +311,13 @@ function init() {
     }
   }
 
+  form.fxFrom = sourceCurrency.value;
+  if (!fxTargets.value.some((entry) => entry.id === form.fxTo)) {
+    form.fxTo =
+      fxTargets.value.find((entry) => entry.id === app.baseCurrency)?.id ??
+      fxTargets.value[0]?.id ??
+      '';
+  }
   previousCrossCurrency = crossCurrency.value;
   loadPayees();
   scheduleSuggestion();
@@ -450,6 +476,9 @@ function buildBody() {
     status: form.status,
     paymentMethod: isTransfer.value ? null : form.paymentMethod || null,
     tags,
+    fxOverride: form.useFxOverride
+      ? { from: sourceCurrency.value, to: form.fxTo, rate: form.fxRate.trim() }
+      : null,
   };
 
   if (isTransfer.value) {
@@ -499,6 +528,17 @@ function applyError(error) {
  */
 async function save() {
   if (saving.value) {
+    return;
+  }
+  if (
+    form.useFxOverride &&
+    (!form.fxTo ||
+      !/^\d+(?:\.\d{1,8})?$/.test(form.fxRate.trim()) ||
+      !(Number(form.fxRate) > 0))
+  ) {
+    errors.value = {
+      fxOverride: 'Enter a positive rate with up to 8 decimal places.',
+    };
     return;
   }
   if (crossCurrency.value && !(form.toAmount > 0)) {
@@ -575,6 +615,87 @@ watch(
     if (form.kind === 'transfer' && form.toAccountId === form.accountId) {
       form.toAccountId = '';
     }
+  },
+);
+
+watch(
+  sourceCurrency,
+  (currency) => {
+    if (form.fxFrom && form.fxFrom !== currency) form.fxRate = '';
+    form.fxFrom = currency;
+    if (!fxTargets.value.some((entry) => entry.id === form.fxTo)) {
+      form.fxTo =
+        fxTargets.value.find((entry) => entry.id === app.baseCurrency)?.id ??
+        fxTargets.value[0]?.id ??
+        '';
+      form.fxRate = '';
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  [
+    () => props.open,
+    () => form.date,
+    () => form.amount,
+    sourceCurrency,
+    () => form.useFxOverride,
+    () => form.fxTo,
+    () => form.fxRate,
+    () => app.baseCurrency,
+  ],
+  (
+    [
+      open,
+      date,
+      amountMinor,
+      from,
+      useOverride,
+      overrideTo,
+      overrideRate,
+      base,
+    ],
+    _old,
+    onCleanup,
+  ) => {
+    fxPreview.value = null;
+    fxPreviewError.value = '';
+    const to = useOverride ? overrideTo : base;
+    if (
+      !open ||
+      !date ||
+      !Number.isSafeInteger(amountMinor) ||
+      amountMinor <= 0 ||
+      !to ||
+      from === to
+    )
+      return;
+    if (
+      useOverride &&
+      (!/^\d+(?:\.\d{1,8})?$/.test(overrideRate.trim()) ||
+        !(Number(overrideRate) > 0))
+    )
+      return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api.reference.previewTransactionFx({
+          from,
+          to,
+          date,
+          amountMinor,
+          ...(useOverride ? { rate: overrideRate.trim() } : {}),
+        });
+        if (active) fxPreview.value = result;
+      } catch {
+        if (active) fxPreviewError.value = 'Exchange rate preview unavailable.';
+      }
+    }, 200);
+    onCleanup(() => {
+      active = false;
+      clearTimeout(timer);
+    });
   },
 );
 
@@ -694,6 +815,41 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
         <p v-if="errors.amount" class="field-error" role="alert">
           {{ errors.amount }}
         </p>
+      </div>
+
+      <div class="field-block" data-field="fxOverride">
+        <Toggle
+          v-model="form.useFxOverride"
+          label="Use an explicit exchange rate"
+        />
+        <template v-if="form.useFxOverride">
+          <SelectInput
+            v-model="form.fxTo"
+            :entries="fxTargets"
+            label="Target currency"
+          />
+          <TextInput
+            v-model="form.fxRate"
+            :label="`Rate (1 ${sourceCurrency} in ${form.fxTo || 'target currency'})`"
+            hint="Target currency units per one source currency unit."
+          />
+        </template>
+        <p
+          v-if="errors.fxOverride || errors.rate || errors.from || errors.to"
+          class="field-error"
+          role="alert"
+        >
+          {{ errors.fxOverride || errors.rate || errors.from || errors.to }}
+        </p>
+        <p v-if="fxPreview" class="muted" data-transaction-fx-preview>
+          {{ money(fxPreview.convertedMinor, fxPreview.rate.to) }}
+          · 1 {{ fxPreview.rate.from }} = {{ fxPreview.rate.value }}
+          {{ fxPreview.rate.to }} · {{ fxPreview.rate.source }}
+          <span v-for="leg in fxPreview.rate.observations" :key="leg.currency">
+            · {{ leg.currency }} {{ leg.date ?? 'current settings' }}
+          </span>
+        </p>
+        <p v-else-if="fxPreviewError" class="muted">{{ fxPreviewError }}</p>
       </div>
 
       <div v-if="crossCurrency" class="field-block" data-field="toAmount">

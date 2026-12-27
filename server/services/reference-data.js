@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { convertMinor } from '../domain/money.js';
+import { convertHistoricalMinor, convertMinor } from '../domain/money.js';
 import { AppError, notFound } from '../errors.js';
 import { CURRENCY_CODES, isValidDate, rules, validate } from '../validation.js';
-import { validateStore } from '../store/schema.js';
+import { FX_OVERRIDE_RULE, validateStore } from '../store/schema.js';
 
 const SOURCES = ['manual', 'official', 'estimated'];
 const MAX_RANGE_DAYS = 3660;
@@ -28,14 +28,19 @@ const INDEX_BODY = Object.freeze({
   source: { type: 'string', required: true, enum: SOURCES },
 });
 const FX_BODY = Object.freeze({
+  baseCurrency: { type: 'currency' },
   currency: rules.currency(),
   date: rules.date(),
   rate: {
     type: 'string',
     required: true,
-    check: (value) => /^\d+\.\d{6}$/.test(value) && Number(value) > 0,
+    maxLength: 24,
+    check: (value) =>
+      /^\d+\.\d{6}$/.test(value) &&
+      Number.isFinite(Number(value)) &&
+      Number(value) > 0,
   },
-  source: { type: 'string', required: true, enum: SOURCES },
+  source: { type: 'string', default: 'manual', enum: SOURCES },
 });
 const DATE_QUERY = {
   from: { type: 'date' },
@@ -87,8 +92,11 @@ function checkDateSource(date, source, today) {
 function validateInput(body, schema, kind, today) {
   const input = validate(body ?? {}, schema);
   checkDateSource(input.date, input.source, today);
-  if (kind === 'fx' && input.currency === 'USD') {
-    throw inputError('currency', 'USD observations are not supported.');
+  if (kind === 'fx' && input.currency === (input.baseCurrency ?? 'USD')) {
+    throw inputError(
+      'currency',
+      'The currency pair must contain two different currencies.',
+    );
   }
   return input;
 }
@@ -219,12 +227,17 @@ function save(ctx, kind, id, body, isCreate) {
         (item) =>
           isIndex
             ? item.index === input.index && item.date === input.date
-            : item.currency === input.currency && item.date === input.date,
+            : item.date === input.date &&
+              [item.baseCurrency ?? 'USD', item.currency].sort().join('|') ===
+                [input.baseCurrency ?? 'USD', input.currency].sort().join('|'),
         recordId,
       );
       result = {
         ...existing,
         ...input,
+        ...(!isIndex && existing?.baseCurrency && !input.baseCurrency
+          ? { baseCurrency: 'USD' }
+          : {}),
         id: recordId,
         createdAt: existing?.createdAt ?? timestamp,
         updatedAt: timestamp,
@@ -269,7 +282,12 @@ export function resolveFxRate({ store, now = () => new Date() }, query = {}) {
   if (!isValidDate(date))
     throw inputError('date', 'Expected a valid date (YYYY-MM-DD).');
   const observations = store.data.fxObservations
-    .filter((item) => item.currency === currency && item.date <= date)
+    .filter(
+      (item) =>
+        (item.baseCurrency ?? 'USD') === 'USD' &&
+        item.currency === currency &&
+        item.date <= date,
+    )
     .sort((a, b) => b.date.localeCompare(a.date));
   const observation = observations[0];
   const asOf = now().toISOString().slice(0, 10);
@@ -333,3 +351,38 @@ export const REFERENCE_DATA_LIMITS = Object.freeze({
   maxRangeDays: MAX_RANGE_DAYS,
   staleWindows: STALE_WINDOWS,
 });
+
+/** Preview the same conversion used for a transaction, including an optional override. */
+export function previewTransactionFx({ store }, query = {}) {
+  const from = queryText(query.from);
+  const to = queryText(query.to);
+  const date = queryText(query.date);
+  const amountText = queryText(query.amountMinor);
+  if (!CURRENCY_CODES.includes(from) || !CURRENCY_CODES.includes(to))
+    throw inputError('currency', 'Expected supported currencies.');
+  if (!isValidDate(date)) throw inputError('date', 'Expected a valid date.');
+  if (
+    typeof amountText !== 'string' ||
+    !/^-?\d+$/.test(amountText) ||
+    !Number.isSafeInteger(Number(amountText))
+  )
+    throw inputError(
+      'amountMinor',
+      'Expected a safe integer minor-unit amount.',
+    );
+  const rate = queryText(query.rate);
+  const override =
+    rate === undefined
+      ? null
+      : validate(
+          { fxOverride: { from, to, rate } },
+          { fxOverride: FX_OVERRIDE_RULE },
+        ).fxOverride;
+  const result = convertHistoricalMinor(Number(amountText), from, to, {
+    date,
+    observations: store.data.fxObservations ?? [],
+    fxRates: store.data.settings.fxRates,
+    override,
+  });
+  return { convertedMinor: result.minor, rate: result.rate };
+}

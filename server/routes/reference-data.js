@@ -6,6 +6,7 @@ import {
   listFxObservations,
   listIndexObservations,
   previewFxConversion,
+  previewTransactionFx,
   resolveFxRate,
   updateFxObservation,
   updateIndexObservation,
@@ -81,6 +82,9 @@ export function createReferenceDataRouter({ store, now = () => new Date() }) {
   );
   router.get('/reference/fx-conversion-preview', (req, res) =>
     res.status(200).json(previewFxConversion(ctx, req.query)),
+  );
+  router.get('/reference/transaction-fx-preview', (req, res) =>
+    res.status(200).json(previewTransactionFx(ctx, req.query)),
   );
   return router;
 }

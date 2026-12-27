@@ -3039,7 +3039,38 @@ export function generateSampleDataset(id, { today = DEFAULT_TODAY } = {}) {
   assertToday(today);
   const info = DATASET_INFO[id];
   const builder = createBuilder(today, info.seed);
-  return BUILDERS[id](builder);
+  const dataset = BUILDERS[id](builder);
+  // Illustrative manual observations move with the sample calendar.
+  const currencies = new Set(
+    dataset.accounts.map((account) => account.currency),
+  );
+  for (const currency of ['BRL', 'JPY']) {
+    if (!currencies.has(currency) && dataset.settings.currency !== currency)
+      continue;
+    const values =
+      currency === 'BRL'
+        ? ['5.100000', '5.300000']
+        : ['145.000000', '148.000000'];
+    for (const [index, offset] of [-365, -30].entries()) {
+      const date = addDays(today, offset);
+      const timestamp = `${date}T12:00:00.000Z`;
+      dataset.fxObservations.push({
+        id: builder.nextId(),
+        currency,
+        date,
+        rate: values[index],
+        source: 'manual',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    }
+  }
+  const example = dataset.transactions.find(
+    (transaction) =>
+      transaction.kind !== 'transfer' && transaction.currency === 'BRL',
+  );
+  if (example) example.fxOverride = { from: 'BRL', to: 'USD', rate: '0.19' };
+  return dataset;
 }
 
 /** Lists the sample datasets with their base and account currencies. */

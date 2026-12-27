@@ -208,7 +208,13 @@ export function netWorthParts(
   balances = {},
   holdingsValueByAccount = {},
   settings = store.settings,
+  valuationDate = null,
+  fx = null,
 ) {
+  const convert = (amount, currency) =>
+    fx && valuationDate
+      ? fx.convert(amount, currency, valuationDate)
+      : toBase(amount, currency, settings);
   const totals = { assets: 0, liabilities: 0 };
   const byCurrency = {};
 
@@ -223,11 +229,11 @@ export function netWorthParts(
 
     if (ASSET_ACCOUNT_TYPES.has(account.type)) {
       const native = balance + (holdingsValueByAccount[account.id] ?? 0);
-      totals.assets += toBase(native, currency, settings);
+      totals.assets += convert(native, currency);
       bucket.assets += native;
     } else if (LIABILITY_ACCOUNT_TYPES.has(account.type)) {
       const native = -balance;
-      totals.liabilities += toBase(native, currency, settings);
+      totals.liabilities += convert(native, currency);
       bucket.liabilities += native;
     }
   }

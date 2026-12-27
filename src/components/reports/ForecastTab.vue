@@ -1,4 +1,5 @@
 <script setup>
+import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import api from '../../api/index.js';
@@ -127,6 +128,8 @@ onMounted(() => {
       />
       <Button variant="primary" @click="drawerOpen = true">What if</Button>
     </div>
+
+    <FxRateDetails :values="[data]" />
 
     <div v-if="error" class="report-error" role="alert" data-report-error>
       <Icon name="circle-alert" :size="16" />

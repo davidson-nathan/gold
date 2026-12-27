@@ -1,4 +1,5 @@
 <script setup>
+import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
@@ -248,6 +249,8 @@ onMounted(async () => {
       </div>
       <Badge tone="neutral">Amounts in {{ currency }}</Badge>
     </header>
+
+    <FxRateDetails :values="[data, trendData]" />
 
     <div class="controls">
       <SegmentedControl

@@ -193,6 +193,21 @@ function mergeDataset(draft, dataset, records) {
     records.activities.push(activity.id);
   }
 
+  for (const observation of dataset.fxObservations ?? []) {
+    if (
+      draft.fxObservations.some(
+        (item) =>
+          item.currency === observation.currency &&
+          (item.baseCurrency ?? 'USD') ===
+            (observation.baseCurrency ?? 'USD') &&
+          item.date === observation.date,
+      )
+    )
+      continue;
+    draft.fxObservations.push(structuredClone(observation));
+    records.fxObservations.push(observation.id);
+  }
+
   for (const [symbol, entry] of Object.entries(dataset.prices)) {
     if (Object.hasOwn(draft.prices, symbol)) {
       continue;

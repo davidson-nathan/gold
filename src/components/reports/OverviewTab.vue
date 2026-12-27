@@ -1,4 +1,5 @@
 <script setup>
+import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
@@ -192,6 +193,8 @@ onMounted(async () => {
       </div>
       <Badge tone="neutral">Amounts in {{ currency }}</Badge>
     </header>
+
+    <FxRateDetails :values="[cashFlowData, spendingData]" />
 
     <div v-if="error" class="report-error" role="alert" data-report-error>
       <Icon name="circle-alert" :size="16" />

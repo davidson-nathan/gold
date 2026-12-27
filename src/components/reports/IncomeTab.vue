@@ -1,4 +1,5 @@
 <script setup>
+import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
@@ -206,6 +207,8 @@ onMounted(async () => {
       :options="PERIOD_OPTIONS"
       label="Income reporting period"
     />
+
+    <FxRateDetails :values="[data, cashFlowData]" />
 
     <div
       v-if="error || cashFlowError"

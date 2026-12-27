@@ -5,7 +5,7 @@ import {
   monthRange,
   today as todayOf,
 } from './dates.js';
-import { convertMinor, toBase } from './money.js';
+import { convertHistoricalMinor, toBase } from './money.js';
 
 /**
  * Statuses that do not move money, mirroring the ledger rules: only cleared
@@ -85,12 +85,17 @@ export function spentForScope(
     }
     const accountCurrency =
       accounts.get(transaction.accountId)?.currency ?? transaction.currency;
-    total += convertMinor(
+    total += convertHistoricalMinor(
       transaction.amount,
       accountCurrency,
       currency,
-      fxRates,
-    );
+      {
+        date: transaction.date,
+        observations: store.fxObservations ?? [],
+        fxRates,
+        override: transaction.fxOverride,
+      },
+    ).minor;
   }
   return total;
 }

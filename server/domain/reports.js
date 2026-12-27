@@ -8,7 +8,7 @@ import {
 } from './dates.js';
 import { priceAt, quantityAt } from './investments.js';
 import { netWorthParts } from './ledger.js';
-import { mulRound, toBase } from './money.js';
+import { historicalConverter, mulRound } from './money.js';
 
 /**
  * Read-only report computations over a store snapshot.
@@ -83,6 +83,7 @@ function byDateAscending(left, right) {
  */
 export function cashFlowReport(store, { months = 12, now, settings } = {}) {
   const activeSettings = resolveSettings(store, settings);
+  const fx = historicalConverter(store, activeSettings);
   const today = resolveToday(now);
   const monthList = monthsEndingAt(monthOf(today), months);
   const buckets = new Map(
@@ -101,10 +102,9 @@ export function cashFlowReport(store, { months = 12, now, settings } = {}) {
     if (!bucket) {
       continue;
     }
-    const amount = toBase(
-      transaction.amount ?? 0,
+    const amount = fx.transaction(
+      transaction,
       transactionCurrency(accounts, transaction),
-      activeSettings,
     );
     if (transaction.kind === 'income') {
       bucket.income += amount;
@@ -114,6 +114,7 @@ export function cashFlowReport(store, { months = 12, now, settings } = {}) {
   }
 
   return {
+    ...fx.metadata(),
     currency: activeSettings.currency,
     items: monthList.map((month) => {
       const { income, expenses } = buckets.get(month);
@@ -167,6 +168,7 @@ export function spendingReport(
   { from, to, groupBy = 'category', accountId = null, settings } = {},
 ) {
   const activeSettings = resolveSettings(store, settings);
+  const fx = historicalConverter(store, activeSettings);
   const categories = categoryMap(store);
   const accounts = accountMap(store);
   const span = diffDays(to, from);
@@ -193,10 +195,9 @@ export function spendingReport(
     } else {
       continue;
     }
-    const amount = toBase(
-      transaction.amount ?? 0,
+    const amount = fx.transaction(
+      transaction,
       transactionCurrency(accounts, transaction),
-      activeSettings,
     );
     addSpending(target, spendingKey(transaction, groupBy, categories), amount);
   }
@@ -232,6 +233,7 @@ export function spendingReport(
     );
 
   return {
+    ...fx.metadata(),
     currency: activeSettings.currency,
     from,
     to,
@@ -257,6 +259,7 @@ export function spendingTrendReport(
   { months = 6, top = 3, now, settings } = {},
 ) {
   const activeSettings = resolveSettings(store, settings);
+  const fx = historicalConverter(store, activeSettings);
   const today = resolveToday(now);
   const monthList = monthsEndingAt(monthOf(today), months);
   const wanted = new Set(monthList);
@@ -288,10 +291,9 @@ export function spendingTrendReport(
       };
       entries.set(id, entry);
     }
-    const amount = toBase(
-      transaction.amount ?? 0,
+    const amount = fx.transaction(
+      transaction,
       transactionCurrency(accounts, transaction),
-      activeSettings,
     );
     entry.total += amount;
     entry.byMonth.set(month, (entry.byMonth.get(month) ?? 0) + amount);
@@ -314,7 +316,13 @@ export function spendingTrendReport(
       })),
     }));
 
-  return { currency: activeSettings.currency, months, top, series };
+  return {
+    ...fx.metadata(),
+    currency: activeSettings.currency,
+    months,
+    top,
+    series,
+  };
 }
 
 /**
@@ -327,6 +335,7 @@ export function spendingTrendReport(
  */
 export function incomeReport(store, { months = 12, now, settings } = {}) {
   const activeSettings = resolveSettings(store, settings);
+  const fx = historicalConverter(store, activeSettings);
   const today = resolveToday(now);
   const monthList = monthsEndingAt(monthOf(today), months + 1);
   const categories = categoryMap(store);
@@ -344,10 +353,9 @@ export function incomeReport(store, { months = 12, now, settings } = {}) {
     if (!bucket) {
       continue;
     }
-    const amount = toBase(
-      transaction.amount ?? 0,
+    const amount = fx.transaction(
+      transaction,
       transactionCurrency(accounts, transaction),
-      activeSettings,
     );
     const id = transaction.categoryId ?? UNCATEGORIZED;
     bucket.set(id, (bucket.get(id) ?? 0) + amount);
@@ -396,7 +404,7 @@ export function incomeReport(store, { months = 12, now, settings } = {}) {
     };
   });
 
-  return { currency: activeSettings.currency, items };
+  return { ...fx.metadata(), currency: activeSettings.currency, items };
 }
 
 function applyTransaction(balances, transaction) {
@@ -453,6 +461,7 @@ function holdingsValueByAccount(store, date) {
  */
 export function netWorthHistory(store, { months = 12, now, settings } = {}) {
   const activeSettings = resolveSettings(store, settings);
+  const fx = historicalConverter(store, activeSettings);
   const today = resolveToday(now);
   const monthList = monthsEndingAt(monthOf(today), months);
   const balances = {};
@@ -493,6 +502,8 @@ export function netWorthHistory(store, { months = 12, now, settings } = {}) {
       { ...balances },
       holdingsValueByAccount(store, upTo),
       activeSettings,
+      upTo,
+      fx,
     );
     items.push({
       month,
@@ -509,6 +520,7 @@ export function netWorthHistory(store, { months = 12, now, settings } = {}) {
   const previousChange = prior ? last.netWorth - prior.netWorth : 0;
 
   return {
+    ...fx.metadata(),
     currency: activeSettings.currency,
     since: first.month,
     change,

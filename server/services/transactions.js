@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { toBase } from '../domain/money.js';
+import { convertHistoricalMinor } from '../domain/money.js';
 import { AppError, notFound } from '../errors.js';
 import {
   TRANSACTION_SCHEMA,
@@ -33,6 +33,7 @@ const CREATE_SCHEMA = Object.freeze({
   payee: TRANSACTION_SCHEMA.payee,
   note: TRANSACTION_SCHEMA.note,
   status: { ...TRANSACTION_SCHEMA.status, required: false },
+  fxOverride: TRANSACTION_SCHEMA.fxOverride,
   tags: TRANSACTION_SCHEMA.tags,
 });
 
@@ -48,6 +49,7 @@ const UPDATE_SCHEMA = Object.freeze({
   payee: { ...TRANSACTION_SCHEMA.payee, required: false },
   note: TRANSACTION_SCHEMA.note,
   status: { ...TRANSACTION_SCHEMA.status, required: false },
+  fxOverride: TRANSACTION_SCHEMA.fxOverride,
   tags: TRANSACTION_SCHEMA.tags,
 });
 
@@ -162,7 +164,19 @@ function viewContext(data) {
   };
 }
 
-function toItem(transaction, context, settings) {
+function toItem(transaction, context, data) {
+  const settings = data.settings;
+  const converted = convertHistoricalMinor(
+    transaction.amount,
+    transaction.currency,
+    settings.currency,
+    {
+      date: transaction.date,
+      observations: data.fxObservations ?? [],
+      fxRates: settings.fxRates,
+      override: transaction.fxOverride,
+    },
+  );
   const account = context.accounts.get(transaction.accountId);
   const target = transaction.toAccountId
     ? context.accounts.get(transaction.toAccountId)
@@ -178,7 +192,8 @@ function toItem(transaction, context, settings) {
     categoryName: category?.name ?? null,
     categoryColor: category?.color ?? null,
     categoryIcon: category?.icon ?? null,
-    amountBase: toBase(transaction.amount, transaction.currency, settings),
+    amountBase: converted.minor,
+    conversionRate: converted.rate,
   };
 }
 
@@ -270,7 +285,7 @@ function parseFilters(query) {
   };
 }
 
-function matchesFilters(transaction, filters, context, settings) {
+function matchesFilters(transaction, filters, context, data) {
   if (
     filters.accountId &&
     transaction.accountId !== filters.accountId &&
@@ -313,7 +328,17 @@ function matchesFilters(transaction, filters, context, settings) {
     // foreign-currency amount by its converted value. An orphaned
     // transaction keeps the raw comparison.
     const amount = account
-      ? toBase(transaction.amount, account.currency, settings)
+      ? convertHistoricalMinor(
+          transaction.amount,
+          account.currency,
+          data.settings.currency,
+          {
+            date: transaction.date,
+            observations: data.fxObservations ?? [],
+            fxRates: data.settings.fxRates,
+            override: transaction.fxOverride,
+          },
+        ).minor
       : transaction.amount;
     if (filters.min !== undefined && amount < filters.min) {
       return false;
@@ -372,7 +397,7 @@ export function listTransactions({ store }, query = {}) {
 
   const matching = (data.transactions ?? [])
     .filter((transaction) =>
-      matchesFilters(transaction, filters, context, data.settings),
+      matchesFilters(transaction, filters, context, data),
     )
     .sort((left, right) => compareTransactions(left, right, sort));
 
@@ -381,7 +406,7 @@ export function listTransactions({ store }, query = {}) {
   return {
     items: matching
       .slice(start, start + limit)
-      .map((transaction) => toItem(transaction, context, data.settings)),
+      .map((transaction) => toItem(transaction, context, data)),
     page,
     limit,
     total: matching.length,
@@ -397,10 +422,10 @@ export function selectTransactions(store, query = {}) {
 
   return (data.transactions ?? [])
     .filter((transaction) =>
-      matchesFilters(transaction, filters, context, data.settings),
+      matchesFilters(transaction, filters, context, data),
     )
     .sort((left, right) => compareTransactions(left, right, sort))
-    .map((transaction) => toItem(transaction, context, data.settings));
+    .map((transaction) => toItem(transaction, context, data));
 }
 
 /** Returns one transaction with its resolved names and base amount. */
@@ -410,7 +435,7 @@ export function getTransaction({ store }, id) {
   if (!transaction) {
     throw notFound('Transaction not found.');
   }
-  return toItem(transaction, viewContext(data), data.settings);
+  return toItem(transaction, viewContext(data), data);
 }
 
 /**
@@ -453,6 +478,7 @@ export async function createTransaction(
       note: input.note ?? null,
       status: input.status ?? 'cleared',
       recurringId: null,
+      fxOverride: input.fxOverride ?? null,
       tags: input.tags ?? [],
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -487,7 +513,7 @@ export async function createTransaction(
     validateStore(draft);
   });
 
-  return toItem(created, viewContext(store.data), store.data.settings);
+  return toItem(created, viewContext(store.data), store.data);
 }
 
 /**
@@ -565,7 +591,7 @@ export async function updateTransaction(
     validateStore(draft);
   });
 
-  return toItem(updated, viewContext(store.data), store.data.settings);
+  return toItem(updated, viewContext(store.data), store.data);
 }
 
 /**

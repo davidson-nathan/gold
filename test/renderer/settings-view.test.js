@@ -274,6 +274,8 @@ describe('CurrencyRatesSettings', () => {
     await flushPromises();
     expect(api.reference.updateFxObservation).toHaveBeenCalled();
     await wrapper.get('[data-delete-fx="fx-1"]').trigger('click');
+    expect(api.reference.removeFxObservation).not.toHaveBeenCalled();
+    await wrapper.get('[data-confirm-delete-fx]').trigger('click');
     await flushPromises();
     expect(api.reference.removeFxObservation).toHaveBeenCalledWith('fx-1');
   });

@@ -1,7 +1,7 @@
 import { AppError } from '../errors.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
 import { DEMO_PROFILE_IDS } from './demo-profiles.js';
-import { CURRENCY_CODES, isValidUuid, rules, validate } from '../validation.js';
+import { isValidUuid, rules, validate } from '../validation.js';
 import { holdingPriceKey } from '../domain/investments.js';
 
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -215,6 +215,24 @@ export const ACCOUNT_SCHEMA = {
 
 const PAYMENT_METHODS = ['debit', 'direct_debit', 'cash', 'credit', 'other'];
 
+// A transaction override is target currency units per one source currency unit.
+export const FX_OVERRIDE_RULE = {
+  type: 'object',
+  nullable: true,
+  schema: {
+    from: rules.currency(),
+    to: rules.currency(),
+    rate: {
+      type: 'string',
+      required: true,
+      maxLength: 24,
+      check: (value) => /^\d+(?:\.\d{1,8})?$/.test(value) && Number(value) > 0,
+    },
+  },
+  check: (value) =>
+    value.from !== value.to ? true : 'Currencies must differ.',
+};
+
 export const TRANSACTION_SCHEMA = {
   id: rules.uuid(),
   date: rules.date(),
@@ -239,6 +257,7 @@ export const TRANSACTION_SCHEMA = {
   note: optionalText(500),
   status: { type: 'string', required: true, enum: ['cleared', 'pending'] },
   recurringId: { type: 'uuid', nullable: true },
+  fxOverride: FX_OVERRIDE_RULE,
   tags: {
     type: 'array',
     maxItems: 8,
@@ -741,12 +760,17 @@ export const INDEX_OBSERVATION_SCHEMA = {
 };
 export const FX_OBSERVATION_SCHEMA = {
   id: rules.uuid(),
+  baseCurrency: { type: 'currency' },
   currency: rules.currency(),
   date: rules.date(),
   rate: {
     type: 'string',
     required: true,
-    check: (value) => /^\d+\.\d{6}$/.test(value) && Number(value) > 0,
+    maxLength: 24,
+    check: (value) =>
+      /^\d+\.\d{6}$/.test(value) &&
+      Number.isFinite(Number(value)) &&
+      Number(value) > 0,
   },
   source: sourceRule,
   ...recordTimestamps,
@@ -895,6 +919,15 @@ export function validateTransaction(value, accounts) {
   const transaction = validate(value, TRANSACTION_SCHEMA);
   const account = accounts?.find((item) => item.id === transaction.accountId);
   validatePaymentMethod(transaction.paymentMethod, transaction.kind, account);
+  if (
+    transaction.fxOverride &&
+    transaction.fxOverride.from !== transaction.currency
+  ) {
+    throw entityError(
+      'fxOverride.from',
+      'The override source must match the transaction currency.',
+    );
+  }
   if (transaction.kind === 'transfer') {
     if (
       transaction.categoryId !== undefined &&
@@ -1864,16 +1897,18 @@ function checkReferences(store, details) {
   });
   const fxDates = new Set();
   store.fxObservations.forEach((item, index) => {
-    if (!CURRENCY_CODES.includes(item.currency) || item.currency === 'USD')
+    const base = item.baseCurrency ?? 'USD';
+    if (item.currency === base)
       details.push({
         field: `fxObservations[${index}].currency`,
-        message: 'Expected a supported non-USD currency.',
+        message: 'The currency pair must contain two different currencies.',
       });
-    const key = `${item.currency}|${item.date}`;
+    const key = `${[base, item.currency].sort().join('|')}|${item.date}`;
     if (fxDates.has(key))
       details.push({
         field: `fxObservations[${index}].date`,
-        message: 'An observation already exists for this currency and date.',
+        message:
+          'An observation already exists for this currency pair and date.',
       });
     fxDates.add(key);
   });

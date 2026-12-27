@@ -6,7 +6,7 @@ import {
   today as todayOf,
 } from './dates.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
-import { toBase } from './money.js';
+import { historicalConverter } from './money.js';
 import { expand, toTransaction } from './recurring.js';
 
 const NON_POSTING_STATUSES = new Set(['pending', 'cancelled', 'void']);
@@ -43,7 +43,12 @@ function transactionFlow(transaction, account, date, source, options = {}) {
     currency: transaction.currency,
     amountBase: options.nativeOnly
       ? null
-      : toBase(transaction.amount ?? 0, transaction.currency, options.settings),
+      : options.fx.convert(
+          transaction.amount ?? 0,
+          transaction.currency,
+          date,
+          transaction.fxOverride,
+        ),
     toAmount: transfer ? (transaction.toAmount ?? null) : null,
     toCurrency: transfer ? (transaction.toCurrency ?? null) : null,
     source,
@@ -183,6 +188,7 @@ export function balanceForecast(
   } = {},
 ) {
   const activeSettings = settings ?? store.settings;
+  const fx = historicalConverter(store, activeSettings);
   const today = resolveToday(now);
   const end = addDays(today, days);
   const accounts = store.accounts ?? [];
@@ -208,7 +214,7 @@ export function balanceForecast(
       accountById.get(transaction.accountId),
       transaction.date,
       isPending ? 'pending' : 'future',
-      { settings: activeSettings, nativeOnly },
+      { settings: activeSettings, fx, nativeOnly },
     );
     flows.push(flow);
     addTransactionDeltas(
@@ -235,6 +241,7 @@ export function balanceForecast(
         'recurring',
         {
           settings: activeSettings,
+          fx,
           nativeOnly,
           dueDate: date,
           name: rule.name,
@@ -261,6 +268,7 @@ export function balanceForecast(
       item.source,
       {
         settings: activeSettings,
+        fx,
         nativeOnly,
         name: item.name,
         estimated: item.estimated,
@@ -319,11 +327,7 @@ export function balanceForecast(
       (total, account) =>
         total +
         (!nativeOnly && CASH_ACCOUNT_TYPES.has(account.type)
-          ? toBase(
-              balanceById[account.id] ?? 0,
-              account.currency,
-              activeSettings,
-            )
+          ? fx.convert(balanceById[account.id] ?? 0, account.currency, date)
           : 0),
       0,
     );
@@ -377,6 +381,7 @@ export function balanceForecast(
   };
 
   return {
+    ...fx.metadata(),
     currency: activeSettings.currency,
     from: today,
     to: end,
