@@ -1,5 +1,11 @@
-<h1 align="left" style="font-size: 48px;">
-  <img src="src/assets/icons/brand/icon.png" width="48" height="48" style="vertical-align: middle;" alt="">
+<h1 align="left">
+  <img
+    src="src/assets/icons/brand/icon.png"
+    width="48"
+    height="48"
+    alt="Gold logo"
+    style="vertical-align: middle;"
+  />
   <span style="vertical-align: middle;">Gold</span>
 </h1>
 
