@@ -21,6 +21,11 @@ import {
 } from './device-preferences.js';
 import { generateSampleDataset, sampleCatalog } from './samples.js';
 import { SAMPLE_IDS, validateStore } from './schema.js';
+import {
+  LEGACY_STORE_VERSION,
+  migrateStore,
+  STORE_VERSION,
+} from './migrations.js';
 import { openStore as openSqliteStore } from './sqlite-store.js';
 
 const EXPORT_DIRECTORY = 'exports';
@@ -71,32 +76,38 @@ function enqueue(state, operation) {
 }
 
 async function initializeStore(store) {
-  if (Object.keys(store.data).length === 0) {
-    await store.update((draft) => Object.assign(draft, createEmptyStore()));
-  } else if (!store.data.settings) {
-    throw new Error(
-      `The store at ${store.dbPath} cannot be opened without settings.`,
-    );
-  } else {
-    const missingCollections = [
-      'categoryRules',
-      'cardReductionPlans',
-      'debtGoals',
-      'investmentLots',
-      'investmentEvents',
-      'investmentValuations',
-      'indexObservations',
-      'fxObservations',
-    ].filter((name) => !Object.hasOwn(store.data, name));
-    if (missingCollections.length === 0 && store.data.planSettings) return;
-    await store.update((draft) => {
-      for (const name of missingCollections) draft[name] = [];
-      draft.planSettings ??= {
-        ...createEmptyStore().planSettings,
-        cashBuffer: { amount: 0, currency: draft.settings.currency },
-      };
+  if (Object.keys(store.data).length === 0 && store.schemaVersion === null) {
+    await store.commitSchema(createEmptyStore(), STORE_VERSION, {
+      backup: false,
     });
+    return;
   }
+  const version = store.schemaVersion ?? LEGACY_STORE_VERSION;
+  try {
+    if (!store.data.settings && version <= STORE_VERSION) {
+      throw new Error('The store has no settings.');
+    }
+    if (store.schemaVersion === STORE_VERSION) return;
+    const candidate = migrateStore(store.data, version);
+    await store.commitSchema(candidate, STORE_VERSION);
+  } catch (error) {
+    if (error.code === 'BOOK_VERSION_UNSUPPORTED') throw error;
+    throw new AppError(
+      'BOOK_UPGRADE_FAILED',
+      409,
+      !store.data.settings
+        ? 'This book cannot be opened without settings. Its data was left unchanged. Keep a copy of the book before attempting recovery.'
+        : 'This book could not be opened safely. Its data was left unchanged. Check available disk space and backup permissions, then retry. Keep a copy of the book before attempting recovery.',
+    );
+  }
+}
+
+export function isOpeningError(error) {
+  return [
+    'BOOK_VERSION_UNSUPPORTED',
+    'BOOK_UPGRADE_FAILED',
+    'BOOK_OPEN_FAILED',
+  ].includes(error?.code);
 }
 
 export function createBookManager({
@@ -116,6 +127,7 @@ export function createBookManager({
     entries: null,
     registry: null,
     shutdownPromise: null,
+    openingError: null,
   };
 
   function requireActive() {
@@ -162,11 +174,21 @@ export function createBookManager({
     const meta = entries.find((item) => item.id === id);
     if (!meta) throw notFound(`Book not found: ${id}.`);
 
-    await closeActive();
+    // Keep the previous book usable if opening a different book fails.
+    if (state.activeId === id) await closeActive();
+    state.openingError = null;
     const directory = bookDirectory(dataDir, id);
     let store;
     try {
-      store = await openStore({ dataDir: directory, now });
+      try {
+        store = await openStore({ dataDir: directory, now });
+      } catch {
+        throw new AppError(
+          'BOOK_OPEN_FAILED',
+          409,
+          'This book could not be opened. Check the data directory permissions and available disk space, then retry. Keep a copy of the book before attempting recovery.',
+        );
+      }
       await initializeStore(store);
       const device = await devicePreferences.initialize(store.data.settings);
       if (store.data.settings) {
@@ -181,6 +203,7 @@ export function createBookManager({
         currencies: currenciesFor(store.data),
       };
       await writeBookMeta(directory, updatedMeta);
+      await closeActive();
       state.active = store;
       state.activeId = id;
       state.registry.lastOpenedId = id;
@@ -193,6 +216,9 @@ export function createBookManager({
         state.activeId = null;
       }
       await store?.close();
+      if (isOpeningError(error)) {
+        state.openingError = { id, code: error.code, message: error.message };
+      }
       throw error;
     }
   }
@@ -249,6 +275,7 @@ export function createBookManager({
     list() {
       return refreshEntries().then((books) => ({
         activeId: state.activeId,
+        openingError: state.openingError,
         books: structuredClone(books),
         samples: sampleCatalog().map((sample) => ({
           ...sample,
@@ -318,7 +345,7 @@ export function createBookManager({
         const store = await openStore({ dataDir: directory, now });
         let registryPersisted = false;
         try {
-          await store.replace(stateData);
+          await store.commitSchema(stateData, STORE_VERSION, { backup: false });
           const time = now();
           const meta = {
             id,
@@ -406,6 +433,7 @@ export function createBookManager({
         }
         const temporaryStore = await openStore({ dataDir: directory, now });
         try {
+          await initializeStore(temporaryStore);
           const exportsDir = resolve(dataDir, EXPORT_DIRECTORY);
           const exportFile = resolve(
             exportsDir,
@@ -468,10 +496,17 @@ export function createBookManager({
       await repairRegistry({ dataDir, now });
       state.registry = await readRegistry(dataDir);
       state.entries = await refreshEntries();
-      return state.registry.lastOpenedId &&
+      if (
+        state.registry.lastOpenedId &&
         state.registry.order.includes(state.registry.lastOpenedId)
-        ? manager.open(state.registry.lastOpenedId)
-        : null;
+      ) {
+        try {
+          return await manager.open(state.registry.lastOpenedId);
+        } catch (error) {
+          if (!isOpeningError(error)) throw error;
+        }
+      }
+      return null;
     },
   };
 

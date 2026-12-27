@@ -204,7 +204,7 @@ describe('meta API startup', () => {
 
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, {
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: NOW().toISOString(),
       data: createEmptyStore(),
     });
@@ -938,7 +938,7 @@ describe('export and import', () => {
   it('exports the schema version, timestamp and complete data', async () => {
     assert.equal(exported.status, 200);
     assert.deepEqual(exported.body, {
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: NOW().toISOString(),
       data: {
         ...demoData(),
@@ -991,7 +991,7 @@ describe('export and import', () => {
     const before = backupFiles(server.dataDir);
     const result = await server.api('/api/import', {
       method: 'POST',
-      body: { schemaVersion: 2, data: exported.body.data },
+      body: { schemaVersion: 3, data: exported.body.data },
     });
 
     assert.equal(result.status, 422);
@@ -1074,6 +1074,7 @@ describe('export and import', () => {
 
   it('imports a store without categoryRules as an empty collection', async () => {
     const legacy = structuredClone(exported.body);
+    legacy.schemaVersion = 1;
     delete legacy.data.categoryRules;
 
     const result = await server.api('/api/import', {
@@ -1592,10 +1593,20 @@ describe('server handle', () => {
       await store.replace(partial);
       await store.close();
 
-      await assert.rejects(
-        startServer({ host: TEST_HOST, port: 0, dataDir, now: NOW }),
-        /without settings/,
-      );
+      const handle = await startServer({
+        host: TEST_HOST,
+        port: 0,
+        dataDir,
+        now: NOW,
+      });
+      try {
+        const listing = await handle.store.list();
+        assert.equal(listing.activeId, null);
+        assert.equal(listing.openingError.code, 'BOOK_UPGRADE_FAILED');
+        assert.match(listing.openingError.message, /without settings/);
+      } finally {
+        await handle.close();
+      }
 
       const reopened = await openStore({ dataDir, now: NOW });
       try {

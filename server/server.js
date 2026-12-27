@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { createApp } from './app.js';
 import { DEFAULT_HOST, DEFAULT_PORT, TOKEN_BYTES } from './config.js';
-import { createBookManager } from './store/books.js';
+import { createBookManager, isOpeningError } from './store/books.js';
 import { BOOK_REGISTRY_FILE, PERSONAL_BOOK_ID } from './store/book-registry.js';
 import { openStore } from './store/sqlite-store.js';
 
@@ -85,7 +85,11 @@ export async function startServer({
         !books.activeId &&
         books.books.some((book) => book.id === PERSONAL_BOOK_ID)
       ) {
-        await store.open(PERSONAL_BOOK_ID);
+        try {
+          await store.open(PERSONAL_BOOK_ID);
+        } catch (error) {
+          if (!isOpeningError(error)) throw error;
+        }
       }
     } catch (error) {
       await store.shutdown();

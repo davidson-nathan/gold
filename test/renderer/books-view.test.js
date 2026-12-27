@@ -218,6 +218,38 @@ describe('BookCard', () => {
 });
 
 describe('BooksView', () => {
+  it('shows an opening error from startup while keeping the book list available', async () => {
+    api.books.list.mockResolvedValue({
+      activeId: null,
+      books: BOOKS,
+      samples: SAMPLES,
+      openingError: {
+        id: 'book-usd',
+        code: 'BOOK_VERSION_UNSUPPORTED',
+        message: 'Update Gold to open this book.',
+      },
+    });
+    const wrapper = await mountView();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Update Gold');
+    expect(wrapper.findAll('[data-book-card]')).toHaveLength(BOOKS.length);
+  });
+
+  it('keeps upgrade errors visible after a failed open and clears them on success', async () => {
+    const wrapper = await mountView();
+    const error = Object.assign(new Error('Retry the upgrade.'), {
+      code: 'BOOK_UPGRADE_FAILED',
+    });
+    api.books.open.mockRejectedValueOnce(error);
+    await wrapper.get('[data-action="enter"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Retry the upgrade.',
+    );
+    await wrapper.get('[data-action="enter"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
   it('shows the page heading and the five sample books', async () => {
     const wrapper = await mountView();
 

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { today } from '../domain/dates.js';
 import { AppError } from '../errors.js';
 import { createEmptyStore } from '../store/empty-store.js';
+import { migrateStore } from '../store/migrations.js';
 import {
   DEMO_FX_RATES,
   DEMO_PROFILES,
@@ -12,7 +13,12 @@ import { validateStore } from '../store/schema.js';
 import { createDemoData } from '../store/seed.js';
 import { validate } from '../validation.js';
 
-const SCHEMA_VERSION = 1;
+// Export envelope versions are independent of SQLite storage versions.
+export const EXPORT_SCHEMA_VERSION = 2;
+const EXPORT_STORE_VERSIONS = new Map([
+  [1, 1],
+  [2, 2],
+]);
 const COUNTED_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
@@ -61,7 +67,7 @@ export function collectionCounts(data) {
 /** Returns the complete export payload for the current store state. */
 export function exportData({ store, now = () => new Date() }) {
   return {
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: EXPORT_SCHEMA_VERSION,
     exportedAt: now().toISOString(),
     data: structuredClone(store.data),
   };
@@ -79,11 +85,15 @@ export async function importData({ store }, payload) {
       { field: 'body', message: 'Expected an export object.' },
     ]);
   }
-  if (payload.schemaVersion !== SCHEMA_VERSION) {
+  const storeVersion = EXPORT_STORE_VERSIONS.get(payload.schemaVersion);
+  if (storeVersion === undefined) {
     throw unprocessable('Unsupported schema version.', [
       {
         field: 'schemaVersion',
-        message: `Expected schema version ${SCHEMA_VERSION}.`,
+        message:
+          payload.schemaVersion > EXPORT_SCHEMA_VERSION
+            ? 'Update Gold to import this newer export.'
+            : `Supported export versions are ${[...EXPORT_STORE_VERSIONS.keys()].join(', ')}.`,
       },
     ]);
   }
@@ -93,28 +103,7 @@ export async function importData({ store }, payload) {
     ]);
   }
 
-  const data = structuredClone(payload.data);
-  data.debtGoals ??= [];
-  data.planSettings ??= {
-    ...createEmptyStore().planSettings,
-    cashBuffer: {
-      amount: 0,
-      currency: data.settings?.currency ?? 'USD',
-    },
-  };
-  for (const name of [
-    'categoryRules',
-    'debtGoals',
-    'cardReductionPlans',
-    'investmentLots',
-    'investmentEvents',
-    'investmentValuations',
-    'indexObservations',
-    'fxObservations',
-  ]) {
-    if (!Object.hasOwn(payload.data, name)) data[name] = [];
-  }
-  validateStore(data);
+  const data = migrateStore(payload.data, storeVersion);
   await store.replace(data);
   return { counts: collectionCounts(store.data) };
 }

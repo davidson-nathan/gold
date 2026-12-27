@@ -111,7 +111,7 @@ async function enterBook(book) {
   try {
     await books.open(book.id);
   } catch (cause) {
-    toast.error(cause.message);
+    if (!books.openingError) toast.error(cause.message);
   }
 }
 
@@ -195,6 +195,10 @@ async function removeBook(book) {
       <Icon name="circle-alert" :size="16" />
       <span>{{ loadError.message }}</span>
       <Button variant="ghost" size="sm" @click="reload">Retry</Button>
+    </div>
+    <div v-if="books.openingError" class="list-error" role="alert">
+      <Icon name="circle-alert" :size="16" />
+      <span>{{ books.openingError.message }}</span>
     </div>
 
     <section class="book-group" data-group="my-books">

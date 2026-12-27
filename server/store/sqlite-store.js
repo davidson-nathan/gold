@@ -19,6 +19,8 @@ const CREATE_TABLE_SQL = [
   'CREATE TABLE IF NOT EXISTS store_entries(',
   'key TEXT PRIMARY KEY, value TEXT NOT NULL)',
 ].join('');
+const CREATE_METADATA_SQL =
+  'CREATE TABLE IF NOT EXISTS store_metadata (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)';
 
 const UPSERT_SQL = [
   'INSERT INTO store_entries(key, value) VALUES (?, ?)',
@@ -214,6 +216,7 @@ function initializeDatabase(database) {
   database.exec('PRAGMA journal_mode=WAL');
   database.exec('PRAGMA synchronous=FULL');
   database.exec(CREATE_TABLE_SQL);
+  database.exec(CREATE_METADATA_SQL);
   assertHealthy(database);
   return readRows(database);
 }
@@ -329,6 +332,10 @@ export async function openStore(options = {}) {
   let closed = false;
   let closePromise = null;
   let statements = null;
+  const versionRow = database
+    .prepare('SELECT version FROM store_metadata WHERE id = 1')
+    .get();
+  let schemaVersion = versionRow?.version ?? null;
 
   function statementsFor() {
     if (!statements) {
@@ -389,10 +396,10 @@ export async function openStore(options = {}) {
     await pruneDailyBackups(backupDir);
   }
 
-  async function writePreImportBackup() {
+  async function writeSnapshot(operation) {
     await mkdir(backupDir, { recursive: true });
     const stamp = localStamp(toDate(now()));
-    const target = await uniquePath(backupDir, `pre-import-${stamp}.db`);
+    const target = await uniquePath(backupDir, `pre-${operation}-${stamp}.db`);
     database.exec(`VACUUM INTO ${quoteSqlPath(target)}`);
   }
 
@@ -402,6 +409,42 @@ export async function openStore(options = {}) {
     dataDir,
     dbPath,
     backupDir,
+    get schemaVersion() {
+      return schemaVersion;
+    },
+    // The candidate and its version are committed in the same transaction.
+    // VACUUM INTO includes committed WAL data in the recovery snapshot.
+    commitSchema(state, version, { backup = true } = {}) {
+      return enqueue(async () => {
+        if (!Number.isSafeInteger(version) || version < 1) {
+          throw new TypeError('Expected a positive schema version.');
+        }
+        const next = structuredClone(state);
+        const entries = Object.entries(next).map(([key, value]) => {
+          const serialized = JSON.stringify(value);
+          if (serialized === undefined) {
+            throw new TypeError(
+              `The top-level value for "${key}" is not serializable.`,
+            );
+          }
+          return [key, serialized];
+        });
+        if (backup) await writeSnapshot('upgrade');
+        const current = statementsFor();
+        transaction(() => {
+          current.clear.run();
+          for (const [key, value] of entries) current.upsert.run(key, value);
+          database
+            .prepare(
+              'INSERT INTO store_metadata(id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
+            )
+            .run(version);
+        });
+        store.data = next;
+        schemaVersion = version;
+        return next;
+      });
+    },
     update(mutator) {
       return enqueue(async () => {
         if (typeof mutator !== 'function') {
@@ -453,7 +496,7 @@ export async function openStore(options = {}) {
         }
 
         if (hasRows()) {
-          await writePreImportBackup();
+          await writeSnapshot('import');
         }
 
         const current = statementsFor();

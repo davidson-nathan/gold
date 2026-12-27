@@ -16,6 +16,7 @@ export const useBooksStore = defineStore('books', () => {
   const books = ref([]);
   const samples = ref([]);
   const activeId = ref(null);
+  const openingError = ref(null);
 
   const active = computed(
     () => books.value.find((book) => book.id === activeId.value) ?? null,
@@ -33,6 +34,7 @@ export const useBooksStore = defineStore('books', () => {
     books.value = result?.books ?? [];
     samples.value = result?.samples ?? [];
     activeId.value = result?.activeId ?? null;
+    openingError.value = result?.openingError ?? null;
     if (activeId.value === null) {
       await bootstrapAppearance();
     }
@@ -60,7 +62,22 @@ export const useBooksStore = defineStore('books', () => {
    * @returns {Promise<object>} the opened book entry
    */
   async function open(id) {
-    const entry = await api.books.open(id);
+    let entry;
+    try {
+      entry = await api.books.open(id);
+    } catch (error) {
+      if (
+        [
+          'BOOK_VERSION_UNSUPPORTED',
+          'BOOK_UPGRADE_FAILED',
+          'BOOK_OPEN_FAILED',
+        ].includes(error.code)
+      ) {
+        openingError.value = { id, code: error.code, message: error.message };
+      }
+      throw error;
+    }
+    openingError.value = null;
     activeId.value = entry?.id ?? id;
 
     const app = useAppStore();
@@ -122,6 +139,7 @@ export const useBooksStore = defineStore('books', () => {
     books,
     samples,
     activeId,
+    openingError,
     active,
     load,
     open,

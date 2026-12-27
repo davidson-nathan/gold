@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { today } from '../server/domain/dates.js';
 import { createEmptyStore } from '../server/store/empty-store.js';
+import { STORE_VERSION } from '../server/store/migrations.js';
 import { openStore } from '../server/store/sqlite-store.js';
 import { startServer } from '../server/server.js';
 
@@ -95,7 +96,7 @@ async function writeDataset(dataDir, dataset, now) {
     const timestamp = now();
     const ctx = { dataDir, now: timestamp, today: today(timestamp) };
     const state = typeof dataset === 'function' ? await dataset(ctx) : dataset;
-    await store.replace(state);
+    await store.commitSchema(state, STORE_VERSION, { backup: false });
   } finally {
     await store.close();
   }
