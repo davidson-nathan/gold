@@ -41,6 +41,11 @@ const PREFILL_KEYS = Object.freeze([
   'prefillStatus',
   'prefillTags',
   'prefillAllocations',
+  'prefillDate',
+  'installmentAgreement',
+  'installmentItem',
+  'installmentRevision',
+  'installmentRefund',
 ]);
 const LIST_FILTER_KEYS = Object.freeze([
   'ids',
@@ -124,6 +129,11 @@ const filters = computed(() => ({
   accountId: queryText(route.query.accountId),
   categoryId: queryText(route.query.categoryId),
   kind: queryText(route.query.kind),
+  date: queryText(route.query.prefillDate),
+  installmentAgreement: queryText(route.query.installmentAgreement),
+  installmentItem: queryText(route.query.installmentItem),
+  installmentRevision: queryText(route.query.installmentRevision),
+  installmentRefund: queryText(route.query.installmentRefund),
   status: queryText(route.query.status),
   paymentMethod: queryText(route.query.paymentMethod),
   tag: queryText(route.query.tag),
@@ -505,6 +515,13 @@ async function onSaved(result) {
   toast.success(
     result.created ? 'Transaction created.' : 'Transaction updated.',
   );
+  if (route.query.installmentAgreement) {
+    await router.push({
+      path: '/cards',
+      query: { installment: route.query.installmentAgreement },
+    });
+    return;
+  }
   closeDrawer();
   await load();
   try {

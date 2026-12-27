@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
     archive: vi.fn(),
   },
   categories: { list: vi.fn() },
+  installments: { list: vi.fn() },
   credit: {
     cards: vi.fn(),
     statements: vi.fn(),
@@ -167,6 +168,7 @@ beforeEach(() => {
   api.debtGoals.list.mockResolvedValue({ items: [] });
   api.goals.contributions.mockResolvedValue({ items: [] });
   api.recurring.list.mockResolvedValue({ items: [] });
+  api.installments.list.mockResolvedValue({ items: [] });
   api.credit.cards.mockResolvedValue({ items: cards });
   api.credit.statements.mockResolvedValue({ items: [] });
   api.credit.reduction.mockResolvedValue({

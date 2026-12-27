@@ -1,3 +1,4 @@
+import { installmentCommitments } from './credit-installments.js';
 import {
   cardSummary,
   dueDateAfter,
@@ -155,6 +156,20 @@ function commitmentsFor(data, card, month, actual) {
         status: 'scheduled',
       });
     }
+  }
+  for (const item of installmentCommitments(data, {
+    from: start,
+    to: end,
+    cardId: card.id,
+  })) {
+    scheduledMinor += item.amount;
+    items.push({
+      ...item,
+      date: item.date,
+      amountMinor: item.amount,
+      status: 'unbilled',
+      kind: 'expense',
+    });
   }
   for (const tx of transactions) {
     if (

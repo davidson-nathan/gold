@@ -44,8 +44,16 @@ function amountFor(item) {
               @click="emit('close')"
               >{{ item.name }}</RouterLink
             >
+            <RouterLink
+              v-else-if="item.agreementId"
+              :to="{ path: '/cards', query: { installment: item.agreementId } }"
+              @click="emit('close')"
+              >{{ item.name }}</RouterLink
+            >
             <strong v-else>{{ item.name }}</strong>
-            <span class="type-label">{{ item.type }}</span>
+            <span class="type-label"
+              >{{ item.type }} {{ item.status ?? '' }}</span
+            >
           </div>
           <span
             class="amount"

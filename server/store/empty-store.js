@@ -24,6 +24,7 @@ export function createEmptyStore() {
     categories: defaultCategories(),
     accounts: [],
     cardReductionPlans: [],
+    creditInstallments: [],
     debtGoals: [],
     planSettings: {
       id: 'plan-settings',

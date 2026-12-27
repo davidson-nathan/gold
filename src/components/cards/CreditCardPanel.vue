@@ -131,6 +131,11 @@ function requestEdit() {
       </div>
     </div>
 
+    <p v-if="card.unbilledCommitments > 0" class="muted">
+      Unbilled commitments: {{ money(card.unbilledCommitments, currency) }}.
+      Issuers may reserve the full limit at purchase. Available credit shown
+      uses recorded balances only.
+    </p>
     <UtilizationGauge :value="utilization" label="Utilization" />
 
     <dl class="panel-details">

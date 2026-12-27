@@ -1,3 +1,4 @@
+import { installmentCommitments } from './credit-installments.js';
 import { daysInMonth, monthRange, today as todayOf } from './dates.js';
 import { evaluateBudgets } from './budgets.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
@@ -66,6 +67,14 @@ function monthScopeMatch(categoryId, scopeType, scopeId, categories) {
   return false;
 }
 
+function linkedInstallmentIds(store) {
+  return new Set(
+    (store.creditInstallments ?? []).flatMap((a) =>
+      a.items.map((i) => i.transactionId).filter(Boolean),
+    ),
+  );
+}
+
 function scopeRunRate(store, month, today, daysLeft, item, categories, fx) {
   const { start, end } = monthRange(month);
   const elapsedDays = elapsedDaysFor(month, today);
@@ -73,8 +82,12 @@ function scopeRunRate(store, month, today, daysLeft, item, categories, fx) {
     return 0;
   }
 
+  const linked = linkedInstallmentIds(store);
   const spent = postedExpenses(store, start, today < end ? today : end)
-    .filter((transaction) => transaction.recurringId == null)
+    .filter(
+      (transaction) =>
+        transaction.recurringId == null && !linked.has(transaction.id),
+    )
     .flatMap((transaction) =>
       convertedCategoryParts(transaction, (part) => fx.transaction(part)),
     )
@@ -126,8 +139,12 @@ export function projectedExpenses(
   const spentTransactions =
     currentDate < start ? [] : postedExpenses(store, start, lastSpentDate);
   const spent = sumTransactions(spentTransactions, fx);
+  const linked = linkedInstallmentIds(store);
   const nonRecurringSpent = sumTransactions(
-    spentTransactions.filter((transaction) => transaction.recurringId == null),
+    spentTransactions.filter(
+      (transaction) =>
+        transaction.recurringId == null && !linked.has(transaction.id),
+    ),
     fx,
   );
   const daysInSelectedMonth = daysInMonth(month);
@@ -146,6 +163,18 @@ export function projectedExpenses(
     );
   const committed =
     sumTransactions(futurePostedExpenses, fx) +
+    installmentCommitments(store, { from: start, to: end }).reduce(
+      (n, i) => n + fx.convert(i.amount, i.currency, i.date),
+      0,
+    ) +
+    (store.transactions ?? [])
+      .filter(
+        (t) =>
+          linked.has(t.id) &&
+          t.status === 'pending' &&
+          isInRange(t.date, start, end),
+      )
+      .reduce((n, t) => n + fx.transaction(t), 0) +
     reserveOccurrences(store, start, end)
       .filter((r) => r.date >= currentDate)
       .reduce((sum, r) => sum + fx.convert(r.amount, r.currency, r.date), 0) +
@@ -295,8 +324,35 @@ export function projectedBudgets(
             hypothetical.date ?? currentDate,
           )
         : 0;
+    const linked = linkedInstallmentIds(store);
+    const scheduled = installmentCommitments(store, { from: start, to: end });
+    const pending = (store.transactions ?? []).filter(
+      (t) =>
+        linked.has(t.id) &&
+        t.status === 'pending' &&
+        isInRange(t.date, start, end),
+    );
+    const installmentAmount = [...scheduled, ...pending]
+      .flatMap((t) =>
+        convertedCategoryParts({ ...t, categoryId: t.categoryId }, (part) =>
+          fx.convert(part.amount, t.currency, t.date),
+        ),
+      )
+      .filter((part) =>
+        monthScopeMatch(
+          part.categoryId,
+          item.scopeType,
+          item.scopeId,
+          categories,
+        ),
+      )
+      .reduce((n, part) => n + part.amount, 0);
     const projectedSpent =
-      item.spentBase + recurringCommitted + runRate + hypotheticalAmount;
+      item.spentBase +
+      recurringCommitted +
+      installmentAmount +
+      runRate +
+      hypotheticalAmount;
     return {
       ...item,
       projectedSpent,

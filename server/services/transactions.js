@@ -466,7 +466,7 @@ export function getTransaction({ store }, id) {
  * update commits.
  */
 export async function createTransaction(
-  { store, now = () => new Date() },
+  { store, now = () => new Date(), onCreate },
   body,
 ) {
   const input = validate(body ?? {}, CREATE_SCHEMA);
@@ -536,6 +536,7 @@ export async function createTransaction(
 
     created = validateTransaction(record, draft.accounts);
     draft.transactions.push(structuredClone(created));
+    onCreate?.(draft, created);
     validateStore(draft);
   });
 

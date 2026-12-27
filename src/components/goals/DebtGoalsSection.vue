@@ -28,6 +28,7 @@ const selectedAccount = ref('');
 const expanded = ref('');
 const schedule = ref(null);
 const extra = ref(null);
+const includeInstallments = ref(false);
 let request = 0;
 let scheduleRequest = 0;
 const availableAccounts = computed(() => review.value);
@@ -90,6 +91,7 @@ async function loadSchedule(id) {
   try {
     const result = await api.debtGoals.payoff(id, {
       extraPayment: extra.value ?? 0,
+      includeInstallments: includeInstallments.value ? 1 : undefined,
     });
     if (current === scheduleRequest && expanded.value === id)
       schedule.value = result;
@@ -258,6 +260,14 @@ onMounted(load);
           label="Additional preview payment"
           @update:model-value="loadSchedule(goal.id)"
         />
+        <label v-if="expanded === goal.id && goal.account?.type === 'credit'">
+          <input
+            v-model="includeInstallments"
+            type="checkbox"
+            @change="loadSchedule(goal.id)"
+          />
+          Include unbilled installment charges in this projection
+        </label>
         <template v-if="schedule">
           <p>
             Estimated interest

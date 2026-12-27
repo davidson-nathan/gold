@@ -262,6 +262,36 @@ export const api = {
     plan: (month) => read('/api/income/plan', { month }),
   },
 
+  installments: {
+    list: (query) => read('/api/credit-installments', query),
+    get: (id) => read(`/api/credit-installments/${segment(id)}`),
+    preview: (body) => post('/api/credit-installments/preview', body),
+    create: (body) => create('/api/credit-installments', body),
+    revise: (id, body) =>
+      post(`/api/credit-installments/${segment(id)}/revise`, body),
+    link: (id, item, body) =>
+      post(
+        `/api/credit-installments/${segment(id)}/items/${segment(item)}/link`,
+        body,
+      ),
+    unlink: (id, item, body) =>
+      post(
+        `/api/credit-installments/${segment(id)}/items/${segment(item)}/unlink`,
+        body,
+      ),
+    refund: (id, body) =>
+      post(`/api/credit-installments/${segment(id)}/refunds`, body),
+    unlinkRefund: (id, body) =>
+      post(`/api/credit-installments/${segment(id)}/refunds/unlink`, body),
+    recordRefund: (id, body) =>
+      post(`/api/credit-installments/${segment(id)}/refunds/record`, body),
+    record: (id, item, body) =>
+      post(
+        `/api/credit-installments/${segment(id)}/items/${segment(item)}/record`,
+        body,
+      ),
+  },
+
   credit: {
     cards: () => read('/api/credit-cards'),
     statements: (id, periods) =>

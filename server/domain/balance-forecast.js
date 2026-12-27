@@ -1,3 +1,4 @@
+import { installmentCommitments } from './credit-installments.js';
 import {
   addDays,
   addMonths,
@@ -108,6 +109,11 @@ function earliestHistoryDays(transactions, today) {
 }
 
 function dailySpending(store, today, historyDays) {
+  const linked = new Set(
+    (store.creditInstallments ?? []).flatMap((a) =>
+      a.items.map((i) => i.transactionId),
+    ),
+  );
   if (historyDays === 0) {
     return [];
   }
@@ -118,6 +124,7 @@ function dailySpending(store, today, historyDays) {
       transaction.kind === 'expense' &&
       posted(transaction) &&
       transaction.recurringId == null &&
+      !linked.has(transaction.id) &&
       transaction.date >= from &&
       transaction.date <= today
     ) {
@@ -258,6 +265,31 @@ export function balanceForecast(
         deltas,
       );
     }
+  }
+
+  for (const item of installmentCommitments(store, { to: end })) {
+    const transaction = {
+      kind: 'expense',
+      amount: item.amount,
+      currency: item.currency,
+      accountId: item.cardId,
+      payee: item.name,
+      categoryId: item.categoryId,
+    };
+    const flow = transactionFlow(
+      transaction,
+      accountById.get(item.cardId),
+      item.date,
+      'installment',
+      { fx, nativeOnly, name: item.name, estimated: true },
+    );
+    flows.push(flow);
+    addTransactionDeltas(
+      transaction,
+      effectiveDate(item.date, today),
+      flow,
+      deltas,
+    );
   }
 
   const unassignedReserves = [];

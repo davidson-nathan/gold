@@ -1,3 +1,4 @@
+import { installmentCommitments } from '../domain/credit-installments.js';
 import { randomUUID } from 'node:crypto';
 import { today } from '../domain/dates.js';
 import { minPaymentFor } from '../domain/credit.js';
@@ -336,6 +337,35 @@ export function getDebtPayoff(
   }
   const balance =
     accountBalances(data, { upTo: today(now()) })[account.id] ?? 0;
+  let newCharges = null;
+  if (query.includeInstallments === '1') {
+    const current = today(now());
+    const [year, month] = current.split('-').map(Number);
+    newCharges = {};
+    const planned = installmentCommitments(data, { cardId: account.id });
+    const linkedIds = new Set(
+      (data.creditInstallments ?? [])
+        .filter((a) => a.cardId === account.id)
+        .flatMap((a) => a.items.map((i) => i.transactionId))
+        .filter(Boolean),
+    );
+    const unposted = (data.transactions ?? [])
+      .filter(
+        (t) =>
+          linkedIds.has(t.id) &&
+          (t.status === 'pending' ||
+            (t.status === 'cleared' && t.date > current)),
+      )
+      .map((t) => ({ amount: t.amount, month: t.date.slice(0, 7) }));
+    for (const item of [...planned, ...unposted]) {
+      const [y, m] = item.month.split('-').map(Number);
+      const index = (y - year) * 12 + m - month + 1;
+      const effectiveIndex = Math.max(1, index);
+      if (effectiveIndex <= 600)
+        newCharges[effectiveIndex] =
+          (newCharges[effectiveIndex] ?? 0) + item.amount;
+    }
+  }
   return payoffSchedule({
     balance,
     apr: goal.apr ?? account.apr ?? null,
@@ -346,6 +376,7 @@ export function getDebtPayoff(
         : 0),
     plannedPayment: goal.plannedPayment ?? 0,
     extraPayment,
+    ...(newCharges ? { newCharges } : {}),
     startDate: today(now()),
   });
 }

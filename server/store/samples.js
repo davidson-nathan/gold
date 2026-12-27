@@ -544,6 +544,7 @@ function createBuilder(today, seed) {
       recurringDismissals: [],
       budgets,
       cardReductionPlans: [],
+      creditInstallments: [],
       debtGoals: [],
       planSettings: {
         id: 'plan-settings',

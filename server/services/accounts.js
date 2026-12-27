@@ -35,6 +35,7 @@ const GUARD_ORDER = Object.freeze([
   'investmentValuations',
   'goals',
   'cardReductionPlans',
+  'creditInstallments',
   'debtGoals',
   'planFunding',
 ]);
@@ -48,6 +49,7 @@ const REFERENCE_LABELS = Object.freeze({
   investmentValuations: 'investment valuation',
   goals: 'goal',
   cardReductionPlans: 'card reduction plan version',
+  creditInstallments: 'installment agreement',
   debtGoals: 'debt goal',
   planFunding: 'monthly plan funding preference',
 });
@@ -114,6 +116,10 @@ function guardReferences(store, accountId) {
       (item) => item.accountId === accountId,
     ),
     goals: references.goals,
+    creditInstallments: countWhere(
+      store.creditInstallments,
+      (item) => item.cardId === accountId,
+    ),
     cardReductionPlans: countWhere(
       store.cardReductionPlans,
       (plan) => plan.cardId === accountId,
@@ -334,6 +340,15 @@ export async function updateAccount(
     ) {
       throw inUseError(
         'The account type cannot change while a debt goal references it.',
+        guardReferences(draft, id),
+      );
+    }
+    if (
+      next.type !== 'credit' &&
+      guardReferences(draft, id).creditInstallments > 0
+    ) {
+      throw inUseError(
+        'The account type cannot change while an installment agreement references it.',
         guardReferences(draft, id),
       );
     }

@@ -318,7 +318,9 @@ function init() {
     form.kind = ['income', 'expense', 'transfer'].includes(query.kind)
       ? query.kind
       : 'expense';
-    form.date = today();
+    form.date = /^\d{4}-\d{2}-\d{2}$/.test(query.date ?? '')
+      ? query.date
+      : today();
     if (
       requestedAccount !== '' &&
       accountList.value.some((account) => account.id === requestedAccount)
@@ -624,7 +626,26 @@ async function save() {
     const body = buildBody();
     const result = props.transaction
       ? await api.transactions.update(props.transaction.id, body)
-      : await api.transactions.create(body);
+      : props.prefill.installmentAgreement && props.prefill.installmentRefund
+        ? await api.installments.recordRefund(
+            props.prefill.installmentAgreement,
+            {
+              revision: Number(props.prefill.installmentRevision),
+              originalTransactionId: props.prefill.installmentRefund,
+              confirm: true,
+              transaction: body,
+            },
+          )
+        : props.prefill.installmentAgreement && props.prefill.installmentItem
+          ? await api.installments.record(
+              props.prefill.installmentAgreement,
+              props.prefill.installmentItem,
+              {
+                revision: Number(props.prefill.installmentRevision),
+                transaction: body,
+              },
+            )
+          : await api.transactions.create(body);
     emit('saved', { transaction: result, created: !props.transaction });
   } catch (error) {
     applyError(error);

@@ -388,6 +388,7 @@ describe('demo profiles', () => {
         ...entry,
       })),
       debtGoals: [],
+      creditInstallments: [],
       transactionTemplates: [],
       batchReceipts: [],
       recurringDismissals: [],

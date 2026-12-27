@@ -24,6 +24,7 @@ export function payoffSchedule({
   extraPayment = 0,
   startDate = new Date().toISOString().slice(0, 10),
   horizonMonths = DEFAULT_HORIZON_MONTHS,
+  newCharges = null,
 }) {
   let owed = outstanding(balance);
   const rows = [];
@@ -35,7 +36,15 @@ export function payoffSchedule({
   let negativeAmortization = false;
   const hasApr = Number.isFinite(apr) && apr >= 0;
   const horizon = Math.max(0, Math.min(DEFAULT_HORIZON_MONTHS, horizonMonths));
-  for (let month = 1; month <= horizon && owed > 0; month += 1) {
+  const lastChargeMonth = newCharges
+    ? Math.max(0, ...Object.keys(newCharges).map(Number))
+    : 0;
+  if (owed === 0 && lastChargeMonth > 0) payoffMonth = null;
+  for (
+    let month = 1;
+    month <= horizon && (owed > 0 || month <= lastChargeMonth);
+    month += 1
+  ) {
     const openingBalance = owed;
     const interest = hasApr ? Math.round(openingBalance * (apr / 1200)) : null;
     if (interest !== null) {
@@ -43,6 +52,8 @@ export function payoffSchedule({
       estimatedInterest += interest;
       if (minimumPayment < interest) insufficientMinimum = true;
     }
+    const charges = newCharges?.[month] ?? 0;
+    owed += charges;
     const cap = owed;
     const minimum = Math.min(cap, Math.max(0, minimumPayment));
     const planned = Math.min(cap - minimum, Math.max(0, plannedPayment));
@@ -54,18 +65,20 @@ export function payoffSchedule({
       Math.max(0, minimumPayment - minimum) +
       Math.max(0, plannedPayment - planned) +
       Math.max(0, extraPayment - extra);
-    if (interest !== null && owed > openingBalance) negativeAmortization = true;
+    if (interest !== null && owed > openingBalance + charges)
+      negativeAmortization = true;
     if (payment === 0 && openingBalance > 0) shortfall = openingBalance;
     rows.push({
       month,
       date: monthDate(startDate, month - 1),
       openingBalance,
+      ...(newCharges ? { newCharges: charges } : {}),
       interest,
       payment,
       principal,
       closingBalance: owed,
     });
-    if (owed === 0) {
+    if (owed === 0 && month >= lastChargeMonth) {
       payoffMonth = month;
       break;
     }

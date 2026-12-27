@@ -1,3 +1,4 @@
+import { installmentCommitments } from './credit-installments.js';
 import { addDays, daysInMonth, diffDays, monthOf } from './dates.js';
 import { accountBalances, summarizeAccount } from './ledger.js';
 import { mulRound } from './money.js';
@@ -211,6 +212,9 @@ export function cardSummary(store, account, today) {
       statementBalance - movements.payments,
     ),
     currentCharges: movements.charges,
+    unbilledCommitments: installmentCommitments(store, {
+      cardId: account.id,
+    }).reduce((n, i) => n + i.amount, 0),
   };
 }
 

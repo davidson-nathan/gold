@@ -37,6 +37,7 @@ export const STORE_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
   'cardReductionPlans',
+  'creditInstallments',
   'debtGoals',
   'planSettings',
   'transactions',
@@ -63,6 +64,7 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
   'cardReductionPlans',
+  'creditInstallments',
   'debtGoals',
   'transactions',
   'recurring',
@@ -307,6 +309,107 @@ export const CARD_REDUCTION_PLAN_SCHEMA = {
   createdAt: timestampRule(),
   updatedAt: timestampRule(),
 };
+
+const SAFE_POSITIVE = () => ({
+  type: 'number',
+  required: true,
+  int: true,
+  min: 1,
+  check: Number.isSafeInteger,
+});
+
+export const CREDIT_INSTALLMENT_SCHEMA = {
+  id: rules.uuid(),
+  cardId: rules.uuid(),
+  categoryId: rules.uuid(),
+  payee: rules.text(80),
+  currency: rules.currency(),
+  originalTotal: SAFE_POSITIVE(),
+  total: {
+    type: 'number',
+    required: true,
+    int: true,
+    min: 0,
+    check: Number.isSafeInteger,
+  },
+  purchaseDate: rules.date(),
+  firstBillingMonth: rules.month(),
+  revision: SAFE_POSITIVE(),
+  items: {
+    type: 'array',
+    required: true,
+    minItems: 1,
+    maxItems: 120,
+    items: {
+      type: 'object',
+      schema: {
+        id: rules.uuid(),
+        month: rules.month(),
+        expectedDate: rules.date(),
+        amount: SAFE_POSITIVE(),
+        cancelled: { type: 'boolean', required: true },
+        transactionId: { type: 'uuid', nullable: true },
+      },
+    },
+  },
+  refunds: {
+    type: 'array',
+    required: true,
+    items: {
+      type: 'object',
+      schema: {
+        transactionId: rules.uuid(),
+        originalTransactionId: rules.uuid(),
+        amount: SAFE_POSITIVE(),
+      },
+    },
+  },
+  payoffTransactionId: { type: 'uuid', nullable: true },
+  createdAt: timestampRule(),
+  updatedAt: timestampRule(),
+};
+
+export function validateCreditInstallment(value) {
+  const agreement = validate(value, CREDIT_INSTALLMENT_SCHEMA);
+  const ids = new Set();
+  const links = new Set();
+  let total = 0;
+  let previous = '';
+  for (const [index, item] of agreement.items.entries()) {
+    if (ids.has(item.id))
+      throw entityError('items', 'Duplicate installment ID.');
+    ids.add(item.id);
+    if (item.month <= previous || item.expectedDate.slice(0, 7) !== item.month)
+      throw entityError(
+        'items',
+        'Billing months must be ordered and match expected dates.',
+      );
+    if (index === 0 && item.month !== agreement.firstBillingMonth)
+      throw entityError(
+        'firstBillingMonth',
+        'Must match the first installment.',
+      );
+    if (item.expectedDate < agreement.purchaseDate)
+      throw entityError('items', 'Billing cannot precede the purchase.');
+    previous = item.month;
+    if (item.cancelled && item.transactionId)
+      throw entityError('items', 'A linked installment cannot be cancelled.');
+    if (item.transactionId) {
+      if (links.has(item.transactionId))
+        throw entityError('items', 'Duplicate transaction link.');
+      links.add(item.transactionId);
+    }
+    if (!item.cancelled) total += item.amount;
+    if (!Number.isSafeInteger(total))
+      throw entityError('total', 'Total exceeds the safe integer range.');
+  }
+  if (total !== agreement.total)
+    throw entityError(
+      'total',
+      'Total must equal the active installment amounts.',
+    );
+  return agreement;
+}
 
 const ALLOCATION_ITEM_RULE = {
   type: 'object',
@@ -1401,6 +1504,7 @@ const ENTITY_VALIDATORS = {
   categories: validateCategory,
   accounts: validateAccount,
   cardReductionPlans: validateCardReductionPlan,
+  creditInstallments: validateCreditInstallment,
   transactions: validateTransaction,
   recurring: validateRecurring,
   budgets: validateBudget,
@@ -1668,6 +1772,108 @@ function checkReferences(store, details) {
         field: `${path}.categoryId`,
         message: `Expected an ${expectedKind} category.`,
       });
+    }
+  });
+
+  const installmentLinks = new Set();
+  const installmentIds = new Set();
+  store.creditInstallments.forEach((agreement, index) => {
+    const path = `creditInstallments[${index}]`;
+    const card = accounts.get(agreement.cardId);
+    const category = categories.get(agreement.categoryId);
+    if (!card || card.type !== 'credit' || card.currency !== agreement.currency)
+      details.push({
+        field: `${path}.cardId`,
+        message: 'Expected a credit account in the agreement currency.',
+      });
+    if (!category || category.kind !== 'expense')
+      details.push({
+        field: `${path}.categoryId`,
+        message: 'Expected an expense category.',
+      });
+    for (const item of agreement.items) {
+      if (installmentIds.has(item.id))
+        details.push({
+          field: path,
+          message: 'Installment ID is already in use.',
+        });
+      installmentIds.add(item.id);
+      if (!item.transactionId) continue;
+      if (installmentLinks.has(item.transactionId))
+        details.push({
+          field: path,
+          message: 'Transaction is already linked to an installment.',
+        });
+      installmentLinks.add(item.transactionId);
+      const tx = transactions.get(item.transactionId);
+      // A deleted charge remains linked for review until explicitly unlinked.
+      if (
+        tx &&
+        (tx.kind !== 'expense' ||
+          tx.accountId !== agreement.cardId ||
+          tx.currency !== agreement.currency ||
+          tx.amount !== item.amount)
+      )
+        details.push({
+          field: path,
+          message:
+            'Review the linked charge before changing its account, currency, kind or amount.',
+        });
+    }
+    if (agreement.payoffTransactionId) {
+      const tx = transactions.get(agreement.payoffTransactionId);
+      if (
+        tx &&
+        (tx.status !== 'cleared' ||
+          !(
+            (tx.kind === 'expense' &&
+              tx.accountId === agreement.cardId &&
+              tx.currency === agreement.currency) ||
+            (tx.kind === 'transfer' &&
+              tx.toAccountId === agreement.cardId &&
+              tx.toCurrency === agreement.currency)
+          ))
+      )
+        details.push({
+          field: path,
+          message:
+            'Review the linked early payoff before changing the ledger entry.',
+        });
+    }
+    const refundTotals = new Map();
+    for (const refund of agreement.refunds) {
+      const original = agreement.items.find(
+        (item) => item.transactionId === refund.originalTransactionId,
+      );
+      const tx = transactions.get(refund.transactionId);
+      if (
+        !original ||
+        refund.amount > original.amount ||
+        (tx &&
+          (tx.kind !== 'income' ||
+            tx.accountId !== agreement.cardId ||
+            tx.currency !== agreement.currency ||
+            tx.amount !== refund.amount))
+      )
+        details.push({
+          field: path,
+          message:
+            'Refund must reference its original charge and matching card credit.',
+        });
+      const refunded =
+        (refundTotals.get(refund.originalTransactionId) ?? 0) + refund.amount;
+      refundTotals.set(refund.originalTransactionId, refunded);
+      if (original && refunded > original.amount)
+        details.push({
+          field: path,
+          message: 'Refunds exceed the original charge.',
+        });
+      if (installmentLinks.has(refund.transactionId))
+        details.push({
+          field: path,
+          message: 'Refund transaction is already linked.',
+        });
+      installmentLinks.add(refund.transactionId);
     }
   });
 

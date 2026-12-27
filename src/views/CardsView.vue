@@ -6,6 +6,7 @@ import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
 import { useToast } from '../composables/useToast.js';
 import AccountFormModal from '../components/accounts/AccountFormModal.vue';
+import InstallmentWorkspace from '../components/cards/InstallmentWorkspace.vue';
 import CreditCardPanel from '../components/cards/CreditCardPanel.vue';
 import StatementTable from '../components/cards/StatementTable.vue';
 import CardReductionWorkspace from '../components/cards/CardReductionWorkspace.vue';
@@ -602,6 +603,17 @@ function closeForm() {
         @payment="onPayment"
       />
     </div>
+
+    <InstallmentWorkspace
+      v-if="cards.length > 0 && reference.loaded"
+      :cards="cards"
+      :categories="reference.categories"
+      :default-card-id="selectedCardId"
+      @changed="
+        loadCards();
+        loadReduction();
+      "
+    />
 
     <StatementTable
       v-if="cards.length > 0"

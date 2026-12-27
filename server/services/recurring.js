@@ -1,3 +1,4 @@
+import { installmentView } from '../domain/credit-installments.js';
 import { randomUUID } from 'node:crypto';
 import { currentCycleId } from './reserves.js';
 import { reserveOccurrences } from '../domain/reserves.js';
@@ -387,6 +388,21 @@ export function calendar({ store, now = () => new Date() }, query = {}) {
   const linkedReserves = reserveOccurrences(data, range.start, range.end, {
     includeLinked: true,
   });
+  const installmentItems = (data.creditInstallments ?? []).flatMap(
+    (agreement) =>
+      installmentView(agreement, data)
+        .items.filter((item) => item.status !== 'cancelled')
+        .map((item) => ({
+          ruleId: item.id,
+          agreementId: agreement.id,
+          type: 'installment',
+          name: agreement.payee,
+          amount: item.amount,
+          currency: agreement.currency,
+          status: item.status,
+          date: item.actualDate ?? item.expectedDate,
+        })),
+  );
   const days = [];
   for (let date = range.start; date <= range.end; date = addDays(date, 1)) {
     const items = occurrences
@@ -410,6 +426,7 @@ export function calendar({ store, now = () => new Date() }, query = {}) {
       );
       if (item) item.goalId = goal.id;
     }
+    items.push(...installmentItems.filter((item) => item.date === date));
     sortOccurrences(items);
 
     const balances = accountBalances(data, { upTo: date });

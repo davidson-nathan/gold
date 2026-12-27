@@ -1268,6 +1268,7 @@ export function createDemoData({
     recurringDismissals: [],
     budgets,
     cardReductionPlans: [],
+    creditInstallments: [],
     debtGoals: [],
     planSettings: {
       id: 'plan-settings',
