@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import ReportBuilderTab from '../components/reports/ReportBuilderTab.vue';
 import ForecastTab from '../components/reports/ForecastTab.vue';
 import HealthTab from '../components/reports/HealthTab.vue';
 import IncomeTab from '../components/reports/IncomeTab.vue';
@@ -18,6 +19,7 @@ import Tabs from '../components/ui/Tabs.vue';
  * `tab` route query.
  */
 const TABS = Object.freeze([
+  { id: 'builder', label: 'Report builder', icon: 'table-2' },
   { id: 'monthly-review', label: 'Monthly review', icon: 'calendar' },
   { id: 'overview', label: 'Overview', icon: 'chart-column' },
   { id: 'spending', label: 'Spending', icon: 'chart-pie' },
@@ -98,7 +100,8 @@ async function exportPdf() {
       @update:model-value="setTab"
     />
 
-    <MonthlyReviewTab v-if="tab === 'monthly-review'" />
+    <ReportBuilderTab v-if="tab === 'builder'" />
+    <MonthlyReviewTab v-else-if="tab === 'monthly-review'" />
     <OverviewTab v-else-if="tab === 'overview'" />
     <SpendingTab v-else-if="tab === 'spending'" />
     <IncomeTab v-else-if="tab === 'income'" />

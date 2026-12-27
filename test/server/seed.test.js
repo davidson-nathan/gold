@@ -390,6 +390,7 @@ describe('demo profiles', () => {
       debtGoals: [],
       budgetCarryovers: [],
       monthlyReviews: [],
+      customReports: [],
       creditInstallments: [],
       transactionTemplates: [],
       batchReceipts: [],

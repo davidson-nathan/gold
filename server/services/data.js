@@ -14,7 +14,7 @@ import { createDemoData } from '../store/seed.js';
 import { validate } from '../validation.js';
 
 // Export envelope versions are independent of SQLite storage versions.
-export const EXPORT_SCHEMA_VERSION = 8;
+export const EXPORT_SCHEMA_VERSION = 9;
 const EXPORT_STORE_VERSIONS = new Map([
   [1, 1],
   [2, 2],
@@ -24,6 +24,7 @@ const EXPORT_STORE_VERSIONS = new Map([
   [6, 6],
   [7, 7],
   [8, 8],
+  [9, 9],
 ]);
 const COUNTED_COLLECTIONS = Object.freeze([
   'categories',
@@ -37,6 +38,7 @@ const COUNTED_COLLECTIONS = Object.freeze([
   'budgets',
   'budgetCarryovers',
   'monthlyReviews',
+  'customReports',
   'categoryRules',
   'goals',
   'contributions',

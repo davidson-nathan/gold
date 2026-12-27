@@ -1269,6 +1269,7 @@ export function createDemoData({
     budgets,
     budgetCarryovers: [],
     monthlyReviews: [],
+    customReports: [],
     cardReductionPlans: [],
     creditInstallments: [],
     debtGoals: [],

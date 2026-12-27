@@ -1,5 +1,14 @@
 import express from 'express';
 import {
+  listCustomReports,
+  previewCustomReport,
+  drillCustomReport,
+  exportCustomReport,
+  saveCustomReport,
+  duplicateCustomReport,
+  deleteCustomReport,
+} from '../services/custom-reports.js';
+import {
   getMonthlyReview,
   saveMonthlyReview,
   reopenMonthlyReview,
@@ -19,6 +28,33 @@ import {
 /** Builds the router for the read-only reports and insights views. */
 export function createReportsRouter({ store, now = () => new Date() }) {
   const router = express.Router();
+
+  router.get('/reports/builder', (req, res) =>
+    res.json(listCustomReports({ store })),
+  );
+  router.post('/reports/builder/preview', (req, res) =>
+    res.json(previewCustomReport({ store, now }, req.body)),
+  );
+  router.post('/reports/builder/drill', (req, res) =>
+    res.json(drillCustomReport({ store, now }, req.body)),
+  );
+  router.post('/reports/builder/csv', (req, res) =>
+    res.json(exportCustomReport({ store, now }, req.body)),
+  );
+  router.post('/reports/builder', async (req, res) =>
+    res.status(201).json(await saveCustomReport({ store, now }, req.body)),
+  );
+  router.put('/reports/builder/:id', async (req, res) =>
+    res.json(await saveCustomReport({ store, now }, req.body, req.params.id)),
+  );
+  router.post('/reports/builder/:id/duplicate', async (req, res) =>
+    res
+      .status(201)
+      .json(await duplicateCustomReport({ store, now }, req.params.id)),
+  );
+  router.delete('/reports/builder/:id', async (req, res) =>
+    res.json(await deleteCustomReport({ store }, req.params.id)),
+  );
 
   router.get('/reports/monthly-review', (req, res) => {
     res.json(getMonthlyReview({ store, now }, req.query.month));

@@ -382,6 +382,23 @@ export const api = {
   },
 
   reports: {
+    builder: {
+      list: () => read('/api/reports/builder'),
+      preview: (definition) =>
+        post('/api/reports/builder/preview', { definition }),
+      drill: (definition, key, page = 1) =>
+        post('/api/reports/builder/drill', {
+          definition,
+          key,
+          pagination: { page },
+        }),
+      csv: (definition) => post('/api/reports/builder/csv', { definition }),
+      create: (body) => create('/api/reports/builder', body),
+      update: (id, body) => update('/api/reports/builder/' + segment(id), body),
+      duplicate: (id) =>
+        post('/api/reports/builder/' + segment(id) + '/duplicate'),
+      remove: (id) => remove('/api/reports/builder/' + segment(id)),
+    },
     monthlyReview: (month) => read('/api/reports/monthly-review', { month }),
     saveReviewNote: (month, note) =>
       update(`/api/reports/monthly-review/${segment(month)}/note`, { note }),

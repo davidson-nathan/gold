@@ -1,4 +1,5 @@
 import { AppError } from '../errors.js';
+import { validateReportDefinition } from '../domain/custom-reports.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
 import { DEMO_PROFILE_IDS } from './demo-profiles.js';
 import {
@@ -51,6 +52,7 @@ export const STORE_COLLECTIONS = Object.freeze([
   'budgets',
   'budgetCarryovers',
   'monthlyReviews',
+  'customReports',
   'categoryRules',
   'goals',
   'contributions',
@@ -79,6 +81,7 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'budgets',
   'budgetCarryovers',
   'monthlyReviews',
+  'customReports',
   'categoryRules',
   'goals',
   'contributions',
@@ -1541,6 +1544,23 @@ export const REVIEW_SCHEMA = {
 };
 
 const ENTITY_VALIDATORS = {
+  customReports: (value) => {
+    const report = validate(value, {
+      id: rules.uuid(),
+      name: {
+        type: 'string',
+        required: true,
+        trim: true,
+        minLength: 1,
+        maxLength: 100,
+      },
+      definition: { type: 'object', required: true },
+      createdAt: timestampRule(),
+      updatedAt: timestampRule(),
+    });
+    validateReportDefinition(report.definition);
+    return report;
+  },
   budgetCarryovers: (value) => validate(value, CARRYOVER_SCHEMA),
   monthlyReviews: (value) => {
     const review = validate(value, REVIEW_SCHEMA);

@@ -1,6 +1,6 @@
 function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) {
+  if (/^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) {
     text = `'${text}`;
   }
   if (/[",\r\n]/.test(text) || text.startsWith(' ')) {

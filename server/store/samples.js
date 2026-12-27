@@ -545,6 +545,7 @@ function createBuilder(today, seed) {
       budgets,
       budgetCarryovers: [],
       monthlyReviews: [],
+      customReports: [],
       cardReductionPlans: [],
       creditInstallments: [],
       debtGoals: [],
