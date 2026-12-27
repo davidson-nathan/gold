@@ -496,7 +496,7 @@ describe('investment write endpoints', () => {
             activityId: activity.id,
           },
         });
-        assert.equal(first.status, 201);
+        assert.equal(first.status, 409);
         const duplicate = await linked.api(
           `/api/holdings/${HOLDING_ID}/events`,
           {

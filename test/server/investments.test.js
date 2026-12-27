@@ -140,6 +140,7 @@ async function createHolding(api, accountId, overrides = {}) {
       assetClass: 'stock',
       quantity: '10',
       avgCost: 1000,
+      since: '2026-01-01',
       ...overrides,
     },
   });

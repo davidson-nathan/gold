@@ -1,6 +1,7 @@
 import { AppError } from '../errors.js';
 import { accountBalances } from './ledger.js';
 import { mulRound, toBase } from './money.js';
+import { replayHolding } from './investment-portfolio.js';
 
 const QUANTITY_DECIMALS = 8;
 const QUANTITY_SCALE = 10n ** BigInt(QUANTITY_DECIMALS);
@@ -96,8 +97,9 @@ function allocateWeights(values) {
  */
 export function holdingValuation(holding, priceEntry) {
   const price = priceEntry?.price ?? holding.avgCost;
-  const value = mulRound(holding.quantity, price);
-  const costBasis = mulRound(holding.quantity, holding.avgCost);
+  const value = holding.valuationMinor ?? mulRound(holding.quantity, price);
+  const costBasis =
+    holding.costBasisMinor ?? mulRound(holding.quantity, holding.avgCost);
   const gain = value - costBasis;
   return {
     price,
@@ -192,7 +194,24 @@ export function applySell(holding, activity) {
  * `since` date yields zero. Pass the store activities for a historical view;
  * without them the current quantity is returned.
  */
-export function quantityAt(holding, date, activities = []) {
+export function quantityAt(holding, date, activities = [], store = null) {
+  if (
+    store &&
+    (holding.lotAccounting ||
+      store.investmentLots?.some((lot) => lot.holdingId === holding.id) ||
+      store.investmentEvents?.some((event) => event.holdingId === holding.id))
+  ) {
+    return replayHolding({
+      holding,
+      lots: (store.investmentLots ?? []).filter(
+        (lot) => lot.holdingId === holding.id,
+      ),
+      events: (store.investmentEvents ?? []).filter(
+        (event) => event.holdingId === holding.id,
+      ),
+      asOf: date,
+    }).remainingQuantity;
+  }
   if (holding.since && date < holding.since) {
     return '0';
   }
@@ -251,8 +270,20 @@ function investmentCash(store, settings) {
 export function portfolioSummary(store, settings = store.settings) {
   const prices = store.prices ?? {};
   const valuations = (store.holdings ?? []).map((holding) => {
+    const lots = (store.investmentLots ?? []).filter(
+      (lot) => lot.holdingId === holding.id,
+    );
+    const events = (store.investmentEvents ?? []).filter(
+      (event) => event.holdingId === holding.id,
+    );
+    const costBasisMinor =
+      holding.costBasisMinor ??
+      (holding.lotAccounting || lots.length || events.length
+        ? replayHolding({ holding, lots, events, asOf: '9999-12-31' })
+            .remainingCostMinor
+        : undefined);
     const valuation = holdingValuation(
-      holding,
+      { ...holding, costBasisMinor },
       priceForHolding(holding, prices),
     );
     const valueBase = toBase(valuation.value, holding.currency, settings);

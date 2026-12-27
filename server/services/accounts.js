@@ -26,6 +26,9 @@ const GUARD_ORDER = Object.freeze([
   'recurring',
   'holdings',
   'activities',
+  'investmentLots',
+  'investmentEvents',
+  'investmentValuations',
   'goals',
   'cardReductionPlans',
   'debtGoals',
@@ -36,6 +39,9 @@ const REFERENCE_LABELS = Object.freeze({
   recurring: 'recurring rule',
   holdings: 'holding',
   activities: 'activity',
+  investmentLots: 'investment lot',
+  investmentEvents: 'investment event',
+  investmentValuations: 'investment valuation',
   goals: 'goal',
   cardReductionPlans: 'card reduction plan version',
   debtGoals: 'debt goal',
@@ -90,6 +96,18 @@ function guardReferences(store, accountId) {
     activities: countWhere(
       store.activities,
       (activity) => activity.accountId === accountId,
+    ),
+    investmentLots: countWhere(
+      store.investmentLots,
+      (item) => item.accountId === accountId,
+    ),
+    investmentEvents: countWhere(
+      store.investmentEvents,
+      (item) => item.accountId === accountId,
+    ),
+    investmentValuations: countWhere(
+      store.investmentValuations,
+      (item) => item.accountId === accountId,
     ),
     goals: references.goals,
     cardReductionPlans: countWhere(

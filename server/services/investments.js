@@ -17,6 +17,8 @@ import {
   quantityAt,
 } from '../domain/investments.js';
 import { accountBalances } from '../domain/ledger.js';
+import { initializeLotAccounting } from '../domain/investment-opening.js';
+import { defaultCategories } from '../store/default-categories.js';
 import {
   fxDecomposition,
   moneyWeightedReturn,
@@ -36,6 +38,8 @@ import {
 } from '../domain/investment-valuation.js';
 import {
   InvestmentReplayError,
+  orderEvents,
+  quantityUnits,
   replayHolding,
 } from '../domain/investment-portfolio.js';
 import { AppError, notFound } from '../errors.js';
@@ -81,11 +85,11 @@ function investmentValueAt(data, date) {
   }
   for (const holding of data.holdings ?? []) {
     if (
-      holding.archivedAt ||
+      (holding.archivedAt && holding.archivedAt <= date) ||
       !accounts.some((item) => item.id === holding.accountId)
     )
       continue;
-    const quantity = quantityAt(holding, date, data.activities ?? []);
+    const quantity = quantityAt(holding, date, data.activities ?? [], data);
     if (quantity === '0') continue;
     const result = datedHolding(data, holding, date).result;
     if (!Number.isSafeInteger(result.netMinor)) {
@@ -289,8 +293,12 @@ function investmentValueAtCurrency(data, currency, date) {
     if (account.currency === currency) total += balances[account.id] ?? 0;
   }
   for (const holding of data.holdings ?? []) {
-    if (holding.archivedAt || holding.currency !== currency) continue;
-    const quantity = quantityAt(holding, date, data.activities ?? []);
+    if (
+      (holding.archivedAt && holding.archivedAt <= date) ||
+      holding.currency !== currency
+    )
+      continue;
+    const quantity = quantityAt(holding, date, data.activities ?? [], data);
     if (quantity === '0') continue;
     const result = datedHolding(data, holding, date).result;
     if (Number.isSafeInteger(result.netMinor)) total += result.netMinor;
@@ -435,7 +443,7 @@ function datedHolding(data, holding, asOf) {
     const lots = (data.investmentLots ?? []).filter(
       (item) => item.holdingId === holding.id,
     );
-    if (events.length > 0 || lots.length > 0) {
+    if (holding.lotAccounting || events.length > 0 || lots.length > 0) {
       const replay = replayHolding({
         holding,
         lots,
@@ -467,7 +475,7 @@ function datedHolding(data, holding, asOf) {
         unrealized: value - replay.remainingCostMinor,
       };
     }
-    const quantity = quantityAt(holding, asOf, data.activities ?? []);
+    const quantity = quantityAt(holding, asOf, data.activities ?? [], data);
     const value = mulRound(quantity, price);
     const cost = mulRound(quantity, holding.avgCost);
     return {
@@ -661,19 +669,31 @@ function queryMonths(value) {
 export function listPortfolio({ store, now = () => new Date() }, query = {}) {
   const data = store.data;
   const asOf = requestedAsOf(query, now);
-  const asOfSettings = settingsAt(data, asOf);
+  const asOfSettings =
+    asOf === today(now()) ? data.settings : settingsAt(data, asOf);
   const activeHoldings = (data.holdings ?? []).filter(
-    (holding) => !holding.archivedAt,
+    (holding) => !holding.archivedAt || holding.archivedAt > asOf,
   );
+  const projected = activeHoldings.map((holding) => {
+    const dated = datedHolding(data, holding, asOf);
+    return {
+      ...holding,
+      quantity: dated.quantity,
+      costBasisMinor: dated.cost,
+      valuationMinor: dated.result.netMinor ?? undefined,
+    };
+  });
   const summary = portfolioSummary(
-    { ...data, holdings: activeHoldings },
-    data.settings,
+    { ...data, holdings: projected },
+    asOfSettings,
   );
   const summaryById = new Map(summary.holdings.map((item) => [item.id, item]));
   const archivedSummary = portfolioSummary(
     {
       ...data,
-      holdings: (data.holdings ?? []).filter((holding) => holding.archivedAt),
+      holdings: (data.holdings ?? []).filter(
+        (holding) => holding.archivedAt && holding.archivedAt <= asOf,
+      ),
     },
     data.settings,
   );
@@ -708,6 +728,7 @@ export function listPortfolio({ store, now = () => new Date() }, query = {}) {
       grossMinor: result.grossMinor,
       netMinor: result.netMinor,
       incomeNetMinor: dated.incomeNet ?? 0,
+      remainingCostMinor: dated.cost,
       realizedGainMinor: dated.realized ?? 0,
       unrealizedGainMinor:
         dated.unrealized ??
@@ -751,7 +772,7 @@ export function listPortfolio({ store, now = () => new Date() }, query = {}) {
     asOf,
     holdings: valued,
     archived: (data.holdings ?? [])
-      .filter((holding) => holding.archivedAt)
+      .filter((holding) => holding.archivedAt && holding.archivedAt <= asOf)
       .map((holding) => ({
         ...archivedById.get(holding.id),
         archivedAt: holding.archivedAt,
@@ -865,14 +886,13 @@ export function portfolioHistory(
     const bases = [];
 
     for (const holding of data.holdings ?? []) {
-      if (holding.archivedAt) continue;
-      const quantity = quantityAt(holding, end, data.activities ?? []);
+      const quantity = quantityAt(holding, end, data.activities ?? [], data);
       if (quantity === '0') {
         continue;
       }
       let basis = 'actual';
       if (holding.terms) {
-        const result = termsValuation(data, holding, end);
+        const result = datedHolding(data, holding, end).result;
         if (result.netMinor === null) basis = 'unavailable';
         else {
           value += toBase(result.netMinor, holding.currency, settings);
@@ -889,7 +909,7 @@ export function portfolioHistory(
       }
       bases.push(basis);
       cost += toBase(
-        mulRound(quantity, holding.avgCost),
+        datedHolding(data, holding, end).cost,
         holding.currency,
         settings,
       );
@@ -1004,6 +1024,7 @@ export async function createHolding({ store, now = () => new Date() }, body) {
       updatedAt: timestamp,
     });
     draft.holdings.push(structuredClone(created));
+    initializeLotAccounting(draft, draft.holdings.at(-1));
     validateStore(draft);
   });
 
@@ -1333,13 +1354,17 @@ export async function createInvestmentEvent(
       throw error;
     }
     holding.quantity = replay.remainingQuantity;
-    if (Number(replay.remainingQuantity) > 0)
+    if (Number(replay.remainingQuantity) > 0) {
       holding.avgCost = Math.max(
         1,
         Math.round(
           replay.remainingCostMinor / Number(replay.remainingQuantity),
         ),
       );
+      delete holding.archivedAt;
+    } else {
+      holding.archivedAt = today(now());
+    }
     holding.updatedAt = now().toISOString();
     draft.investmentEvents.push(structuredClone(created));
     validateStore(draft);
@@ -1363,90 +1388,194 @@ export async function redeemHolding(
     priceMinor: { ...INVESTMENT_EVENT_SCHEMA.priceMinor, required: false },
     date: { ...INVESTMENT_EVENT_SCHEMA.date, required: false },
   });
-  let response;
-  await store.update((draft) => {
-    const holding = findHolding(draft, id);
-    ensureOpeningLot(draft, holding, now().toISOString());
-    const existingEvents = draft.investmentEvents.filter(
-      (event) => event.holdingId === id,
-    );
-    const before = replayHolding({
-      holding,
-      lots: draft.investmentLots.filter((lot) => lot.holdingId === id),
-      events: existingEvents,
-      asOf: today(now()),
-      prices: draft.prices,
-    });
-    const quantity = input.quantity ?? before.remainingQuantity;
-    const full = quantity === before.remainingQuantity;
-    const event = validateInvestmentEvent({
-      id: randomUUID(),
-      holdingId: id,
-      accountId: holding.accountId,
-      date: input.date ?? today(now()),
-      type: 'sell',
-      quantity,
-      priceMinor: input.priceMinor ?? holding.avgCost,
-      amountMinor: mulRound(quantity, input.priceMinor ?? holding.avgCost),
-      currency: holding.currency,
-      feeMinor: 0,
-      taxMinor: 0,
-      withholdingMinor: 0,
-      lotId: null,
-      replacesEventId: null,
-      note: null,
-      createdAt: now().toISOString(),
-      updatedAt: now().toISOString(),
-    });
-    draft.investmentEvents.push(event);
-    const after = replayHolding({
-      holding,
-      lots: draft.investmentLots.filter((lot) => lot.holdingId === id),
-      events: [...existingEvents, event],
-      asOf: today(now()),
-      prices: draft.prices,
-    });
-    holding.quantity = after.remainingQuantity;
-    holding.avgCost =
-      after.remainingQuantity === '0'
-        ? holding.avgCost
-        : Math.max(
-            1,
-            Math.round(
-              after.remainingCostMinor / Number(after.remainingQuantity),
-            ),
-          );
-    if (full) holding.archivedAt = today(now());
-    holding.updatedAt = now().toISOString();
-    validateStore(draft);
-    response = {
-      event,
-      realizedGainMinor: after.realizedGainMinor - before.realizedGainMinor,
-      remainingQuantity: after.remainingQuantity,
-      archived: Boolean(holding.archivedAt),
-    };
+  const holding = findHolding(store.data, id);
+  const quantity = input.quantity ?? holding.quantity;
+  const before = holdingDetail({ store, now }, id);
+  const activity = await createActivity({ store, now }, id, {
+    type: 'sell',
+    quantity,
+    price: input.priceMinor ?? holding.avgCost,
+    date: input.date ?? today(now()),
+    fee: 0,
   });
-  return response;
+  const after = holdingDetail({ store, now }, id);
+  return {
+    event: after.events.find((event) => event.activityId === activity.id),
+    realizedGainMinor: after.realizedGainMinor - before.realizedGainMinor,
+    remainingQuantity: after.quantity,
+    archived: Boolean(after.archivedAt),
+  };
 }
 
-function ensureOpeningLot(draft, holding, timestamp) {
-  if (
-    draft.investmentLots.some((lot) => lot.holdingId === holding.id) ||
-    Number(holding.quantity) <= 0
-  )
-    return;
-  draft.investmentLots.push({
+function ensureOpeningLot(draft, holding) {
+  initializeLotAccounting(draft, holding);
+}
+
+function replayPosition(draft, holding, date) {
+  try {
+    return replayHolding({
+      holding,
+      lots: draft.investmentLots.filter((lot) => lot.holdingId === holding.id),
+      events: draft.investmentEvents.filter(
+        (event) => event.holdingId === holding.id,
+      ),
+      asOf: date,
+      prices: draft.prices,
+    });
+  } catch (error) {
+    if (error instanceof InvestmentReplayError) {
+      throw new AppError('UNPROCESSABLE', 422, error.message, [
+        {
+          field: 'quantity',
+          eventId: error.eventId,
+          message: 'INSUFFICIENT_QUANTITY: ' + error.message,
+        },
+      ]);
+    }
+    throw error;
+  }
+}
+
+function syncPosition(draft, holding, date, timestamp) {
+  const replay = replayPosition(draft, holding, date);
+  holding.quantity = replay.remainingQuantity;
+  const units = quantityUnits(replay.remainingQuantity);
+  if (units > 0n) {
+    const average =
+      (BigInt(replay.remainingCostMinor) * 100000000n + units / 2n) / units;
+    holding.avgCost = Math.max(1, Number(average));
+    delete holding.archivedAt;
+  } else {
+    const lastSale = orderEvents(
+      draft.investmentEvents.filter(
+        (event) =>
+          event.holdingId === holding.id &&
+          event.type === 'sell' &&
+          event.date <= date,
+      ),
+    ).at(-1);
+    holding.archivedAt = lastSale?.date ?? date;
+  }
+  holding.updatedAt = timestamp;
+  return replay;
+}
+
+function checkManagedCash(draft, accountId) {
+  const buys = draft.investmentEvents.filter(
+    (event) =>
+      event.accountId === accountId &&
+      event.managedCash &&
+      event.type === 'buy',
+  );
+  for (const date of new Set(buys.map((event) => event.date))) {
+    if ((accountBalances(draft, { upTo: date })[accountId] ?? 0) < 0)
+      throw insufficientCash();
+  }
+}
+
+function nextSequence(draft, holdingId) {
+  return (
+    1 +
+    Math.max(
+      0,
+      ...draft.investmentEvents
+        .filter((event) => event.holdingId === holdingId)
+        .map((event) => event.sequence ?? 0),
+    )
+  );
+}
+
+function checkTradeDate(date, current) {
+  if (date > current)
+    throw fieldError(
+      'Activity is not valid.',
+      'date',
+      'Future actual activity is not supported.',
+    );
+}
+
+// The activity is the cash record and the event is the position record.
+function appendTrade(draft, holding, input, timestamp, current, extra = {}) {
+  ensureOpeningLot(draft, holding);
+  const date = input.date ?? current;
+  checkTradeDate(date, current);
+  const fee = input.fee ?? 0;
+  const tradeValue = mulRound(input.quantity, input.price);
+  const amount = input.type === 'buy' ? tradeValue + fee : tradeValue - fee;
+  if (amount < 1)
+    throw fieldError(
+      'Activity is not valid.',
+      'amount',
+      'Net trade amount must be positive.',
+    );
+  if (input.type === 'buy') {
+    const balances = accountBalances(draft, { upTo: date });
+    if (
+      (balances[holding.accountId] ?? 0) < amount ||
+      (accountBalances(draft)[holding.accountId] ?? 0) < amount
+    )
+      throw insufficientCash();
+  }
+  const activity = {
     id: randomUUID(),
     holdingId: holding.id,
     accountId: holding.accountId,
-    acquiredDate: holding.since,
-    quantity: holding.quantity,
-    costMinor: mulRound(holding.quantity, holding.avgCost),
+    date,
+    type: input.type,
     currency: holding.currency,
-    note: null,
+    quantity: input.quantity,
+    price: input.price,
+    fee,
+    amount,
+    realizedGain: input.type === 'sell' ? 0 : null,
+    note: input.note ?? null,
     createdAt: timestamp,
     updatedAt: timestamp,
-  });
+  };
+  const event = {
+    id: randomUUID(),
+    holdingId: holding.id,
+    accountId: holding.accountId,
+    date,
+    type: input.type,
+    quantity: input.quantity,
+    priceMinor: input.price,
+    amountMinor: tradeValue,
+    feeMinor: fee,
+    taxMinor: 0,
+    withholdingMinor: 0,
+    currency: holding.currency,
+    activityId: activity.id,
+    managedCash: true,
+    sequence: nextSequence(draft, holding.id),
+    note: input.note ?? null,
+    ...extra,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+  draft.investmentEvents.push(event);
+  const replay = syncPosition(draft, holding, current, timestamp);
+  if (input.type === 'sell') {
+    const ordered = orderEvents(
+      draft.investmentEvents.filter((item) => item.holdingId === holding.id),
+    );
+    const index = ordered.findIndex((item) => item.id === event.id);
+    const before = replayHolding({
+      holding,
+      lots: draft.investmentLots.filter((lot) => lot.holdingId === holding.id),
+      events: ordered.slice(0, index),
+      asOf: date,
+    });
+    const after = replayHolding({
+      holding,
+      lots: draft.investmentLots.filter((lot) => lot.holdingId === holding.id),
+      events: ordered.slice(0, index + 1),
+      asOf: date,
+    });
+    activity.realizedGain = after.realizedGainMinor - before.realizedGainMinor;
+  }
+  draft.activities.push(validateActivity(activity));
+  return { activity, event, replay };
 }
 
 /** Deletes a holding that no activity references. */
@@ -1455,7 +1584,10 @@ export async function deleteHolding({ store }, id) {
     findHolding(draft, id);
     const dependencies = [
       ['activities', draft.activities ?? []],
-      ['investmentLots', draft.investmentLots ?? []],
+      [
+        'investmentLots',
+        (draft.investmentLots ?? []).filter((lot) => lot.origin !== 'opening'),
+      ],
       ['investmentEvents', draft.investmentEvents ?? []],
       ['investmentValuations', draft.investmentValuations ?? []],
     ]
@@ -1473,17 +1605,15 @@ export async function deleteHolding({ store }, id) {
         })),
       ]);
     }
+    draft.investmentLots = draft.investmentLots.filter(
+      (lot) => lot.holdingId !== id,
+    );
     draft.holdings = draft.holdings.filter((item) => item.id !== id);
     validateStore(draft);
   });
 }
 
-/**
- * Records a buy or sell for a holding. A buy needs enough cash on the holding
- * account and raises the quantity and weighted average cost; a sell needs
- * enough held quantity, keeps the average cost and records the realized gain.
- * The account cash moves through the activity ledger effect.
- */
+/** Records a trade and its FIFO event in one store update. */
 export async function createActivity(
   { store, now = () => new Date() },
   holdingId,
@@ -1491,60 +1621,406 @@ export async function createActivity(
 ) {
   const input = validate(body ?? {}, ACTIVITY_BODY_SCHEMA);
   const timestamp = now().toISOString();
-  const date = input.date ?? today(now());
-  const fee = input.fee ?? 0;
   let created;
-
   await store.update((draft) => {
     const holding = findHolding(draft, holdingId);
-    const account = findAccount(draft, holding.accountId);
-    const tradeValue = mulRound(input.quantity, input.price);
-    const amount = input.type === 'buy' ? tradeValue + fee : tradeValue - fee;
+    created = appendTrade(
+      draft,
+      holding,
+      input,
+      timestamp,
+      today(now()),
+    ).activity;
+    refreshTradeGains(draft, holding, today(now()));
+    checkManagedCash(draft, holding.accountId);
+    validateStore(draft);
+  });
+  return activityView(store.data, created);
+}
 
-    if (input.type === 'buy') {
-      const balance = accountBalances(draft)[account.id] ?? 0;
-      if (balance < amount) {
-        throw insufficientCash();
+const DIVIDEND_SCHEMA = Object.freeze({
+  date: ACTIVITY_SCHEMA.date,
+  amountMinor: {
+    type: 'number',
+    required: true,
+    int: true,
+    min: 1,
+    check: Number.isSafeInteger,
+  },
+  withholdingMinor: {
+    type: 'number',
+    int: true,
+    min: 0,
+    check: Number.isSafeInteger,
+  },
+  reinvest: {
+    type: 'object',
+    schema: {
+      quantity: ACTIVITY_SCHEMA.quantity,
+      price: ACTIVITY_SCHEMA.price,
+      fee: { ...ACTIVITY_SCHEMA.fee, required: false },
+    },
+  },
+  note: ACTIVITY_SCHEMA.note,
+});
+
+/** Records a net income transaction and optionally buys units with its proceeds. */
+export async function createDividend(
+  { store, now = () => new Date() },
+  id,
+  body,
+) {
+  const input = validate(body ?? {}, DIVIDEND_SCHEMA);
+  const timestamp = now().toISOString();
+  const current = today(now());
+  checkTradeDate(input.date, current);
+  const net = input.amountMinor - (input.withholdingMinor ?? 0);
+  if (net < 0)
+    throw fieldError(
+      'Dividend is not valid.',
+      'withholdingMinor',
+      'Withholding cannot exceed gross income.',
+    );
+  if (
+    input.reinvest &&
+    mulRound(input.reinvest.quantity, input.reinvest.price) +
+      (input.reinvest.fee ?? 0) >
+      net
+  )
+    throw fieldError(
+      'Dividend is not valid.',
+      'reinvest',
+      'Reinvestment cannot exceed net income.',
+    );
+  let result;
+  await store.update((draft) => {
+    const holding = findHolding(draft, id);
+    ensureOpeningLot(draft, holding);
+    let transactionId = null;
+    if (net > 0) {
+      let category =
+        draft.categories.find(
+          (item) =>
+            item.kind === 'income' &&
+            !item.archived &&
+            item.name === 'Investment income',
+        ) ??
+        draft.categories.find(
+          (item) => item.kind === 'income' && !item.archived,
+        );
+      if (!category) {
+        category = {
+          ...defaultCategories().find(
+            (item) => item.name === 'Investment income',
+          ),
+          id: randomUUID(),
+        };
+        draft.categories.push(category);
       }
+      transactionId = randomUUID();
+      draft.transactions.push({
+        id: transactionId,
+        date: input.date,
+        kind: 'income',
+        amount: net,
+        currency: holding.currency,
+        accountId: holding.accountId,
+        paymentMethod: null,
+        toAccountId: null,
+        toAmount: null,
+        toCurrency: null,
+        categoryId: category.id,
+        payee: holding.name,
+        note: input.note ?? null,
+        status: 'cleared',
+        recurringId: null,
+        tags: [],
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
     }
-
-    const trade = {
-      quantity: input.quantity,
-      price: input.price,
-      fee,
-      amount,
-    };
-    const next =
-      input.type === 'buy'
-        ? applyBuy(holding, trade)
-        : applySell(holding, trade);
-
-    created = validateActivity({
+    const event = validateInvestmentEvent({
       id: randomUUID(),
-      holdingId: holding.id,
+      holdingId: id,
       accountId: holding.accountId,
-      date,
-      type: input.type,
+      date: input.date,
+      type: 'income',
+      amountMinor: input.amountMinor,
       currency: holding.currency,
-      quantity: input.quantity,
-      price: input.price,
-      fee,
-      amount,
-      realizedGain: input.type === 'sell' ? next.realizedGain : null,
+      feeMinor: 0,
+      taxMinor: 0,
+      withholdingMinor: input.withholdingMinor ?? 0,
+      transactionId,
+      managedCash: true,
+      sequence: nextSequence(draft, id),
       note: input.note ?? null,
       createdAt: timestamp,
       updatedAt: timestamp,
     });
-
-    holding.quantity = next.quantity;
-    if (input.type === 'buy') {
-      holding.avgCost = next.avgCost;
+    draft.investmentEvents.push(event);
+    let purchase = null;
+    if (input.reinvest) {
+      purchase = appendTrade(
+        draft,
+        holding,
+        {
+          ...input.reinvest,
+          type: 'buy',
+          date: input.date,
+          note: input.note,
+        },
+        timestamp,
+        current,
+        { reinvestmentOfEventId: event.id },
+      ).event;
     }
-    holding.updatedAt = timestamp;
-    validateHolding(holding);
-    draft.activities.push(structuredClone(created));
+    syncPosition(draft, holding, current, timestamp);
+    checkManagedCash(draft, holding.accountId);
+    validateStore(draft);
+    result = { event, purchase };
+  });
+  return result;
+}
+
+function managedEvent(draft, holdingId, eventId) {
+  const event = draft.investmentEvents.find(
+    (item) => item.id === eventId && item.holdingId === holdingId,
+  );
+  if (!event) throw notFound('Investment event not found.');
+  if (!event.managedCash)
+    throw conflict(
+      'This event is managed through its original cash record.',
+      'eventId',
+    );
+  return event;
+}
+
+function refreshTradeGains(draft, holding, date) {
+  replayPosition(draft, holding, date);
+  const events = orderEvents(
+    draft.investmentEvents.filter((item) => item.holdingId === holding.id),
+  );
+  const lots = draft.investmentLots.filter(
+    (item) => item.holdingId === holding.id,
+  );
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index];
+    if (event.type !== 'sell' || !event.managedCash || !event.activityId)
+      continue;
+    const activity = draft.activities.find(
+      (item) => item.id === event.activityId,
+    );
+    if (!activity) continue;
+    const before = replayHolding({
+      holding,
+      lots,
+      events: events.slice(0, index),
+      asOf: event.date,
+    });
+    const after = replayHolding({
+      holding,
+      lots,
+      events: events.slice(0, index + 1),
+      asOf: event.date,
+    });
+    activity.realizedGain = after.realizedGainMinor - before.realizedGainMinor;
+  }
+  return replayPosition(draft, holding, date);
+}
+
+const MANAGED_EDIT_SCHEMA = Object.freeze({
+  date: ACTIVITY_SCHEMA.date,
+  quantity: { ...ACTIVITY_SCHEMA.quantity, required: false },
+  price: { ...ACTIVITY_SCHEMA.price, required: false },
+  fee: { ...ACTIVITY_SCHEMA.fee, required: false },
+  amountMinor: {
+    type: 'number',
+    int: true,
+    min: 1,
+    check: Number.isSafeInteger,
+  },
+  withholdingMinor: {
+    type: 'number',
+    int: true,
+    min: 0,
+    check: Number.isSafeInteger,
+  },
+  note: ACTIVITY_SCHEMA.note,
+});
+
+/** Edits a managed event and its cash record, then replays the entire history. */
+export async function updateManagedEvent(
+  { store, now = () => new Date() },
+  id,
+  eventId,
+  body,
+) {
+  const input = validate(body ?? {}, MANAGED_EDIT_SCHEMA);
+  const current = today(now());
+  const timestamp = now().toISOString();
+  checkTradeDate(input.date, current);
+  let result;
+  await store.update((draft) => {
+    const holding = findHolding(draft, id);
+    const event = managedEvent(draft, id, eventId);
+    if (!['buy', 'sell', 'income'].includes(event.type))
+      throw conflict('This event cannot be edited.');
+    if (event.type === 'income') {
+      if (!input.amountMinor)
+        throw fieldError(
+          'Dividend is not valid.',
+          'amountMinor',
+          'Enter a gross amount.',
+        );
+      const withholding = input.withholdingMinor ?? 0;
+      if (withholding > input.amountMinor)
+        throw fieldError(
+          'Dividend is not valid.',
+          'withholdingMinor',
+          'Withholding cannot exceed gross income.',
+        );
+      const net = input.amountMinor - withholding;
+      const children = draft.investmentEvents.filter(
+        (item) => item.reinvestmentOfEventId === event.id,
+      );
+      if (
+        children.reduce(
+          (sum, item) => sum + item.amountMinor + item.feeMinor,
+          0,
+        ) > net ||
+        children.some((item) => item.date < input.date)
+      )
+        throw conflict('Update the linked reinvestment first.', 'reinvest');
+      event.amountMinor = input.amountMinor;
+      event.withholdingMinor = withholding;
+      const tx = draft.transactions.find(
+        (item) => item.id === event.transactionId,
+      );
+      if ((tx && net === 0) || (!tx && net > 0))
+        throw conflict(
+          'Delete and record the dividend again to change a zero net payment.',
+        );
+      if (tx)
+        Object.assign(tx, {
+          amount: net,
+          date: input.date,
+          note: input.note ?? null,
+          updatedAt: timestamp,
+        });
+    } else {
+      if (!input.quantity || !input.price)
+        throw fieldError(
+          'Trade is not valid.',
+          'quantity',
+          'Quantity and price are required.',
+        );
+      const activity = draft.activities.find(
+        (item) => item.id === event.activityId,
+      );
+      if (!activity) throw conflict('The linked activity is missing.');
+      const fee = input.fee ?? 0;
+      const gross = mulRound(input.quantity, input.price);
+      const amount = event.type === 'buy' ? gross + fee : gross - fee;
+      if (amount < 1)
+        throw fieldError(
+          'Trade is not valid.',
+          'amount',
+          'Net amount must be positive.',
+        );
+      Object.assign(activity, {
+        date: input.date,
+        quantity: input.quantity,
+        price: input.price,
+        fee,
+        amount,
+        note: input.note ?? null,
+        updatedAt: timestamp,
+      });
+      Object.assign(event, {
+        quantity: input.quantity,
+        priceMinor: input.price,
+        feeMinor: fee,
+        amountMinor: gross,
+      });
+      if (event.reinvestmentOfEventId) {
+        const parent = draft.investmentEvents.find(
+          (item) => item.id === event.reinvestmentOfEventId,
+        );
+        const siblings = draft.investmentEvents.filter(
+          (item) =>
+            item.reinvestmentOfEventId === parent.id && item.id !== event.id,
+        );
+        if (
+          input.date < parent.date ||
+          amount +
+            siblings.reduce(
+              (sum, item) => sum + item.amountMinor + item.feeMinor,
+              0,
+            ) >
+            parent.amountMinor - parent.withholdingMinor
+        )
+          throw conflict(
+            'Reinvestment exceeds available dividend proceeds.',
+            'reinvest',
+          );
+      }
+    }
+    Object.assign(event, {
+      date: input.date,
+      note: input.note ?? null,
+      updatedAt: timestamp,
+    });
+    refreshTradeGains(draft, holding, current);
+    syncPosition(draft, holding, current, timestamp);
+    checkManagedCash(draft, holding.accountId);
+    validateStore(draft);
+    result = structuredClone(event);
+  });
+  return result;
+}
+
+/** Removes a managed event and its cash record, including linked reinvestments. */
+export async function deleteManagedEvent(
+  { store, now = () => new Date() },
+  id,
+  eventId,
+) {
+  await store.update((draft) => {
+    const holding = findHolding(draft, id);
+    const event = managedEvent(draft, id, eventId);
+    const removed = [
+      event,
+      ...draft.investmentEvents.filter(
+        (item) => item.reinvestmentOfEventId === event.id,
+      ),
+    ];
+    const ids = new Set(removed.map((item) => item.id));
+    if (
+      draft.investmentEvents.some(
+        (item) => !ids.has(item.id) && ids.has(item.replacesEventId),
+      )
+    )
+      throw conflict('A correction references this event.');
+    draft.investmentEvents = draft.investmentEvents.filter(
+      (item) => !ids.has(item.id),
+    );
+    const activityIds = new Set(
+      removed.filter((item) => item.managedCash).map((item) => item.activityId),
+    );
+    const transactionIds = new Set(
+      removed
+        .filter((item) => item.managedCash)
+        .map((item) => item.transactionId),
+    );
+    draft.activities = draft.activities.filter(
+      (item) => !activityIds.has(item.id),
+    );
+    draft.transactions = draft.transactions.filter(
+      (item) => !transactionIds.has(item.id),
+    );
+    refreshTradeGains(draft, holding, today(now()));
+    syncPosition(draft, holding, today(now()), now().toISOString());
+    checkManagedCash(draft, holding.accountId);
     validateStore(draft);
   });
-
-  return activityView(store.data, created);
 }

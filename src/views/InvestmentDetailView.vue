@@ -29,6 +29,7 @@ const formError = ref('');
 const form = reactive({});
 const valuations = ref([]);
 const editingValuationId = ref(null);
+const editingEvent = ref(null);
 
 const id = computed(() => String(route.params.id));
 const archived = computed(() => Boolean(holding.value?.archivedAt));
@@ -83,17 +84,22 @@ onMounted(load);
 function openDialog(kind, valuation = null) {
   dialog.value = kind;
   formError.value = '';
-  editingValuationId.value = valuation?.id ?? null;
+  editingValuationId.value =
+    kind === 'valuation' ? (valuation?.id ?? null) : null;
+  editingEvent.value = kind === 'edit-event' ? valuation : null;
   Object.assign(form, {
     date: valuation?.date ?? today,
-    amount: valuation?.valueMinor ?? null,
+    amount: valuation?.valueMinor ?? valuation?.amountMinor ?? null,
     source: valuation?.source ?? 'manual',
     note: valuation?.note ?? '',
-    quantity: '',
-    price: null,
-    fee: 0,
+    quantity: valuation?.quantity ?? '',
+    price: valuation?.priceMinor ?? null,
+    fee: valuation?.feeMinor ?? 0,
+    reinvest: false,
+    reinvestQuantity: '',
+    reinvestPrice: null,
     tax: 0,
-    withholding: 0,
+    withholding: valuation?.withholdingMinor ?? 0,
     annualRate: holding.value?.terms?.annualRate ?? '',
     index: holding.value?.terms?.index ?? '',
     indexMultiplier: holding.value?.terms?.indexMultiplier ?? '',
@@ -121,13 +127,31 @@ async function save() {
     return;
   }
   if (
-    ['buy', 'income', 'redeem'].includes(dialog.value) &&
+    ['buy', 'income', 'redeem', 'sell'].includes(dialog.value) &&
     !positiveNumber(dialog.value === 'income' ? form.amount : form.quantity)
   ) {
     formError.value =
       dialog.value === 'income'
         ? 'Enter an income amount greater than zero.'
         : 'Enter a quantity greater than zero.';
+    return;
+  }
+  if (
+    (['buy', 'sell'].includes(dialog.value) ||
+      (dialog.value === 'edit-event' &&
+        editingEvent.value?.type !== 'income')) &&
+    !positiveNumber(form.price)
+  ) {
+    formError.value = 'Enter a price greater than zero.';
+    return;
+  }
+  if (
+    dialog.value === 'income' &&
+    form.reinvest &&
+    (!positiveNumber(form.reinvestQuantity) ||
+      !positiveNumber(form.reinvestPrice))
+  ) {
+    formError.value = 'Enter a reinvestment quantity and price.';
     return;
   }
   if (dialog.value === 'valuation' && !Number.isSafeInteger(form.amount)) {
@@ -175,36 +199,57 @@ async function save() {
       } else {
         await api.investments.createValuation(id.value, body);
       }
-    } else if (dialog.value === 'buy' || dialog.value === 'income') {
-      const isIncome = dialog.value === 'income';
-      await api.investments.createEvent(id.value, {
+    } else if (dialog.value === 'edit-event') {
+      const event = editingEvent.value;
+      await api.investments.updateEvent(id.value, event.id, {
         date: form.date,
-        type: isIncome ? 'income' : 'buy',
-        quantity: isIncome ? null : String(form.quantity),
-        priceMinor: isIncome ? null : form.price,
-        amountMinor: isIncome
-          ? form.amount
-          : Math.round(Number(form.quantity) * Number(form.price ?? 0)),
-        feeMinor: Number(form.fee || 0),
-        taxMinor: Number(form.tax || 0),
-        withholdingMinor: Number(form.withholding || 0),
+        note: form.note || null,
+        ...(event.type === 'income'
+          ? {
+              amountMinor: form.amount,
+              withholdingMinor: form.withholding || 0,
+            }
+          : {
+              quantity: String(form.quantity),
+              price: form.price,
+              fee: form.fee || 0,
+            }),
       });
-    } else if (dialog.value === 'redeem') {
-      const full = Number(form.quantity) === currentQuantity.value;
+    } else if (dialog.value === 'income') {
+      await api.investments.dividend(id.value, {
+        date: form.date,
+        amountMinor: form.amount,
+        withholdingMinor: form.withholding || 0,
+        note: form.note || null,
+        ...(form.reinvest
+          ? {
+              reinvest: {
+                quantity: String(form.reinvestQuantity),
+                price: form.reinvestPrice,
+                fee: 0,
+              },
+            }
+          : {}),
+      });
+    } else if (['buy', 'sell', 'redeem'].includes(dialog.value)) {
       if (
-        full &&
+        dialog.value !== 'buy' &&
+        Number(form.quantity) === currentQuantity.value &&
         !(await confirm({
-          title: 'Redeem entire holding?',
-          message: 'This redemption will archive the holding.',
-          confirmLabel: 'Redeem holding',
+          title: 'Sell entire position?',
+          message: 'The holding will be archived after the sale.',
+          confirmLabel: 'Record sale',
           danger: true,
         }))
       )
         return;
-      await api.investments.redeem(id.value, {
+      await api.investments.addActivity(id.value, {
+        type: dialog.value === 'buy' ? 'buy' : 'sell',
         quantity: String(form.quantity),
-        priceMinor: form.price ?? undefined,
+        price: form.price ?? holding.value.avgCost,
+        fee: form.fee || 0,
         date: form.date,
+        note: form.note || null,
       });
     }
     dialog.value = '';
@@ -213,6 +258,25 @@ async function save() {
     formError.value = cause.message || 'Unable to save this change.';
   } finally {
     saving.value = false;
+  }
+}
+
+async function removeEvent(event) {
+  if (
+    !(await confirm({
+      title: 'Delete investment event?',
+      message:
+        'Its cash record and any linked reinvestment will also be removed. Later sales will be checked.',
+      confirmLabel: 'Delete',
+      danger: true,
+    }))
+  )
+    return;
+  try {
+    await api.investments.removeEvent(id.value, event.id);
+    await load();
+  } catch (cause) {
+    error.value = cause.message || 'Unable to delete event.';
   }
 }
 
@@ -266,10 +330,10 @@ async function removeValuation(item) {
           </p>
         </div>
         <div v-if="!archived" class="actions">
-          <Button @click="openDialog('buy')">Record contribution</Button>
-          <Button @click="openDialog('income')">Record income</Button>
-          <Button variant="secondary" @click="openDialog('redeem')">
-            Redeem
+          <Button @click="openDialog('buy')">Record purchase</Button>
+          <Button @click="openDialog('income')">Record dividend</Button>
+          <Button variant="secondary" @click="openDialog('sell')">
+            Sell
           </Button>
         </div>
       </header>
@@ -304,6 +368,10 @@ async function removeValuation(item) {
           <div>
             <dt>Income</dt>
             <dd>{{ amount(holding.income?.netMinor) }}</dd>
+          </div>
+          <div>
+            <dt>Remaining cost</dt>
+            <dd>{{ amount(holding.remainingCostMinor) }}</dd>
           </div>
           <div>
             <dt>Realized gain</dt>
@@ -385,30 +453,35 @@ async function removeValuation(item) {
         </div>
       </Card>
 
-      <Card title="Lots">
+      <Card title="FIFO cost and lots">
+        <p>
+          Sales consume the oldest available lots first. Purchase fees are
+          included in cost, and sale fees reduce proceeds. Legacy opening
+          positions use their recorded average cost.
+        </p>
         <p v-if="!holding.lots?.length">No lots recorded.</p>
         <div v-else class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Date acquired</th>
-                <th>Quantity</th>
-                <th>Remaining</th>
+                <th>Source</th>
+                <th>Remaining quantity</th>
                 <th>Cost basis</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="lot in holding.lots" :key="lot.id">
                 <td>{{ lot.acquiredDate }}</td>
+                <td>{{ lot.opening ? 'Opening position' : 'Purchase' }}</td>
                 <td>{{ lot.quantity }}</td>
-                <td>{{ lot.remainingQuantity ?? lot.quantity }}</td>
                 <td>{{ amount(lot.costMinor) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
       </Card>
-      <Card title="Events">
+      <Card title="Purchases, sales and dividends">
         <p v-if="!holding.events?.length">No events recorded.</p>
         <div v-else class="table-wrap">
           <table>
@@ -420,7 +493,8 @@ async function removeValuation(item) {
                 <th>Amount</th>
                 <th>Fee</th>
                 <th>Tax</th>
-                <th>Links</th>
+                <th>Withholding</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -431,18 +505,20 @@ async function removeValuation(item) {
                 <td>{{ amount(event.amountMinor) }}</td>
                 <td>{{ amount(event.feeMinor) }}</td>
                 <td>{{ amount(event.taxMinor) }}</td>
+                <td>{{ amount(event.withholdingMinor) }}</td>
                 <td>
-                  <a
-                    v-if="event.transactionId"
-                    :href="`#/transactions/${event.transactionId}`"
-                    >Transaction</a
-                  ><a
-                    v-if="event.activityId"
-                    :href="`#/transactions/${event.activityId}`"
-                    >Activity</a
-                  ><span v-if="!event.transactionId && !event.activityId"
-                    >—</span
-                  >
+                  <template v-if="event.managedCash">
+                    <Button
+                      variant="ghost"
+                      @click="openDialog('edit-event', event)"
+                    >
+                      Edit
+                    </Button>
+                    <Button variant="ghost" @click="removeEvent(event)">
+                      Delete
+                    </Button>
+                  </template>
+                  <span v-else>—</span>
                 </td>
               </tr>
             </tbody>
@@ -499,10 +575,12 @@ async function removeValuation(item) {
                 ? 'Edit valuation'
                 : 'Add valuation'
               : dialog === 'buy'
-                ? 'Record contribution'
+                ? 'Record purchase'
                 : dialog === 'income'
-                  ? 'Record income'
-                  : 'Redeem holding'
+                  ? 'Record dividend'
+                  : dialog === 'edit-event'
+                    ? 'Edit investment event'
+                    : 'Record sale'
         "
         @close="dialog = ''"
       >
@@ -564,39 +642,70 @@ async function removeValuation(item) {
               /></label>
             </template>
             <template v-else>
-              <label v-if="dialog !== 'income'"
+              <label
+                v-if="
+                  dialog !== 'income' &&
+                  !(dialog === 'edit-event' && editingEvent?.type === 'income')
+                "
                 >Quantity<input
                   v-model="form.quantity"
                   inputmode="decimal"
                   aria-label="Quantity" /></label
               ><AmountInput
-                v-if="dialog === 'income'"
+                v-if="
+                  dialog === 'income' ||
+                  (dialog === 'edit-event' && editingEvent?.type === 'income')
+                "
                 v-model="form.amount"
                 :currency="holding.currency"
-                label="Income amount"
+                label="Gross dividend"
               /><AmountInput
-                v-if="dialog === 'buy' || dialog === 'redeem'"
+                v-if="
+                  ['buy', 'sell', 'redeem'].includes(dialog) ||
+                  (dialog === 'edit-event' && editingEvent?.type !== 'income')
+                "
                 v-model="form.price"
                 :currency="holding.currency"
                 label="Price per unit"
               /><AmountInput
-                v-if="dialog !== 'redeem'"
+                v-if="
+                  dialog !== 'income' &&
+                  !(dialog === 'edit-event' && editingEvent?.type === 'income')
+                "
                 v-model="form.fee"
                 :currency="holding.currency"
                 label="Fee"
               /><AmountInput
-                v-if="dialog === 'income'"
-                v-model="form.tax"
-                :currency="holding.currency"
-                label="Tax"
-              /><AmountInput
-                v-if="dialog === 'income'"
+                v-if="
+                  dialog === 'income' ||
+                  (dialog === 'edit-event' && editingEvent?.type === 'income')
+                "
                 v-model="form.withholding"
                 :currency="holding.currency"
                 label="Withholding"
               />
+              <label v-if="dialog === 'income'">
+                <input v-model="form.reinvest" type="checkbox" /> Reinvest
+                dividend
+              </label>
+              <template v-if="dialog === 'income' && form.reinvest">
+                <label
+                  >Reinvestment quantity<input
+                    v-model="form.reinvestQuantity"
+                    aria-label="Reinvestment quantity"
+                    inputmode="decimal"
+                /></label>
+                <AmountInput
+                  v-model="form.reinvestPrice"
+                  :currency="holding.currency"
+                  label="Reinvestment price per unit"
+                />
+              </template>
             </template>
           </template>
+          <label v-if="dialog !== 'terms' && dialog !== 'valuation'">
+            Note<input v-model="form.note" aria-label="Note" />
+          </label>
           <p v-if="formError" role="alert">{{ formError }}</p>
         </form>
         <template #footer>

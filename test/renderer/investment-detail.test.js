@@ -12,6 +12,10 @@ const api = vi.hoisted(() => ({
     updateValuation: vi.fn(),
     removeValuation: vi.fn(),
     createEvent: vi.fn(),
+    addActivity: vi.fn(),
+    dividend: vi.fn(),
+    updateEvent: vi.fn(),
+    removeEvent: vi.fn(),
     redeem: vi.fn(),
   },
 }));
@@ -121,6 +125,9 @@ beforeEach(() => {
   api.investments.removeValuation.mockResolvedValue(null);
   api.investments.createEvent.mockResolvedValue({});
   api.investments.redeem.mockResolvedValue({});
+  api.investments.addActivity.mockResolvedValue({});
+  api.investments.dividend.mockResolvedValue({});
+  api.investments.updateEvent.mockResolvedValue({});
 });
 
 afterEach(() => resetToastState());
@@ -193,7 +200,7 @@ describe('InvestmentDetailView', () => {
 
     await wrapper
       .findAll('button')
-      .find((button) => button.text() === 'Record contribution')
+      .find((button) => button.text() === 'Record purchase')
       .trigger('click');
     await wrapper.get('input[aria-label="Quantity"]').setValue('2');
     await wrapper.get('input[aria-label="Price per unit"]').setValue('50.00');
@@ -202,24 +209,55 @@ describe('InvestmentDetailView', () => {
       .find((button) => button.text() === 'Save')
       .trigger('click');
     await flushPromises();
-    expect(api.investments.createEvent).toHaveBeenCalledWith(
+    expect(api.investments.addActivity).toHaveBeenCalledWith(
       'holding-1',
       expect.objectContaining({ type: 'buy' }),
     );
 
     await wrapper
       .findAll('button')
-      .find((button) => button.text() === 'Redeem')
+      .find((button) => button.text() === 'Sell')
       .trigger('click');
     await wrapper.get('input[aria-label="Quantity"]').setValue('1');
+    await wrapper.get('input[aria-label="Price per unit"]').setValue('50.00');
     await wrapper
       .findAll('button')
       .find((button) => button.text() === 'Save')
       .trigger('click');
     await flushPromises();
-    expect(api.investments.redeem).toHaveBeenCalledWith(
+    expect(api.investments.addActivity).toHaveBeenLastCalledWith(
       'holding-1',
-      expect.objectContaining({ quantity: '1' }),
+      expect.objectContaining({ type: 'sell', quantity: '1' }),
+    );
+  });
+
+  it('records a dividend with withholding and linked reinvestment', async () => {
+    const wrapper = await mountView();
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Record dividend')
+      .trigger('click');
+    await wrapper.get('input[aria-label="Gross dividend"]').setValue('10.00');
+    await wrapper.get('input[aria-label="Withholding"]').setValue('1.50');
+    await wrapper.get('input[type="checkbox"]').setValue(true);
+    await wrapper
+      .get('input[aria-label="Reinvestment quantity"]')
+      .setValue('4');
+    await wrapper
+      .get('input[aria-label="Reinvestment price per unit"]')
+      .setValue('2.00');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Save')
+      .trigger('click');
+    await flushPromises();
+    expect(api.investments.dividend).toHaveBeenCalledWith(
+      'holding-1',
+      expect.objectContaining({
+        amountMinor: 1000,
+        withholdingMinor: 150,
+        reinvest: { quantity: '4', price: 200, fee: 0 },
+      }),
     );
   });
 
@@ -227,16 +265,17 @@ describe('InvestmentDetailView', () => {
     const wrapper = await mountView();
     await wrapper
       .findAll('button')
-      .find((button) => button.text() === 'Redeem')
+      .find((button) => button.text() === 'Sell')
       .trigger('click');
     await wrapper.get('input[aria-label="Quantity"]').setValue('3');
+    await wrapper.get('input[aria-label="Price per unit"]').setValue('50.00');
     await wrapper
       .findAll('button')
       .find((button) => button.text() === 'Save')
       .trigger('click');
     await flushPromises();
-    expect(toastState.confirm?.title).toBe('Redeem entire holding?');
-    expect(api.investments.redeem).not.toHaveBeenCalled();
+    expect(toastState.confirm?.title).toBe('Sell entire position?');
+    expect(api.investments.addActivity).not.toHaveBeenCalled();
   });
 
   it('hides write actions for archived holdings', async () => {

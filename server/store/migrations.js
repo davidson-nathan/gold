@@ -1,10 +1,11 @@
 import { AppError } from '../errors.js';
+import { initializeLotAccounting } from '../domain/investment-opening.js';
 import { createEmptyStore } from './empty-store.js';
 import { validateStore } from './schema.js';
 
 // Unversioned SQLite books and original JSON exports use the legacy layout.
 export const LEGACY_STORE_VERSION = 1;
-export const STORE_VERSION = 3;
+export const STORE_VERSION = 4;
 
 const LEGACY_COLLECTIONS = Object.freeze([
   'categoryRules',
@@ -37,9 +38,16 @@ function upgradeHistoricalFx(data) {
   return data;
 }
 
+function upgradeInvestmentLots(data) {
+  for (const holding of data.holdings ?? [])
+    initializeLotAccounting(data, holding);
+  return data;
+}
+
 export const STORE_MIGRATIONS = new Map([
   [1, upgradeLegacy],
   [2, upgradeHistoricalFx],
+  [3, upgradeInvestmentLots],
 ]);
 
 export function migrateStore(

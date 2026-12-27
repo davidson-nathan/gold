@@ -10,7 +10,7 @@ export class InvestmentReplayError extends Error {
   }
 }
 
-function quantityUnits(value, eventId) {
+export function quantityUnits(value, eventId) {
   const match = QUANTITY_PATTERN.exec(String(value ?? ''));
   if (!match) {
     throw new InvestmentReplayError('Invalid investment quantity.', eventId);
@@ -19,7 +19,7 @@ function quantityUnits(value, eventId) {
   return BigInt(match[1]) * QUANTITY_SCALE + BigInt(fraction || '0');
 }
 
-function quantityString(units) {
+export function quantityString(units) {
   const negative = units < 0n;
   if (negative) units = -units;
   const whole = units / QUANTITY_SCALE;
@@ -66,12 +66,16 @@ export function orderEvents(events) {
     (a, b) =>
       compareText(a.date, b.date) ||
       compareText(a.createdAt, b.createdAt) ||
+      (a.sequence ?? 0) - (b.sequence ?? 0) ||
       compareText(a.id, b.id),
   );
 }
 
 function priceAt(prices, date, holding) {
-  const keyed = prices[holding.symbol] ?? prices[holding.id];
+  const keyed =
+    (holding.market && prices[`${holding.market}:${holding.symbol}`]) ||
+    prices[holding.symbol] ||
+    prices[holding.id];
   if (Array.isArray(keyed)) {
     const points = keyed;
     return (
@@ -184,14 +188,31 @@ function unitsForAdjustment(value, eventId) {
 function replayCore({ holding, lots, events, asOf, prices }) {
   const targetMap = new Map(events.map((event) => [event.id, event]));
   const { replaced, reversed } = eventTargets(events);
-  const workingLots = lots.map((lot) => ({
-    id: lot.id,
-    acquiredDate: lot.acquiredDate,
-    quantity: quantityUnits(lot.quantity, lot.id),
-    cost: safeMinor(lot.costMinor, lot.id),
-    opening: false,
-  }));
+  const workingLots = lots
+    .map((lot) => ({
+      id: lot.id,
+      acquiredDate: lot.acquiredDate,
+      createdAt: lot.createdAt ?? '',
+      sequence: 0,
+      quantity: quantityUnits(lot.quantity, lot.id),
+      cost: safeMinor(lot.costMinor, lot.id),
+      opening: lot.origin === 'opening',
+    }))
+    .filter((lot) => lot.acquiredDate <= asOf);
+  const sortLots = () =>
+    workingLots.sort(
+      (a, b) =>
+        compareText(a.acquiredDate, b.acquiredDate) ||
+        Number(b.opening) - Number(a.opening) ||
+        compareText(a.createdAt, b.createdAt) ||
+        (a.sequence ?? 0) - (b.sequence ?? 0) ||
+        compareText(a.id, b.id),
+    );
+  sortLots();
   if (
+    !holding.lotAccounting &&
+    lots.length === 0 &&
+    holding.since <= asOf &&
     workingLots.length === 0 &&
     quantityUnits(holding.quantity, holding.id) > 0n &&
     holding.avgCost !== undefined
@@ -231,15 +252,22 @@ function replayCore({ holding, lots, events, asOf, prices }) {
       workingLots.push({
         id: id,
         acquiredDate: event.date,
+        createdAt: event.createdAt ?? '',
+        sequence: event.sequence ?? 0,
         quantity: units,
         cost,
         opening: false,
       });
+      sortLots();
       return;
     }
     if (event.type === 'sell') {
       const wanted = quantityUnits(event.quantity, id);
-      const held = workingLots.reduce((sum, lot) => sum + lot.quantity, 0n);
+      const held = workingLots.reduce(
+        (sum, lot) =>
+          sum + (lot.acquiredDate <= event.date ? lot.quantity : 0n),
+        0n,
+      );
       if (wanted > held)
         throw new InvestmentReplayError('Sale exceeds the held quantity.', id);
       let remaining = wanted;
@@ -247,6 +275,7 @@ function replayCore({ holding, lots, events, asOf, prices }) {
       const consumed = [];
       for (const lot of workingLots) {
         if (remaining === 0n) break;
+        if (lot.acquiredDate > event.date) continue;
         const used = lot.quantity < remaining ? lot.quantity : remaining;
         const cost =
           used === lot.quantity
@@ -276,8 +305,9 @@ function replayCore({ holding, lots, events, asOf, prices }) {
     if (event.type === 'split') {
       const factor = quantityUnits(event.quantity, id);
       for (const lot of workingLots)
-        lot.quantity =
-          (lot.quantity * factor + QUANTITY_SCALE / 2n) / QUANTITY_SCALE;
+        if (lot.acquiredDate <= event.date)
+          lot.quantity =
+            (lot.quantity * factor + QUANTITY_SCALE / 2n) / QUANTITY_SCALE;
       return;
     }
     if (event.type === 'adjustment') {
@@ -363,7 +393,7 @@ function replayCore({ holding, lots, events, asOf, prices }) {
         valueFor(target, quantityUnits(target.quantity, target.id)) -
         safeMinor(target.feeMinor, target.id) -
         consumedCost;
-      workingLots.sort((a, b) => compareText(a.acquiredDate, b.acquiredDate));
+      sortLots();
       continue;
     }
     if (target) apply(inverseEvent(target, reversal, holding));

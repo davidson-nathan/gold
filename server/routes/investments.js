@@ -1,6 +1,9 @@
 import express from 'express';
 import {
   createActivity,
+  createDividend,
+  deleteManagedEvent,
+  updateManagedEvent,
   createHoldingValuation,
   createInvestmentEvent,
   createHolding,
@@ -91,6 +94,28 @@ export function createInvestmentsRouter({ store, now = () => new Date() }) {
       .json(
         await createInvestmentEvent({ store, now }, req.params.id, req.body),
       );
+  });
+  router.put('/holdings/:id/events/:eventId', async (req, res) => {
+    res
+      .status(200)
+      .json(
+        await updateManagedEvent(
+          { store, now },
+          req.params.id,
+          req.params.eventId,
+          req.body,
+        ),
+      );
+  });
+  router.delete('/holdings/:id/events/:eventId', async (req, res) => {
+    await deleteManagedEvent({ store, now }, req.params.id, req.params.eventId);
+    res.status(204).end();
+  });
+
+  router.post('/holdings/:id/dividends', async (req, res) => {
+    res
+      .status(201)
+      .json(await createDividend({ store, now }, req.params.id, req.body));
   });
   router.post('/holdings/:id/redeem', async (req, res) => {
     res

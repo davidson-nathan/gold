@@ -3,6 +3,10 @@ import { mulRound, validateFxRates } from '../domain/money.js';
 import { DEMO_PROFILE_IDS } from './demo-profiles.js';
 import { isValidUuid, rules, validate } from '../validation.js';
 import { holdingPriceKey } from '../domain/investments.js';
+import {
+  quantityUnits,
+  replayHolding,
+} from '../domain/investment-portfolio.js';
 
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -656,6 +660,7 @@ export const HOLDING_SCHEMA = {
       notes: optionalText(1000),
     },
   },
+  lotAccounting: { type: 'boolean' },
   quantity: {
     type: 'string',
     required: true,
@@ -700,6 +705,7 @@ export const INVESTMENT_LOT_SCHEMA = {
   acquiredDate: rules.date(),
   quantity: decimalQuantityRule,
   costMinor: safeMinorRule({ min: 0 }),
+  origin: { type: 'string', enum: ['opening', 'purchase'] },
   currency: rules.currency(),
   note: optionalText(500),
   ...recordTimestamps,
@@ -723,6 +729,9 @@ export const INVESTMENT_EVENT_SCHEMA = {
   withholdingMinor: safeMinorRule({ min: 0 }),
   lotId: { type: 'uuid', nullable: true },
   replacesEventId: { type: 'uuid', nullable: true },
+  reinvestmentOfEventId: { type: 'uuid', nullable: true },
+  managedCash: { type: 'boolean' },
+  sequence: { type: 'number', int: true, min: 0 },
   activityId: { type: 'uuid', nullable: true },
   transactionId: { type: 'uuid', nullable: true },
   note: optionalText(500),
@@ -1834,6 +1843,7 @@ function checkReferences(store, details) {
   store.investmentLots.forEach((item, index) =>
     checkInvestmentRecord(item, index, 'investmentLots'),
   );
+  const cashLinks = new Set();
   store.investmentEvents.forEach((item, index) => {
     checkInvestmentRecord(item, index, 'investmentEvents');
     const holding = holdings.get(item.holdingId);
@@ -1857,9 +1867,57 @@ function checkReferences(store, details) {
         message: 'Event does not belong to this holding.',
       });
     }
+    if (item.managedCash) {
+      const trade = item.type === 'buy' || item.type === 'sell';
+      if (
+        trade &&
+        (!item.quantity ||
+          !item.priceMinor ||
+          !item.activityId ||
+          item.transactionId ||
+          mulRound(item.quantity, item.priceMinor) !== item.amountMinor)
+      ) {
+        details.push({
+          field: `investmentEvents[${index}]`,
+          message:
+            'A managed trade requires a matching activity and gross trade value.',
+        });
+      }
+      if (
+        item.type === 'income' &&
+        (item.withholdingMinor > item.amountMinor ||
+          item.activityId ||
+          (item.amountMinor > item.withholdingMinor && !item.transactionId))
+      ) {
+        details.push({
+          field: `investmentEvents[${index}]`,
+          message:
+            'A managed dividend requires valid withholding and a matching income transaction.',
+        });
+      }
+    }
+    if (
+      item.reinvestmentOfEventId &&
+      (!events.has(item.reinvestmentOfEventId) ||
+        events.get(item.reinvestmentOfEventId).holdingId !== item.holdingId ||
+        events.get(item.reinvestmentOfEventId).type !== 'income' ||
+        item.type !== 'buy')
+    ) {
+      details.push({
+        field: `investmentEvents[${index}].reinvestmentOfEventId`,
+        message: 'Reinvestment must reference income for this holding.',
+      });
+    }
     for (const field of ['activityId', 'transactionId']) {
       const reference = item[field];
       if (!reference) continue;
+      const key = `${field}:${reference}`;
+      if (cashLinks.has(key))
+        details.push({
+          field: `investmentEvents[${index}].${field}`,
+          message: 'Cash record is already linked to an investment event.',
+        });
+      cashLinks.add(key);
       const record =
         field === 'activityId'
           ? store.activities.find((activity) => activity.id === reference)
@@ -1870,8 +1928,82 @@ function checkReferences(store, details) {
           message: 'Linked cash record must belong to the holding account.',
         });
       }
+      if (record && item.managedCash) {
+        const valid =
+          field === 'activityId'
+            ? record.holdingId === item.holdingId &&
+              record.type === item.type &&
+              record.date === item.date &&
+              record.quantity === item.quantity &&
+              record.price === item.priceMinor &&
+              record.fee === item.feeMinor &&
+              record.amount ===
+                item.amountMinor +
+                  (item.type === 'buy' ? item.feeMinor : -item.feeMinor)
+            : item.type === 'income' &&
+              record.kind === 'income' &&
+              record.status === 'cleared' &&
+              record.date === item.date &&
+              record.amount === item.amountMinor - item.withholdingMinor;
+        if (!valid)
+          details.push({
+            field: `investmentEvents[${index}].${field}`,
+            message:
+              'Edit the linked cash record through the investment event.',
+          });
+      }
     }
   });
+  for (const [index, holding] of store.holdings.entries()) {
+    if (!holding.lotAccounting) continue;
+    const holdingEvents = store.investmentEvents.filter(
+      (item) => item.holdingId === holding.id,
+    );
+    const holdingLots = store.investmentLots.filter(
+      (item) => item.holdingId === holding.id,
+    );
+    try {
+      const replay = replayHolding({
+        holding,
+        lots: holdingLots,
+        events: holdingEvents,
+        asOf: '9999-12-31',
+      });
+      if (
+        quantityUnits(replay.remainingQuantity) !==
+        quantityUnits(holding.quantity)
+      )
+        details.push({
+          field: `holdings[${index}].quantity`,
+          message: 'Quantity must match the investment event history.',
+        });
+    } catch (error) {
+      details.push({
+        field: `holdings[${index}].quantity`,
+        message: error.message,
+      });
+    }
+    for (const income of holdingEvents.filter(
+      (item) => item.type === 'income',
+    )) {
+      const children = holdingEvents.filter(
+        (item) => item.reinvestmentOfEventId === income.id,
+      );
+      if (
+        children.some((item) => item.date < income.date) ||
+        children.reduce(
+          (sum, item) => sum + item.amountMinor + item.feeMinor,
+          0,
+        ) >
+          income.amountMinor - income.withholdingMinor
+      )
+        details.push({
+          field: `holdings[${index}]`,
+          message:
+            'Reinvestment cannot exceed the available dividend proceeds.',
+        });
+    }
+  }
   store.investmentValuations.forEach((item, index) =>
     checkInvestmentRecord(item, index, 'investmentValuations'),
   );

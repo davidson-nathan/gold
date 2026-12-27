@@ -484,6 +484,34 @@ function removeBatches(draft, batches) {
       .filter((item) => owned.activities.has(item.id))
       .map((item) => item.id),
   );
+  // Preserve a sample holding when the user has added investment records to it.
+  for (const holdingId of [...removedHoldingIds]) {
+    const hasUserRecords =
+      (draft.investmentEvents ?? []).some(
+        (event) =>
+          event.holdingId === holdingId &&
+          !removedInvestmentEventIds.has(event.id),
+      ) ||
+      (draft.investmentLots ?? []).some(
+        (lot) =>
+          lot.holdingId === holdingId && !removedInvestmentLotIds.has(lot.id),
+      );
+    if (hasUserRecords) {
+      removedHoldingIds.delete(holdingId);
+      for (const activity of activities.filter(
+        (item) => item.holdingId === holdingId,
+      ))
+        removedActivityIds.delete(activity.id);
+      for (const lot of (draft.investmentLots ?? []).filter(
+        (item) => item.holdingId === holdingId,
+      ))
+        removedInvestmentLotIds.delete(lot.id);
+      for (const event of (draft.investmentEvents ?? []).filter(
+        (item) => item.holdingId === holdingId,
+      ))
+        removedInvestmentEventIds.delete(event.id);
+    }
+  }
   for (const activity of activities) {
     if (!removedActivityIds.has(activity.id)) {
       removedHoldingIds.delete(activity.holdingId);

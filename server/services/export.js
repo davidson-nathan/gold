@@ -128,3 +128,52 @@ export function contributionsCsv(store, now = () => new Date()) {
     ]),
   );
 }
+
+/** Exports dated investment events in their native currencies. */
+export function investmentsCsv(store, now = () => new Date()) {
+  const holdings = new Map(
+    (store.data.holdings ?? []).map((holding) => [holding.id, holding]),
+  );
+  const events = (store.data.investmentEvents ?? [])
+    .slice()
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
+  return exportFile(
+    'investment-events',
+    localDate(now),
+    [
+      'date',
+      'symbol',
+      'accountId',
+      'type',
+      'quantity',
+      'price',
+      'grossAmount',
+      'fee',
+      'withholding',
+      'currency',
+      'reinvestmentOfEventId',
+      'note',
+    ],
+    events.map((event) => [
+      event.date,
+      holdings.get(event.holdingId)?.symbol,
+      event.accountId,
+      event.type,
+      event.quantity,
+      event.priceMinor == null
+        ? ''
+        : fromMinor(event.priceMinor, event.currency),
+      fromMinor(event.amountMinor, event.currency),
+      fromMinor(event.feeMinor, event.currency),
+      fromMinor(event.withholdingMinor, event.currency),
+      event.currency,
+      event.reinvestmentOfEventId,
+      event.note,
+    ]),
+  );
+}

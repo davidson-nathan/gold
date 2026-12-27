@@ -44,7 +44,7 @@ function portfolioValue(store, date, fx) {
     if (!investmentAccounts.has(holding.accountId)) {
       continue;
     }
-    const quantity = quantityAt(holding, date, store.activities ?? []);
+    const quantity = quantityAt(holding, date, store.activities ?? [], store);
     const price =
       priceAt(store.prices?.[holding.symbol], date) ?? holding.avgCost;
     value += fx.convert(mulRound(quantity, price), holding.currency, date);

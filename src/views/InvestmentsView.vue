@@ -395,6 +395,24 @@ onMounted(async () => {
   autoRefresh.lastRefreshedAt.value = Date.now();
   ready.value = true;
 });
+async function exportInvestments() {
+  const bridge = globalThis.window?.gold;
+  if (!bridge?.saveFile) {
+    toast.error('Saving files is not available.');
+    return;
+  }
+  try {
+    const payload = await api.export.investmentsCsv();
+    const result = await bridge.saveFile({
+      defaultName: payload.fileName,
+      content: payload.content,
+    });
+    if (result && !result.canceled)
+      toast.success('Investment events exported.');
+  } catch (cause) {
+    toast.error(cause.message);
+  }
+}
 </script>
 
 <template>
@@ -416,6 +434,9 @@ onMounted(async () => {
         </p>
       </div>
       <div class="view-actions">
+        <Button variant="secondary" @click="exportInvestments">
+          Export events
+        </Button>
         <Button variant="primary" @click="investmentFormOpen = true">
           <Icon name="plus" :size="16" />
           Add investment

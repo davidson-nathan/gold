@@ -255,6 +255,12 @@ export const api = {
       remove(`/api/holdings/${segment(id)}/valuations/${segment(valuationId)}`),
     createEvent: (id, body) =>
       create(`/api/holdings/${segment(id)}/events`, body),
+    updateEvent: (id, eventId, body) =>
+      update(`/api/holdings/${segment(id)}/events/${segment(eventId)}`, body),
+    removeEvent: (id, eventId) =>
+      remove(`/api/holdings/${segment(id)}/events/${segment(eventId)}`),
+    dividend: (id, body) =>
+      create(`/api/holdings/${segment(id)}/dividends`, body),
     redeem: (id, body) => create(`/api/holdings/${segment(id)}/redeem`, body),
     removeHolding: (id) => remove(`/api/holdings/${segment(id)}`),
     addActivity: (id, body) =>
@@ -315,6 +321,7 @@ export const api = {
   },
 
   export: {
+    investmentsCsv: () => read('/api/export/investments.csv'),
     transactionsCsv: (query) => read('/api/export/transactions.csv', query),
     budgetsCsv: () => read('/api/export/budgets.csv'),
     goalsCsv: () => read('/api/export/goals.csv'),

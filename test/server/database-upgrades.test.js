@@ -109,7 +109,10 @@ describe('database upgrades', () => {
     await manager.initialize();
     await manager.open('personal');
     assert.deepEqual(manager.data.transactions, legacy.transactions);
-    assert.deepEqual(manager.data.investmentLots, []);
+    assert.equal(manager.data.investmentLots.length, legacy.holdings.length);
+    assert.ok(
+      manager.data.investmentLots.every((lot) => lot.origin === 'opening'),
+    );
     await manager.closeBook();
     const upgraded = await read(dataDir);
     assert.equal(upgraded.version, STORE_VERSION);
@@ -249,9 +252,9 @@ describe('database upgrades', () => {
     await importData({ store }, { schemaVersion: 1, data });
     assert.deepEqual(store.data.categoryRules, []);
     assert.equal(Object.hasOwn(data, 'categoryRules'), false);
-    assert.equal(exportData({ store, now }).schemaVersion, 3);
+    assert.equal(exportData({ store, now }).schemaVersion, 4);
     const previous = structuredClone(store.data);
-    await assert.rejects(importData({ store }, { schemaVersion: 4, data }), {
+    await assert.rejects(importData({ store }, { schemaVersion: 5, data }), {
       code: 'UNPROCESSABLE',
     });
     await assert.rejects(importData({ store }, { schemaVersion: 2, data }), {

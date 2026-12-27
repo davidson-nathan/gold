@@ -35,7 +35,7 @@ function resolveToday(now) {
 function holdingsValueByAccount(store, date) {
   const values = {};
   for (const holding of store.holdings ?? []) {
-    const quantity = quantityAt(holding, date, store.activities ?? []);
+    const quantity = quantityAt(holding, date, store.activities ?? [], store);
     if (quantity === '0') {
       continue;
     }
