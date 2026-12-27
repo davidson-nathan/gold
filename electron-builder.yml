@@ -22,6 +22,7 @@ linux:
   executableName: gold
   category: Finance
   maintainer: Davidson Nathan <contact@nathansan.dev>
-  icon: build/icon.png
+  icon: src/assets/icons/brand/icon.png
 deb:
   packageName: gold
+  artifactName: Gold-${version}.deb

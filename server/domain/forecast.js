@@ -272,6 +272,7 @@ export function projectedBudgets(
   settings,
   now,
   hypothetical = null,
+  { estimateDailySpending = true } = {},
 ) {
   const active = activeSettings(store, settings);
   const fx = historicalConverter(store, active);
@@ -301,15 +302,9 @@ export function projectedBudgets(
           sum + fx.convert(rule.amount, rule.currency, date),
         0,
       );
-    const runRate = scopeRunRate(
-      store,
-      month,
-      currentDate,
-      daysLeft,
-      item,
-      categories,
-      fx,
-    );
+    const runRate = estimateDailySpending
+      ? scopeRunRate(store, month, currentDate, daysLeft, item, categories, fx)
+      : 0;
     const hypotheticalAmount =
       hypothetical &&
       monthScopeMatch(

@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ReportBuilderTab from '../components/reports/ReportBuilderTab.vue';
 import ForecastTab from '../components/reports/ForecastTab.vue';
+import ScenariosTab from '../components/reports/ScenariosTab.vue';
 import HealthTab from '../components/reports/HealthTab.vue';
 import IncomeTab from '../components/reports/IncomeTab.vue';
 import MonthlyReviewTab from '../components/reports/MonthlyReviewTab.vue';
@@ -28,6 +29,7 @@ const TABS = Object.freeze([
   { id: 'health', label: 'Health', icon: 'heart-pulse' },
   { id: 'performance', label: 'Performance', icon: 'trending-up' },
   { id: 'forecast', label: 'Forecast', icon: 'clock' },
+  { id: 'scenarios', label: 'Scenarios', icon: 'chart-line' },
 ]);
 
 const route = useRoute();
@@ -109,6 +111,7 @@ async function exportPdf() {
     <HealthTab v-else-if="tab === 'health'" />
     <PerformanceTab v-else-if="tab === 'performance'" />
     <ForecastTab v-else-if="tab === 'forecast'" />
+    <ScenariosTab v-else-if="tab === 'scenarios'" />
   </section>
 </template>
 

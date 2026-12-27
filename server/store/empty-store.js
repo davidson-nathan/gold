@@ -42,6 +42,7 @@ export function createEmptyStore() {
     budgetCarryovers: [],
     monthlyReviews: [],
     customReports: [],
+    financialScenarios: [],
     categoryRules: [],
     goals: [],
     contributions: [],

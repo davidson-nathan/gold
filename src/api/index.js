@@ -202,6 +202,20 @@ export const api = {
     move: (month, body) => post(`/api/budgets/${segment(month)}/move`, body),
   },
 
+  scenarios: {
+    list: () => read('/api/scenarios'),
+    get: (id) => read('/api/scenarios/' + segment(id)),
+    preview: (definition) => post('/api/scenarios/preview', definition),
+    create: (definition) => create('/api/scenarios', definition),
+    update: (id, definition) =>
+      update('/api/scenarios/' + segment(id), definition),
+    duplicate: (id) => post('/api/scenarios/' + segment(id) + '/duplicate'),
+    remove: (id) => remove('/api/scenarios/' + segment(id)),
+    review: (definition, changeId) =>
+      post('/api/scenarios/review', { definition, changeId }),
+    apply: (body) => post('/api/scenarios/apply', body),
+  },
+
   forecast: {
     get: (month) => read('/api/forecast', { month }),
     whatIf: (body, month) =>

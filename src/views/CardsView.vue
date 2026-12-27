@@ -397,6 +397,14 @@ function closeForm() {
         </p>
       </div>
       <div v-if="selectedCardId" class="view-actions">
+        <RouterLink
+          :to="{
+            path: '/reports',
+            query: { tab: 'scenarios', kind: 'debt', source: selectedCardId },
+          }"
+        >
+          Preview extra payment
+        </RouterLink>
         <Button
           label="Quick entry"
           variant="secondary"

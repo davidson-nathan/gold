@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { today } from '../../server/domain/dates.js';
 import { convertMinor } from '../../server/domain/money.js';
 import { startServer } from '../../server/server.js';
+import { EXPORT_SCHEMA_VERSION } from '../../server/services/data.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
 import { createDemoData } from '../../server/store/seed.js';
 import { validateStore } from '../../server/store/schema.js';
@@ -204,7 +205,7 @@ describe('meta API startup', () => {
 
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, {
-      schemaVersion: 9,
+      schemaVersion: EXPORT_SCHEMA_VERSION,
       exportedAt: NOW().toISOString(),
       data: createEmptyStore(),
     });
@@ -938,7 +939,7 @@ describe('export and import', () => {
   it('exports the schema version, timestamp and complete data', async () => {
     assert.equal(exported.status, 200);
     assert.deepEqual(exported.body, {
-      schemaVersion: 9,
+      schemaVersion: EXPORT_SCHEMA_VERSION,
       exportedAt: NOW().toISOString(),
       data: {
         ...demoData(),
@@ -968,6 +969,7 @@ describe('export and import', () => {
       budgetCarryovers: exported.body.data.budgetCarryovers.length,
       monthlyReviews: exported.body.data.monthlyReviews.length,
       customReports: exported.body.data.customReports.length,
+      financialScenarios: exported.body.data.financialScenarios.length,
       goals: exported.body.data.goals.length,
       debtGoals: exported.body.data.debtGoals.length,
       contributions: exported.body.data.contributions.length,
@@ -998,7 +1000,10 @@ describe('export and import', () => {
     const before = backupFiles(server.dataDir);
     const result = await server.api('/api/import', {
       method: 'POST',
-      body: { schemaVersion: 10, data: exported.body.data },
+      body: {
+        schemaVersion: EXPORT_SCHEMA_VERSION + 1,
+        data: exported.body.data,
+      },
     });
 
     assert.equal(result.status, 422);

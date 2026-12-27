@@ -1,5 +1,6 @@
 import { AppError } from '../errors.js';
 import { validateReportDefinition } from '../domain/custom-reports.js';
+import { validateScenario } from '../domain/financial-scenarios.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
 import { DEMO_PROFILE_IDS } from './demo-profiles.js';
 import {
@@ -53,6 +54,7 @@ export const STORE_COLLECTIONS = Object.freeze([
   'budgetCarryovers',
   'monthlyReviews',
   'customReports',
+  'financialScenarios',
   'categoryRules',
   'goals',
   'contributions',
@@ -82,6 +84,7 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'budgetCarryovers',
   'monthlyReviews',
   'customReports',
+  'financialScenarios',
   'categoryRules',
   'goals',
   'contributions',
@@ -1544,6 +1547,24 @@ export const REVIEW_SCHEMA = {
 };
 
 const ENTITY_VALIDATORS = {
+  financialScenarios: (value) => {
+    const scenario = validate(value, {
+      id: rules.uuid(),
+      definition: { type: 'object', required: true },
+      fingerprints: {
+        type: 'object',
+        required: true,
+        check: (v) =>
+          Object.values(v).every(
+            (x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x),
+          ),
+      },
+      createdAt: timestampRule(),
+      updatedAt: timestampRule(),
+    });
+    validateScenario(scenario.definition);
+    return scenario;
+  },
   customReports: (value) => {
     const report = validate(value, {
       id: rules.uuid(),

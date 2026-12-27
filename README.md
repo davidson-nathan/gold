@@ -1,4 +1,7 @@
-# Gold
+<h1 align="left" style="font-size: 48px;">
+  <img src="src/assets/icons/brand/icon.png" width="48" height="48" style="vertical-align: middle;" alt="">
+  <span style="vertical-align: middle;">Gold</span>
+</h1>
 
 Gold is a local-first personal finance app for Linux. Track accounts and
 transactions, plan budgets and goals, manage bills, and follow investments
@@ -9,10 +12,18 @@ Your financial data stays on your device.
 
 ## Get started
 
-When available, download the Linux x86_64 AppImage or Debian package from the
-[releases page](https://github.com/davidson-nathan/gold/releases). Make the
-AppImage executable before opening it, or install the downloaded Debian package
-with `sudo apt install ./FILE.deb`, replacing `FILE.deb` with its filename.
+### Download a GitHub release
+
+Open the [latest release](https://github.com/davidson-nathan/gold/releases/latest)
+and download the Linux x86_64 AppImage or Debian package from **Assets**.
+
+- For the AppImage, make it executable with `chmod +x ./Gold-X.Y.Z.AppImage`, then
+  run `./Gold-X.Y.Z.AppImage`.
+- For the Debian package, install it with `sudo apt install ./Gold-X.Y.Z.deb`.
+
+Replace `X.Y.Z` with the release version.
+
+### Build and run from source
 
 To run Gold from source, you need Node.js 22.13 or newer and the pnpm version
 specified in `package.json`. From the repository directory, run
@@ -21,6 +32,8 @@ specified in `package.json`. From the repository directory, run
 pnpm install --frozen-lockfile
 pnpm run start
 ```
+
+To build Linux distribution packages locally, run `pnpm run dist`.
 
 On the Books screen, choose **New book** to start with your own data or create
 a copy of a sample book. Select **Enter** to open it.

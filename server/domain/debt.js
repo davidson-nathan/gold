@@ -22,6 +22,7 @@ export function payoffSchedule({
   minimumPayment = 0,
   plannedPayment = 0,
   extraPayment = 0,
+  extraPayments = null,
   startDate = new Date().toISOString().slice(0, 10),
   horizonMonths = DEFAULT_HORIZON_MONTHS,
   newCharges = null,
@@ -57,14 +58,18 @@ export function payoffSchedule({
     const cap = owed;
     const minimum = Math.min(cap, Math.max(0, minimumPayment));
     const planned = Math.min(cap - minimum, Math.max(0, plannedPayment));
-    const extra = Math.min(cap - minimum - planned, Math.max(0, extraPayment));
+    const requestedExtra = extraPayment + (extraPayments?.[month] ?? 0);
+    const extra = Math.min(
+      cap - minimum - planned,
+      Math.max(0, requestedExtra),
+    );
     const payment = minimum + planned + extra;
     const principal = interest === null ? payment : payment - interest;
     owed = Math.max(0, owed - payment);
     unusedPayment +=
       Math.max(0, minimumPayment - minimum) +
       Math.max(0, plannedPayment - planned) +
-      Math.max(0, extraPayment - extra);
+      Math.max(0, requestedExtra - extra);
     if (interest !== null && owed > openingBalance + charges)
       negativeAmortization = true;
     if (payment === 0 && openingBalance > 0) shortfall = openingBalance;

@@ -160,10 +160,7 @@ function hypotheticalFlows(hypothetical, end) {
     }
     return dates.map((date) => ({
       transaction: {
-        kind: item.kind,
-        amount: item.amount,
-        currency: item.currency,
-        accountId: item.accountId,
+        ...item,
       },
       date,
       source: 'hypothetical',
@@ -193,6 +190,8 @@ export function balanceForecast(
     now,
     hypothetical = null,
     nativeOnly = false,
+    occurrenceOverlay = null,
+    estimateDailySpending = true,
   } = {},
 ) {
   const activeSettings = settings ?? store.settings;
@@ -204,7 +203,9 @@ export function balanceForecast(
   const confirmed = accountBalances(store, { upTo: today });
   const transactions = store.transactions ?? [];
   const historyDays = earliestHistoryDays(transactions, today);
-  const dailyRates = dailySpending(store, today, historyDays);
+  const dailyRates = estimateDailySpending
+    ? dailySpending(store, today, historyDays)
+    : [];
   const deltas = [];
   const flows = [];
 
@@ -239,7 +240,21 @@ export function balanceForecast(
     }
     const from = rule.nextDue && rule.nextDue < today ? rule.nextDue : today;
     for (const date of expand(rule, { from, to: end })) {
-      const transaction = toTransaction(rule, date);
+      if (
+        occurrenceOverlay &&
+        transactions.some(
+          (t) =>
+            t.recurringId === rule.id &&
+            t.date === date &&
+            !['cancelled', 'void'].includes(t.status),
+        )
+      )
+        continue;
+      const original = toTransaction(rule, date);
+      const transaction = occurrenceOverlay
+        ? occurrenceOverlay(original, rule, date)
+        : original;
+      if (!transaction) continue;
       const estimated = Boolean(rule.variable);
       const overdue = date < today;
       const flow = transactionFlow(
@@ -257,6 +272,11 @@ export function balanceForecast(
           estimated,
         },
       );
+      if (occurrenceOverlay) {
+        flow.ruleId = rule.id;
+        flow.changeId = transaction.changeId ?? null;
+        flow.hypothetical = Boolean(transaction.changeId);
+      }
       flows.push(flow);
       addTransactionDeltas(
         transaction,
@@ -340,6 +360,10 @@ export function balanceForecast(
         estimated: item.estimated,
       },
     );
+    if (occurrenceOverlay) {
+      flow.changeId = item.transaction.changeId ?? null;
+      flow.hypothetical = true;
+    }
     flows.push(flow);
     addTransactionDeltas(
       item.transaction,

@@ -95,18 +95,26 @@ const achievedCount = computed(
     </EmptyState>
     <template v-else>
       <div v-if="activeGoals.length" class="goal-grid">
-        <GoalCard
-          v-for="goal in activeGoals"
-          :key="goal.id"
-          :goal="goal"
-          :base-currency="baseCurrency"
-          :highlighted="focusId === goal.id"
-          @reserve="emit('reserve', $event)"
-          @edit="emit('edit', $event)"
-          @archive="emit('archive', $event)"
-          @contribute="emit('contribute', $event)"
-          @remove="emit('remove', $event)"
-        />
+        <div v-for="goal in activeGoals" :key="goal.id">
+          <GoalCard
+            :goal="goal"
+            :base-currency="baseCurrency"
+            :highlighted="focusId === goal.id"
+            @reserve="emit('reserve', $event)"
+            @edit="emit('edit', $event)"
+            @archive="emit('archive', $event)"
+            @contribute="emit('contribute', $event)"
+            @remove="emit('remove', $event)"
+          />
+          <RouterLink
+            :to="{
+              path: '/reports',
+              query: { tab: 'scenarios', kind: 'savings', source: goal.id },
+            }"
+          >
+            Preview savings scenario
+          </RouterLink>
+        </div>
       </div>
       <p v-else-if="!loading" class="muted">
         Every goal is archived. Unarchive one to track it again.

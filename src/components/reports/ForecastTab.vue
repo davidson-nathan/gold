@@ -128,6 +128,9 @@ onMounted(() => {
         placeholder="All accounts"
       />
       <Button variant="primary" @click="drawerOpen = true">What if</Button>
+      <RouterLink :to="{ path: '/reports', query: { tab: 'scenarios' } }">
+        Compare scenarios
+      </RouterLink>
     </div>
 
     <FxRateDetails :values="[data]" />

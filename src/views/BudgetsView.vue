@@ -536,6 +536,19 @@ onMounted(async () => {
               @remove="removeItem"
               @move="openMove"
             />
+            <RouterLink
+              :to="{
+                path: '/reports',
+                query: {
+                  tab: 'scenarios',
+                  kind: 'budget',
+                  source: item.id,
+                  month,
+                },
+              }"
+            >
+              Preview budget scenario
+            </RouterLink>
           </li>
         </ul>
       </Card>

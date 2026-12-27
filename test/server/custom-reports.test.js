@@ -313,7 +313,7 @@ describe('custom reports', () => {
   });
 
   it('migrates version 8 and persists CRUD through export and import', async () => {
-    assert.equal(STORE_VERSION, 9);
+    assert.equal(STORE_VERSION, 10);
     const old = createEmptyStore();
     delete old.customReports;
     assert.deepEqual(migrateStore(old, 8).customReports, []);

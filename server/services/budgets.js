@@ -312,3 +312,21 @@ export async function copyPreviousBudgets(
 
   return listBudgets({ store, now }, { month: targetMonth });
 }
+
+/** Apply one reviewed budget amount using the same store validation as budget edits. */
+export async function updateBudgetAmount(
+  { store, now = () => new Date(), guard },
+  id,
+  amount,
+) {
+  await store.update((draft) => {
+    if (guard) guard(draft);
+    const budget = draft.budgets.find((b) => b.id === id);
+    if (!budget)
+      throw fieldError('Budget not found.', 'id', 'Budget does not exist.');
+    budget.amount = amount;
+    budget.updatedAt = now().toISOString();
+    validateBudget(budget);
+    validateStore(draft);
+  });
+}

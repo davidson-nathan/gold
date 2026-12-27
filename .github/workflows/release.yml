@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Validate version and prepare release notes
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const tag = process.env.GITHUB_REF_NAME;
+          const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag) || tag !== `v${version}`) {
+            throw new Error('Release tag must match the package version');
+          }
+          const lines = readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/);
+          const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
+          if (start < 0) throw new Error('Version section missing from CHANGELOG.md');
+          const next = lines.findIndex((line, index) => index > start && /^## /.test(line));
+          const notes = lines.slice(start + 1, next < 0 ? undefined : next).join('\n').trim();
+          if (!notes) throw new Error('Release notes are empty');
+          writeFileSync(join(process.env.RUNNER_TEMP, 'release-notes.md'), notes + '\n');
+          NODE
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run verify
+      - run: pnpm run dist
+      - name: Verify and publish Linux packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          appimage="release/Gold-${version}.AppImage"
+          deb="release/Gold-${version}.deb"
+          test -s "$appimage"
+          test -s "$deb"
+          (
+            cd release
+            sha256sum "Gold-${version}.AppImage" > "Gold-${version}.AppImage.sha256"
+            sha256sum "Gold-${version}.deb" > "Gold-${version}.deb.sha256"
+            sha256sum --check "Gold-${version}.AppImage.sha256" "Gold-${version}.deb.sha256"
+          )
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" "$appimage" "$deb" "$appimage.sha256" "$deb.sha256"

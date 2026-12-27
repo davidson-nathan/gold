@@ -646,7 +646,7 @@ export async function createRecurring(
  * today), so the cursor never moves behind a posted occurrence.
  */
 export async function updateRecurring(
-  { store, now = () => new Date() },
+  { store, now = () => new Date(), guard = null },
   id,
   body,
 ) {
@@ -657,6 +657,7 @@ export async function updateRecurring(
   let updated;
 
   await store.update((draft) => {
+    if (guard) guard(draft);
     const index = (draft.recurring ?? []).findIndex((item) => item.id === id);
     if (index === -1) {
       throw notFound('Recurring rule not found.');
