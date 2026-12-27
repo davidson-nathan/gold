@@ -5,7 +5,7 @@ import { validateStore } from './schema.js';
 
 // Unversioned SQLite books and original JSON exports use the legacy layout.
 export const LEGACY_STORE_VERSION = 1;
-export const STORE_VERSION = 4;
+export const STORE_VERSION = 5;
 
 const LEGACY_COLLECTIONS = Object.freeze([
   'categoryRules',
@@ -48,6 +48,13 @@ export const STORE_MIGRATIONS = new Map([
   [1, upgradeLegacy],
   [2, upgradeHistoricalFx],
   [3, upgradeInvestmentLots],
+  [
+    4,
+    (data) => {
+      data.recurringDismissals ??= [];
+      return data;
+    },
+  ],
 ]);
 
 export function migrateStore(

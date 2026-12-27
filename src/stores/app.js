@@ -21,6 +21,7 @@ export const useAppStore = defineStore('app', () => {
   const serverInfo = ref(null);
   const settings = ref(null);
   const error = ref(null);
+  const lockState = ref(null);
 
   const locale = computed(() => settings.value?.locale ?? DEFAULT_LOCALE);
   const theme = computed(() => settings.value?.theme ?? DEFAULT_THEME);
@@ -109,6 +110,7 @@ export const useAppStore = defineStore('app', () => {
     serverInfo,
     settings,
     error,
+    lockState,
     locale,
     theme,
     accent,

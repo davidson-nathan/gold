@@ -17,6 +17,7 @@ import Button from '../components/ui/Button.vue';
 import Icon from '../components/ui/Icon.vue';
 import Modal from '../components/ui/Modal.vue';
 import Tabs from '../components/ui/Tabs.vue';
+import RecurringSuggestions from '../components/recurring/RecurringSuggestions.vue';
 
 /** Day window of the upcoming list. */
 const UPCOMING_DAYS = 30;
@@ -376,6 +377,8 @@ onMounted(async () => {
         </Button>
       </div>
     </header>
+
+    <RecurringSuggestions @created="refresh" />
 
     <Tabs
       :model-value="tab"

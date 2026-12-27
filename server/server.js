@@ -58,6 +58,7 @@ export async function startServer({
   allowedOrigins = [],
   now = () => new Date(),
   token = generateToken(),
+  isLocked = () => false,
 } = {}) {
   let store = null;
 
@@ -97,7 +98,13 @@ export async function startServer({
     }
   }
 
-  const app = createApp({ store, allowedOrigins, now, token });
+  let activeToken = token;
+  const app = createApp({
+    store,
+    allowedOrigins,
+    now,
+    token: () => (isLocked() ? null : activeToken),
+  });
   const server = createServer(app);
 
   try {
@@ -126,7 +133,12 @@ export async function startServer({
 
   return {
     port: boundPort,
-    token,
+    get token() {
+      return isLocked() ? null : activeToken;
+    },
+    rotateToken() {
+      activeToken = generateToken();
+    },
     store,
     close: shutdown,
     cleanup: shutdown,

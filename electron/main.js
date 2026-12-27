@@ -10,6 +10,7 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  powerMonitor,
   session,
   shell,
 } from 'electron';
@@ -32,6 +33,7 @@ import {
   isTrustedSender,
 } from './security.js';
 import { runSmoke } from './smoke.js';
+import { createAppLock } from './app-lock.js';
 
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 const PROJECT_DIR = join(APP_DIR, '..');
@@ -55,6 +57,9 @@ let policy = null;
 let mainWindow = null;
 let shutdownPromise = null;
 let serverStopped = false;
+let appLock = null;
+let idleTimer = null;
+let lastActivity = Date.now();
 
 try {
   applyUserDataOverride();
@@ -90,11 +95,26 @@ async function start() {
 }
 
 async function bootstrap() {
+  appLock = createAppLock({
+    file: join(app.getPath('userData'), 'data', 'app-lock.json'),
+    onChange() {
+      lastActivity = Date.now();
+      serverHandle?.rotateToken();
+      // Reload destroys the old renderer and its financial state.
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        setImmediate(() => {
+          if (mainWindow && !mainWindow.isDestroyed())
+            mainWindow.webContents.reload();
+        });
+      }
+    },
+  });
   const server = await startServer({
     host: DEFAULT_HOST,
     port: DEFAULT_PORT,
     dataDir: join(app.getPath('userData'), 'data'),
     allowedOrigins: devUrl ? [devUrl] : [APP_ORIGIN],
+    isLocked: () => appLock.locked,
   });
   serverHandle = server;
 
@@ -112,6 +132,21 @@ async function bootstrap() {
   }
 
   registerIpcHandlers();
+  idleTimer = setInterval(() => {
+    const state = appLock.status();
+    if (
+      state.enabled &&
+      !state.locked &&
+      state.idleMinutes > 0 &&
+      Date.now() - lastActivity >= state.idleMinutes * 60_000
+    ) {
+      appLock.lock();
+    }
+  }, 15000);
+  idleTimer.unref();
+  powerMonitor.on('suspend', () => {
+    if (appLock.status().enabled) appLock.lock();
+  });
   createWindow();
 }
 
@@ -267,6 +302,7 @@ function closeServerBeforeQuit(event) {
 
 function stopServer() {
   if (!shutdownPromise) {
+    clearInterval(idleTimer);
     const closing = serverHandle ? serverHandle.close() : Promise.resolve();
     shutdownPromise = closing
       .catch((error) => {
@@ -284,6 +320,37 @@ function stopServer() {
  * validates too, but the main process is the trust boundary.
  */
 function registerIpcHandlers() {
+  ipcMain.on('gold:activity', (event) => {
+    try {
+      assertTrustedSender(event);
+      lastActivity = Date.now();
+    } catch {
+      // Ignore activity from untrusted or locked frames.
+    }
+  });
+  ipcMain.handle('gold:lock-status', (event) => {
+    assertTrustedSender(event, true);
+    return appLock.status();
+  });
+  ipcMain.handle('gold:unlock', (event, passphrase) => {
+    assertTrustedSender(event, true);
+    return appLock.unlock(passphrase);
+  });
+  ipcMain.handle('gold:lock', (event) => {
+    assertTrustedSender(event);
+    return appLock.lock();
+  });
+  ipcMain.handle('gold:configure-lock', (event, options) => {
+    assertTrustedSender(event);
+    if (!isPlainObject(options)) throw new TypeError('Expected lock settings.');
+    const state = appLock.configure(options);
+    lastActivity = Date.now();
+    return state;
+  });
+  ipcMain.handle('gold:disable-lock', (event, passphrase) => {
+    assertTrustedSender(event);
+    return appLock.disable(passphrase);
+  });
   ipcMain.handle('gold:server-info', (event) => {
     assertTrustedSender(event);
     return {
@@ -308,6 +375,7 @@ function registerIpcHandlers() {
     if (result.canceled || !result.filePath) {
       return { canceled: true, path: null };
     }
+    assertTrustedSender(event);
     await writeFile(result.filePath, content, 'utf8');
     return { canceled: false, path: result.filePath };
   });
@@ -330,10 +398,12 @@ function registerIpcHandlers() {
     if (!owner) {
       throw new Error('The requesting window is no longer available.');
     }
+    assertTrustedSender(event);
     const pdf = await owner.webContents.printToPDF({
       printBackground: true,
       landscape: true,
     });
+    assertTrustedSender(event);
     await writeFile(result.filePath, pdf);
     return { canceled: false, path: result.filePath };
   });
@@ -353,6 +423,7 @@ function registerIpcHandlers() {
     if (result.canceled || result.filePaths.length === 0) {
       return { canceled: true, path: null, content: null };
     }
+    assertTrustedSender(event);
     const filePath = result.filePaths[0];
     const info = await stat(filePath);
     if (!info.isFile()) {
@@ -362,6 +433,7 @@ function registerIpcHandlers() {
       throw new RangeError('File exceeds the 20 MB limit.');
     }
     const content = await readFile(filePath, 'utf8');
+    assertTrustedSender(event);
     return { canceled: false, path: filePath, content };
   });
 
@@ -386,12 +458,20 @@ function registerIpcHandlers() {
   });
 }
 
-function assertTrustedSender(event) {
+function assertTrustedSender(event, allowLocked = false) {
   const frame = event.senderFrame;
   const url = frame ? frame.url : '';
   if (!isTrustedSender(url, { devUrl })) {
     throw new Error('The sender frame does not belong to the application.');
   }
+  if (
+    !mainWindow ||
+    event.sender !== mainWindow.webContents ||
+    frame !== mainWindow.webContents.mainFrame
+  ) {
+    throw new Error('Only the main application frame may use this bridge.');
+  }
+  if (!allowLocked && appLock?.locked) throw new Error('Gold is locked.');
 }
 
 function isPlainObject(value) {

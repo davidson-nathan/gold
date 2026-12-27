@@ -7,6 +7,7 @@ import {
 } from './credit.js';
 import { monthOf, monthRange } from './dates.js';
 import { expand, toTransaction } from './recurring.js';
+import { categoryParts } from './transaction-categories.js';
 
 const NON_POSTING = new Set(['cancelled', 'void']);
 
@@ -62,27 +63,29 @@ function actualMovements(data, accountId, { start, end }, cutoff = end) {
       continue;
     }
     if (tx.accountId === accountId && tx.kind === 'expense') {
-      const categoryId = tx.categoryId ?? null;
-      const category = categories.get(categoryId);
-      const entry = breakdown.get(categoryId) ?? {
-        categoryId,
-        name: category?.name ?? 'Uncategorized',
-        amountMinor: 0,
-        essential: category?.essential === true,
-      };
-      entry.amountMinor += tx.amount;
-      breakdown.set(categoryId, entry);
-      if (!entry.essential) {
-        purchases.push({
-          transactionId: tx.id,
-          date: tx.date,
-          payee: tx.payee,
+      for (const part of categoryParts(tx)) {
+        const categoryId = part.categoryId;
+        const category = categories.get(categoryId);
+        const entry = breakdown.get(categoryId) ?? {
           categoryId,
-          categoryName: entry.name,
-          amountMinor: tx.amount,
-          currency: data.accounts?.find((item) => item.id === accountId)
-            ?.currency,
-        });
+          name: category?.name ?? 'Uncategorized',
+          amountMinor: 0,
+          essential: category?.essential === true,
+        };
+        entry.amountMinor += part.amount;
+        breakdown.set(categoryId, entry);
+        if (!entry.essential) {
+          purchases.push({
+            transactionId: tx.id,
+            date: tx.date,
+            payee: tx.payee,
+            categoryId,
+            categoryName: entry.name,
+            amountMinor: part.amount,
+            currency: data.accounts?.find((item) => item.id === accountId)
+              ?.currency,
+          });
+        }
       }
       if (tx.status === 'cleared') {
         result.grossPurchasesMinor += tx.amount;

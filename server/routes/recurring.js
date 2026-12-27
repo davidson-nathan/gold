@@ -1,5 +1,10 @@
 import express from 'express';
 import {
+  confirmRecurringSuggestion,
+  dismissRecurringSuggestion,
+  listRecurringSuggestions,
+} from '../services/recurring-suggestions.js';
+import {
   applyAllocations,
   calendar,
   createRecurring,
@@ -17,6 +22,18 @@ import {
 /** Builds the router for the recurring rules resource and its actions. */
 export function createRecurringRouter({ store, now = () => new Date() }) {
   const router = express.Router();
+
+  router.get('/recurring/suggestions', (req, res) => {
+    res.json(listRecurringSuggestions({ store, now }));
+  });
+  router.post('/recurring/suggestions/dismiss', async (req, res) => {
+    res.json(await dismissRecurringSuggestion({ store, now }, req.body));
+  });
+  router.post('/recurring/suggestions/confirm', async (req, res) => {
+    res
+      .status(201)
+      .json(await confirmRecurringSuggestion({ store, now }, req.body));
+  });
 
   router.get('/recurring', (req, res) => {
     res.status(200).json(listRecurring({ store }, req.query));

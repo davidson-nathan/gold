@@ -1265,6 +1265,7 @@ export function createDemoData({
     accounts,
     transactions,
     recurring,
+    recurringDismissals: [],
     budgets,
     cardReductionPlans: [],
     debtGoals: [],

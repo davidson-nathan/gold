@@ -6,6 +6,7 @@ import BookSwitcher from '../components/books/BookSwitcher.vue';
 import RemindersMenu from '../components/shell/RemindersMenu.vue';
 import { navItems } from '../nav.js';
 import { useTheme } from '../composables/useTheme.js';
+import { useAppStore } from '../stores/app.js';
 
 /** localStorage key holding whether the sidebar is collapsed to its rail. */
 const COLLAPSE_KEY = 'gold.sidebar.collapsed';
@@ -19,6 +20,10 @@ const THEME_ICONS = Object.freeze({
 });
 
 const route = useRoute();
+const app = useAppStore();
+async function lockGold() {
+  await window.gold.lock();
+}
 const { theme, cycle } = useTheme();
 
 function readCollapsed() {
@@ -145,6 +150,16 @@ function toggleCollapsed() {
       <header class="shell-topbar">
         <h1 class="shell-title">{{ title }}</h1>
         <div class="shell-actions">
+          <button
+            v-if="app.lockState?.enabled"
+            type="button"
+            class="shell-theme"
+            aria-label="Lock Gold"
+            title="Lock Gold"
+            @click="lockGold"
+          >
+            <Icon name="lock" :size="20" />
+          </button>
           <RemindersMenu />
           <button
             type="button"

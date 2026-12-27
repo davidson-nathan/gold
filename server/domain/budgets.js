@@ -6,6 +6,7 @@ import {
   today as todayOf,
 } from './dates.js';
 import { convertHistoricalMinor, toBase } from './money.js';
+import { convertedCategoryParts } from './transaction-categories.js';
 
 /**
  * Statuses that do not move money, mirroring the ledger rules: only cleared
@@ -80,22 +81,22 @@ export function spentForScope(
     if (transaction.date < start || transaction.date > end) {
       continue;
     }
-    if (!matchesScope(transaction, scopeType, scopeId, categories)) {
-      continue;
-    }
     const accountCurrency =
       accounts.get(transaction.accountId)?.currency ?? transaction.currency;
-    total += convertHistoricalMinor(
-      transaction.amount,
-      accountCurrency,
-      currency,
-      {
-        date: transaction.date,
-        observations: store.fxObservations ?? [],
-        fxRates,
-        override: transaction.fxOverride,
-      },
-    ).minor;
+    const parts = convertedCategoryParts(
+      transaction,
+      (part) =>
+        convertHistoricalMinor(part.amount, accountCurrency, currency, {
+          date: transaction.date,
+          observations: store.fxObservations ?? [],
+          fxRates,
+          override: transaction.fxOverride,
+        }).minor,
+    );
+    for (const part of parts) {
+      if (matchesScope(part, scopeType, scopeId, categories))
+        total += part.amount;
+    }
   }
   return total;
 }

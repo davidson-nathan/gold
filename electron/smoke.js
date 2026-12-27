@@ -2341,13 +2341,14 @@ async function executeChecks({
       throw new SmokeFailure('the welcome dialog is missing in a fresh run');
     }
     if (
-      welcome.options.length !== 2 ||
+      welcome.options.length !== 3 ||
       welcome.options[0] !== 'USD ($)' ||
-      welcome.options[1] !== 'BRL (R$)'
+      welcome.options[1] !== 'BRL (R$)' ||
+      welcome.options[2] !== 'JPY (¥)'
     ) {
       throw new SmokeFailure(
         `the welcome currency select offers ${JSON.stringify(welcome.options)} ` +
-          'instead of USD ($) and BRL (R$)',
+          'instead of USD ($), BRL (R$) and JPY (¥)',
       );
     }
     if (!welcome.samples) {

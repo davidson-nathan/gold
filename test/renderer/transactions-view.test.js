@@ -250,6 +250,38 @@ describe('TransactionDrawer', () => {
     return { promise, resolve };
   }
 
+  it('validates split amounts and converts a split back to one category', async () => {
+    const wrapper = mount(TransactionDrawer, {
+      props: {
+        open: true,
+        accountsByType,
+        categories,
+        transaction: makeItem({
+          categoryId: null,
+          amount: 5000,
+          categoryAllocations: [
+            { categoryId: 'category-food', amount: 3000 },
+            { categoryId: 'category-home', amount: 1000 },
+          ],
+        }),
+      },
+    });
+    await wrapper.get('[data-form="transaction"]').trigger('submit');
+    expect(api.transactions.update).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('positive amounts');
+    await wrapper.get('input[type="checkbox"]').setValue(false);
+    await wrapper.get('[data-form="transaction"]').trigger('submit');
+    await flushPromises();
+    expect(api.transactions.update).toHaveBeenCalledWith(
+      'tx-1',
+      expect.objectContaining({
+        categoryId: 'category-food',
+        categoryAllocations: null,
+      }),
+    );
+    wrapper.unmount();
+  });
+
   it('previews and saves an explicit exchange rate in the selected direction', async () => {
     vi.useFakeTimers();
     api.reference.previewTransactionFx.mockResolvedValue({

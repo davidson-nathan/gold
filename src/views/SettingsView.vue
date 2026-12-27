@@ -11,6 +11,7 @@ import GeneralSettings from '../components/settings/GeneralSettings.vue';
 import IndexDataSettings from '../components/settings/IndexDataSettings.vue';
 import Icon from '../components/ui/Icon.vue';
 import SampleDataPanel from '../components/settings/SampleDataPanel.vue';
+import AppLockSettings from '../components/settings/AppLockSettings.vue';
 
 /**
  * One entry of the section menu.
@@ -97,6 +98,7 @@ function setSection(id) {
       <div class="settings-content">
         <div v-show="section === 'general'" class="settings-pane">
           <GeneralSettings />
+          <AppLockSettings v-if="app.lockState" />
         </div>
         <div v-show="section === 'appearance'" class="settings-pane">
           <AppearanceSettings />

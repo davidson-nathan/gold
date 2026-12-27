@@ -64,7 +64,11 @@ function countWhere(items, predicate) {
  * carry the id as `categoryId`.
  */
 function assignedReferences(store, categoryId) {
-  const assigned = (record) => record.categoryId === categoryId;
+  const assigned = (record) =>
+    record.categoryId === categoryId ||
+    (record.categoryAllocations ?? []).some(
+      (part) => part.categoryId === categoryId,
+    );
   return {
     transactions: countWhere(store.transactions, assigned),
     budgets: countWhere(

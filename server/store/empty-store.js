@@ -36,6 +36,7 @@ export function createEmptyStore() {
     },
     transactions: [],
     recurring: [],
+    recurringDismissals: [],
     budgets: [],
     categoryRules: [],
     goals: [],

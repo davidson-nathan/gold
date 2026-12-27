@@ -72,6 +72,35 @@ function validateOpenFile(options) {
 }
 
 contextBridge.exposeInMainWorld('gold', {
+  lockStatus: () => ipcRenderer.invoke('gold:lock-status'),
+  activity: () => ipcRenderer.send('gold:activity'),
+  unlock: (passphrase) => {
+    assertString(passphrase, 'passphrase', 1024);
+    return ipcRenderer.invoke('gold:unlock', passphrase);
+  },
+  lock: () => ipcRenderer.invoke('gold:lock'),
+  configureLock: (options) => {
+    if (!isPlainObject(options)) throw new TypeError('Expected lock settings.');
+    if (options.passphrase !== undefined)
+      assertString(options.passphrase, 'passphrase', 1024);
+    if (options.currentPassphrase !== undefined)
+      assertString(options.currentPassphrase, 'currentPassphrase', 1024);
+    if (
+      !Number.isInteger(options.idleMinutes) ||
+      options.idleMinutes < 0 ||
+      options.idleMinutes > 60
+    )
+      throw new RangeError('Invalid timeout.');
+    return ipcRenderer.invoke('gold:configure-lock', {
+      passphrase: options.passphrase,
+      currentPassphrase: options.currentPassphrase,
+      idleMinutes: options.idleMinutes,
+    });
+  },
+  disableLock: (passphrase) => {
+    assertString(passphrase, 'passphrase', 1024);
+    return ipcRenderer.invoke('gold:disable-lock', passphrase);
+  },
   platform: process.platform,
   serverInfo: () => ipcRenderer.invoke('gold:server-info'),
   saveFile: (options) =>

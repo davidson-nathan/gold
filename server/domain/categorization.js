@@ -22,7 +22,8 @@ export function suggestCategory(store, { payee, kind }) {
       transaction.kind !== kind ||
       foldPayee(transaction.payee) !== foldedPayee ||
       transaction.status === 'pending' ||
-      transaction.categoryId === null
+      transaction.categoryId == null ||
+      transaction.categoryAllocations?.length
     ) {
       continue;
     }

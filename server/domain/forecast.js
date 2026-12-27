@@ -3,6 +3,7 @@ import { evaluateBudgets } from './budgets.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
 import { historicalConverter } from './money.js';
 import { expand } from './recurring.js';
+import { convertedCategoryParts } from './transaction-categories.js';
 
 const NON_POSTING_STATUSES = new Set(['pending', 'cancelled', 'void']);
 
@@ -72,17 +73,19 @@ function scopeRunRate(store, month, today, daysLeft, item, categories, fx) {
   }
 
   const spent = postedExpenses(store, start, today < end ? today : end)
-    .filter(
-      (transaction) =>
-        transaction.recurringId == null &&
-        monthScopeMatch(
-          transaction.categoryId,
-          item.scopeType,
-          item.scopeId,
-          categories,
-        ),
+    .filter((transaction) => transaction.recurringId == null)
+    .flatMap((transaction) =>
+      convertedCategoryParts(transaction, (part) => fx.transaction(part)),
     )
-    .reduce((sum, transaction) => sum + fx.transaction(transaction), 0);
+    .filter((part) =>
+      monthScopeMatch(
+        part.categoryId,
+        item.scopeType,
+        item.scopeId,
+        categories,
+      ),
+    )
+    .reduce((sum, part) => sum + part.amount, 0);
   return spent === 0
     ? 0
     : Math.round((spent * daysLeft) / Math.max(1, elapsedDays));

@@ -388,6 +388,7 @@ describe('demo profiles', () => {
         ...entry,
       })),
       debtGoals: [],
+      recurringDismissals: [],
       planSettings: createEmptyStore().planSettings,
     });
   });

@@ -39,7 +39,14 @@ export function transactionsCsv(store, query = {}, now = () => new Date()) {
       transaction.kind,
       transaction.payee,
       transaction.accountName,
-      transaction.categoryName,
+      transaction.categoryBreakdown?.length
+        ? transaction.categoryBreakdown
+            .map(
+              (part) =>
+                `${part.name}: ${fromMinor(part.amount, transaction.currency)}`,
+            )
+            .join(' | ')
+        : transaction.categoryName,
       fromMinor(transaction.amount, transaction.currency),
       transaction.currency,
       transaction.status,

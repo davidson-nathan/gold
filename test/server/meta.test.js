@@ -204,7 +204,7 @@ describe('meta API startup', () => {
 
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, {
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: NOW().toISOString(),
       data: createEmptyStore(),
     });
@@ -938,7 +938,7 @@ describe('export and import', () => {
   it('exports the schema version, timestamp and complete data', async () => {
     assert.equal(exported.status, 200);
     assert.deepEqual(exported.body, {
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: NOW().toISOString(),
       data: {
         ...demoData(),
@@ -962,6 +962,7 @@ describe('export and import', () => {
       cardReductionPlans: exported.body.data.cardReductionPlans.length,
       transactions: exported.body.data.transactions.length,
       recurring: exported.body.data.recurring.length,
+      recurringDismissals: exported.body.data.recurringDismissals.length,
       budgets: exported.body.data.budgets.length,
       goals: exported.body.data.goals.length,
       debtGoals: exported.body.data.debtGoals.length,
@@ -991,7 +992,7 @@ describe('export and import', () => {
     const before = backupFiles(server.dataDir);
     const result = await server.api('/api/import', {
       method: 'POST',
-      body: { schemaVersion: 5, data: exported.body.data },
+      body: { schemaVersion: 6, data: exported.body.data },
     });
 
     assert.equal(result.status, 422);

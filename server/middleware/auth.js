@@ -29,7 +29,8 @@ export function tokensMatch(provided, expected) {
 export function createAuthMiddleware({ token } = {}) {
   return function authMiddleware(req, res, next) {
     const provided = parseBearerToken(req.get('authorization'));
-    if (!tokensMatch(provided, token)) {
+    const expected = typeof token === 'function' ? token() : token;
+    if (!tokensMatch(provided, expected)) {
       res.set('WWW-Authenticate', 'Bearer');
       next(unauthorized());
       return;

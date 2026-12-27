@@ -29,6 +29,12 @@ const emit = defineEmits(['edit', 'duplicate', 'toggle-status', 'delete']);
 const { money, signed } = useMoney();
 const { formatDate } = useDate();
 
+function breakdownText(item) {
+  return (item.categoryBreakdown ?? [])
+    .map((part) => `${part.name}: ${money(part.amount, item.currency)}`)
+    .join(', ');
+}
+
 /**
  * @param {object} item transaction list item
  * @returns {string} the signed amount in its own currency
@@ -145,7 +151,15 @@ function onMenu(item, action) {
               "
             >
               <Icon :name="item.categoryIcon || 'tag'" :size="16" />
-              <span class="category-name">{{ item.categoryName }}</span>
+              <span
+                class="category-name"
+                :title="breakdownText(item) || undefined"
+              >
+                {{ item.categoryName }}
+                <small v-if="item.categoryBreakdown?.length"
+                  >({{ breakdownText(item) }})</small
+                >
+              </span>
             </span>
             <span v-else class="muted">Uncategorized</span>
           </td>

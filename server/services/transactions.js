@@ -7,6 +7,7 @@ import {
   validateTransaction,
 } from '../store/schema.js';
 import { isValidDate, validate } from '../validation.js';
+import { categoryParts } from '../domain/transaction-categories.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
@@ -30,6 +31,7 @@ const CREATE_SCHEMA = Object.freeze({
   toAccountId: { ...TRANSACTION_SCHEMA.toAccountId, required: false },
   toAmount: { ...TRANSACTION_SCHEMA.toAmount, required: false },
   categoryId: { ...TRANSACTION_SCHEMA.categoryId, required: false },
+  categoryAllocations: TRANSACTION_SCHEMA.categoryAllocations,
   payee: TRANSACTION_SCHEMA.payee,
   note: TRANSACTION_SCHEMA.note,
   status: { ...TRANSACTION_SCHEMA.status, required: false },
@@ -46,6 +48,7 @@ const UPDATE_SCHEMA = Object.freeze({
   toAccountId: { ...TRANSACTION_SCHEMA.toAccountId, required: false },
   toAmount: { ...TRANSACTION_SCHEMA.toAmount, required: false },
   categoryId: { ...TRANSACTION_SCHEMA.categoryId, required: false },
+  categoryAllocations: TRANSACTION_SCHEMA.categoryAllocations,
   payee: { ...TRANSACTION_SCHEMA.payee, required: false },
   note: TRANSACTION_SCHEMA.note,
   status: { ...TRANSACTION_SCHEMA.status, required: false },
@@ -189,7 +192,15 @@ function toItem(transaction, context, data) {
     ...structuredClone(transaction),
     accountName: account?.name ?? null,
     toAccountName: target?.name ?? null,
-    categoryName: category?.name ?? null,
+    categoryName: transaction.categoryAllocations?.length
+      ? 'Split categories'
+      : (category?.name ?? null),
+    categoryBreakdown:
+      transaction.categoryAllocations?.map((part) => ({
+        ...part,
+        name:
+          context.categories.get(part.categoryId)?.name ?? 'Unknown category',
+      })) ?? [],
     categoryColor: category?.color ?? null,
     categoryIcon: category?.icon ?? null,
     amountBase: converted.minor,
@@ -293,7 +304,12 @@ function matchesFilters(transaction, filters, context, data) {
   ) {
     return false;
   }
-  if (filters.categoryId && transaction.categoryId !== filters.categoryId) {
+  if (
+    filters.categoryId &&
+    !categoryParts(transaction).some(
+      (part) => part.categoryId === filters.categoryId,
+    )
+  ) {
     return false;
   }
   if (filters.kind && transaction.kind !== filters.kind) {
@@ -474,6 +490,9 @@ export async function createTransaction(
       toAmount: null,
       toCurrency: null,
       categoryId: input.categoryId ?? null,
+      ...(input.categoryAllocations
+        ? { categoryAllocations: input.categoryAllocations }
+        : {}),
       payee: input.payee,
       note: input.note ?? null,
       status: input.status ?? 'cleared',
@@ -506,6 +525,8 @@ export async function createTransaction(
       if (record.categoryId !== null) {
         checkCategory(draft, record.categoryId, record.kind);
       }
+      for (const part of record.categoryAllocations ?? [])
+        checkCategory(draft, part.categoryId, record.kind);
     }
 
     created = validateTransaction(record, draft.accounts);
@@ -545,6 +566,22 @@ export async function updateTransaction(
       ...changes,
       updatedAt: timestamp,
     };
+    if (changes.categoryAllocations) {
+      if (changes.categoryId != null) {
+        throw fieldError(
+          'Transaction is not valid.',
+          'categoryAllocations',
+          'Choose either a single category or split allocations.',
+        );
+      }
+      next.categoryId = null;
+    } else if (
+      changes.categoryId != null ||
+      changes.categoryAllocations === null ||
+      next.kind === 'transfer'
+    ) {
+      delete next.categoryAllocations;
+    }
 
     if (next.kind === 'transfer') {
       if (changes.categoryId !== undefined && changes.categoryId !== null) {
@@ -584,6 +621,8 @@ export async function updateTransaction(
       if (next.categoryId !== null) {
         checkCategory(draft, next.categoryId, next.kind);
       }
+      for (const part of next.categoryAllocations ?? [])
+        checkCategory(draft, part.categoryId, next.kind);
     }
 
     updated = validateTransaction(next, draft.accounts);

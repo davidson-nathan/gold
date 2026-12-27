@@ -16,7 +16,9 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   drawer suggests a category from a saved payee rule or the most used category, with an
   "Always use this category for <payee>" toggle to pin or replace the rule. Income and expense
   entries carry an optional payment method (debit card, direct debit, cash, credit, other, or
-  none) that the ledger can filter by; transfers have no payment method.
+  none) that the ledger can filter by; transfers have no payment method. Income and expenses
+  can be split across categories using exact minor-unit amounts. Balances still move once
+  per transaction, and category reports and budgets use the allocated amounts.
 - **Accounts**: checking, savings, cash, credit, investment, loan and other accounts, each with
   its own currency; native balances with base-currency equivalents; account detail view.
 - **Cards**: credit card utilization, statements, due dates, minimum payment and payment
@@ -57,7 +59,8 @@ Prices and exchange rates are entered manually; Gold does not access the interne
   liquid balance; in-app bill reminders within each rule's reminder days, in the shell bell menu
   and as a dashboard snapshot.
 - **Bills and subscriptions**: upcoming bills, subscription costs, bill estimates; pause,
-  resume, skip, edit and delete.
+  resume, skip, edit and delete. Review suggestions from cleared expense history before
+  creating a rule. Dismissed suggestions return when their evidence changes.
 - **Reports**: cash flow, spending, income and net worth reports, Performance and Forecast
   tabs, plus insights and a financial health score.
 - **Books**: separate ledgers, each with its own accounts, transactions and settings; create an
@@ -321,6 +324,23 @@ Gold runs fully offline. It makes no outbound network requests at runtime: there
 no update check, and no price or rate provider. The renderer can reach only the application and
 its loopback API; permission requests, pop-up windows, and navigation away from the app are
 denied. In development, the local Vite server is allowed as well.
+
+### Optional app lock
+
+Enable the device-wide lock in Settings > General. Choose a passphrase of at least eight
+characters and an inactivity timeout, or use the lock button in the header. Gold locks on
+restart and on system suspend when enabled. The lock uses a salted scrypt verifier and
+throttles repeated failed attempts during the running session. Unlocking requires the
+passphrase and does not rely on an OS keychain.
+
+The lock protects casual access to the open application. SQLite books, backups and exports
+remain readable to anyone with filesystem access. Requests already authorized when locking
+may finish, and committed changes remain saved. Switching books does not unlock Gold.
+Keep the passphrase in a safe place. Gold has no passphrase recovery or bypass. If it is lost,
+close Gold and preserve a copy of the entire application data directory before manually
+resetting the device profile. The lock configuration is `data/app-lock.json` in Gold's
+application data directory. Removing that file manually disables the lock for that profile
+on the next launch. This requires filesystem access and should only be done by the owner.
 
 ## Sample books
 

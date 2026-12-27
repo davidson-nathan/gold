@@ -10,6 +10,7 @@ import {
 import { savedForGoal, savingsSchedule } from './goals.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
 import { convertMinor } from './money.js';
+import { convertedCategoryParts } from './transaction-categories.js';
 
 function convert(amount, from, to, rates) {
   try {
@@ -184,31 +185,43 @@ export function monthlyPlan(data, settings, now, overrides = {}) {
           transaction.date > today
         )
           continue;
-        const category = categories.get(transaction.categoryId);
-        if (
-          budget.scopeType === 'category' &&
-          transaction.categoryId !== budget.scopeId
-        )
-          continue;
-        if (budget.scopeType === 'group' && category?.group !== budget.scopeId)
-          continue;
-        const amount = convert(
-          transaction.amount,
-          transaction.currency,
-          budget.currency,
-          rates,
+        const convertible =
+          convert(
+            transaction.amount,
+            transaction.currency,
+            budget.currency,
+            rates,
+          ) !== null;
+        const parts = convertedCategoryParts(
+          transaction,
+          (part) =>
+            convert(part.amount, part.currency, budget.currency, rates) ?? 0,
         );
-        if (amount === null)
-          return {
-            ...budget,
-            name:
-              budget.scopeType === 'category'
-                ? (categories.get(budget.scopeId)?.name ?? 'Category')
-                : (budget.scopeId ?? 'Total'),
-            spent: null,
-            remaining: null,
-          };
-        spent += amount;
+        for (const part of parts) {
+          const category = categories.get(part.categoryId);
+          if (
+            budget.scopeType === 'category' &&
+            part.categoryId !== budget.scopeId
+          )
+            continue;
+          if (
+            budget.scopeType === 'group' &&
+            category?.group !== budget.scopeId
+          )
+            continue;
+          const amount = part.amount;
+          if (!convertible)
+            return {
+              ...budget,
+              name:
+                budget.scopeType === 'category'
+                  ? (categories.get(budget.scopeId)?.name ?? 'Category')
+                  : (budget.scopeId ?? 'Total'),
+              spent: null,
+              remaining: null,
+            };
+          spent += amount;
+        }
       }
       return {
         ...budget,

@@ -41,6 +41,7 @@ export const STORE_COLLECTIONS = Object.freeze([
   'planSettings',
   'transactions',
   'recurring',
+  'recurringDismissals',
   'budgets',
   'categoryRules',
   'goals',
@@ -63,6 +64,7 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'debtGoals',
   'transactions',
   'recurring',
+  'recurringDismissals',
   'budgets',
   'categoryRules',
   'goals',
@@ -257,6 +259,19 @@ export const TRANSACTION_SCHEMA = {
   toAmount: { type: 'number', int: true, min: 1, nullable: true },
   toCurrency: { type: 'currency', nullable: true },
   categoryId: { type: 'uuid', nullable: true },
+  categoryAllocations: {
+    type: 'array',
+    nullable: true,
+    minItems: 2,
+    maxItems: 20,
+    items: {
+      type: 'object',
+      schema: {
+        categoryId: rules.uuid(),
+        amount: rules.money({ min: 1 }),
+      },
+    },
+  },
   payee: rules.text(80),
   note: optionalText(500),
   status: { type: 'string', required: true, enum: ['cleared', 'pending'] },
@@ -926,6 +941,28 @@ function validatePaymentMethod(method, kind, account) {
 
 export function validateTransaction(value, accounts) {
   const transaction = validate(value, TRANSACTION_SCHEMA);
+  const parts = transaction.categoryAllocations;
+  if (parts) {
+    if (transaction.kind === 'transfer' || transaction.categoryId != null) {
+      throw entityError(
+        'categoryAllocations',
+        'Split transactions cannot have a single category or be transfers.',
+      );
+    }
+    if (new Set(parts.map((part) => part.categoryId)).size !== parts.length) {
+      throw entityError(
+        'categoryAllocations',
+        'Choose each category only once.',
+      );
+    }
+    const total = parts.reduce((sum, part) => sum + part.amount, 0);
+    if (!Number.isSafeInteger(total) || total !== transaction.amount) {
+      throw entityError(
+        'categoryAllocations',
+        'Split amounts must equal the transaction amount.',
+      );
+    }
+  }
   const account = accounts?.find((item) => item.id === transaction.accountId);
   validatePaymentMethod(transaction.paymentMethod, transaction.kind, account);
   if (
@@ -965,7 +1002,7 @@ export function validateTransaction(value, accounts) {
     return transaction;
   }
 
-  if (transaction.categoryId === undefined || transaction.categoryId === null) {
+  if (transaction.categoryId == null && !parts) {
     throw entityError(
       'categoryId',
       'Field is required for income and expense transactions.',
@@ -1190,6 +1227,20 @@ export function validateSampleBatch(value) {
 }
 
 const ENTITY_VALIDATORS = {
+  recurringDismissals: (value) =>
+    validate(value, {
+      id: rules.uuid(),
+      suggestionKey: {
+        type: 'string',
+        required: true,
+        check: (v) => /^[0-9a-f]{64}$/.test(v),
+      },
+      fingerprint: {
+        type: 'string',
+        required: true,
+        check: (v) => /^[0-9a-f]{64}$/.test(v),
+      },
+    }),
   categories: validateCategory,
   accounts: validateAccount,
   cardReductionPlans: validateCardReductionPlan,
@@ -1343,17 +1394,22 @@ function checkReferences(store, details) {
       return;
     }
 
-    const category = categories.get(transaction.categoryId);
-    if (!category) {
-      details.push({
-        field: `${path}.categoryId`,
-        message: 'Category does not exist.',
-      });
-    } else if (category.kind !== transaction.kind) {
-      details.push({
-        field: `${path}.categoryId`,
-        message: `Expected a ${transaction.kind} category.`,
-      });
+    const references = transaction.categoryAllocations
+      ? transaction.categoryAllocations.map((part, i) => [
+          part.categoryId,
+          `categoryAllocations[${i}].categoryId`,
+        ])
+      : [[transaction.categoryId, 'categoryId']];
+    for (const [id, field] of references) {
+      const category = categories.get(id);
+      if (!category || category.kind !== transaction.kind) {
+        details.push({
+          field: `${path}.${field}`,
+          message: category
+            ? `Expected a ${transaction.kind} category.`
+            : 'Category does not exist.',
+        });
+      }
     }
   });
 

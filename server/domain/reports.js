@@ -9,6 +9,7 @@ import {
 import { priceAt, quantityAt } from './investments.js';
 import { netWorthParts } from './ledger.js';
 import { historicalConverter, mulRound } from './money.js';
+import { convertedCategoryParts } from './transaction-categories.js';
 
 /**
  * Read-only report computations over a store snapshot.
@@ -195,11 +196,11 @@ export function spendingReport(
     } else {
       continue;
     }
-    const amount = fx.transaction(
-      transaction,
-      transactionCurrency(accounts, transaction),
-    );
-    addSpending(target, spendingKey(transaction, groupBy, categories), amount);
+    for (const part of convertedCategoryParts(transaction, (value) =>
+      fx.transaction(value, transactionCurrency(accounts, value)),
+    )) {
+      addSpending(target, spendingKey(part, groupBy, categories), part.amount);
+    }
   }
 
   const total = [...current.values()].reduce(
@@ -278,25 +279,26 @@ export function spendingTrendReport(
     if (!wanted.has(month)) {
       continue;
     }
-    const category = categories.get(transaction.categoryId);
-    const id = transaction.categoryId ?? UNCATEGORIZED;
-    let entry = entries.get(id);
-    if (!entry) {
-      entry = {
-        categoryId: id,
-        name: category?.name ?? UNCATEGORIZED,
-        group: category?.group ?? null,
-        total: 0,
-        byMonth: new Map(),
-      };
-      entries.set(id, entry);
+    for (const part of convertedCategoryParts(transaction, (value) =>
+      fx.transaction(value, transactionCurrency(accounts, value)),
+    )) {
+      const category = categories.get(part.categoryId);
+      const id = part.categoryId ?? UNCATEGORIZED;
+      let entry = entries.get(id);
+      if (!entry) {
+        entry = {
+          categoryId: id,
+          name: category?.name ?? UNCATEGORIZED,
+          group: category?.group ?? null,
+          total: 0,
+          byMonth: new Map(),
+        };
+        entries.set(id, entry);
+      }
+      const amount = part.amount;
+      entry.total += amount;
+      entry.byMonth.set(month, (entry.byMonth.get(month) ?? 0) + amount);
     }
-    const amount = fx.transaction(
-      transaction,
-      transactionCurrency(accounts, transaction),
-    );
-    entry.total += amount;
-    entry.byMonth.set(month, (entry.byMonth.get(month) ?? 0) + amount);
   }
 
   const series = [...entries.values()]
@@ -353,12 +355,13 @@ export function incomeReport(store, { months = 12, now, settings } = {}) {
     if (!bucket) {
       continue;
     }
-    const amount = fx.transaction(
-      transaction,
-      transactionCurrency(accounts, transaction),
-    );
-    const id = transaction.categoryId ?? UNCATEGORIZED;
-    bucket.set(id, (bucket.get(id) ?? 0) + amount);
+    for (const part of convertedCategoryParts(transaction, (value) =>
+      fx.transaction(value, transactionCurrency(accounts, value)),
+    )) {
+      const amount = part.amount;
+      const id = part.categoryId ?? UNCATEGORIZED;
+      bucket.set(id, (bucket.get(id) ?? 0) + amount);
+    }
   }
 
   const allItems = monthList.map((month) => {

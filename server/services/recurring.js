@@ -509,12 +509,16 @@ export function getRecurring({ store }, id) {
  * from `startDate`, and the initial amount history records the starting
  * amount.
  */
-export async function createRecurring({ store, now = () => new Date() }, body) {
+export async function createRecurring(
+  { store, now = () => new Date(), beforeCreate },
+  body,
+) {
   const input = validate(body ?? {}, CREATE_SCHEMA);
   const timestamp = now().toISOString();
   let created;
 
   await store.update((draft) => {
+    beforeCreate?.(draft);
     const source = findAccount(draft, input.accountId, 'accountId');
     const startDate = input.startDate;
     const rule = {

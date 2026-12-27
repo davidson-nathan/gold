@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { loadServerInfo } from './api/client.js';
 import { useAppStore } from './stores/app.js';
 import { useBooksStore } from './stores/books.js';
@@ -12,6 +12,10 @@ import CommandPalette from './components/CommandPalette.vue';
 
 const store = useAppStore();
 const books = useBooksStore();
+const lockReady = ref(false);
+const passphrase = ref('');
+const unlockError = ref('');
+const unlocking = ref(false);
 
 const status = computed(() => {
   if (store.ready) {
@@ -39,6 +43,12 @@ async function start() {
   store.ready = false;
   store.error = null;
   try {
+    const bridge = globalThis.window?.gold;
+    if (typeof bridge?.lockStatus === 'function') {
+      store.lockState = await bridge.lockStatus();
+    }
+    lockReady.value = true;
+    if (store.lockState?.locked) return;
     store.serverInfo = await loadServerInfo();
     await books.load();
     if (books.activeId !== null) {
@@ -51,8 +61,39 @@ async function start() {
   }
 }
 
+async function unlock() {
+  if (unlocking.value) return;
+  unlocking.value = true;
+  unlockError.value = '';
+  try {
+    store.lockState = await window.gold.unlock(passphrase.value);
+    passphrase.value = '';
+    if (!store.lockState.locked) await start();
+  } catch (error) {
+    unlockError.value = error.message;
+    passphrase.value = '';
+  } finally {
+    unlocking.value = false;
+  }
+}
+
+let lastActivitySent = 0;
+function reportActivity() {
+  if (Date.now() - lastActivitySent < 15000) return;
+  lastActivitySent = Date.now();
+  globalThis.window?.gold?.activity?.();
+}
+
 onMounted(() => {
+  window.addEventListener('pointermove', reportActivity);
+  window.addEventListener('pointerdown', reportActivity);
+  window.addEventListener('keydown', reportActivity);
   start();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('pointermove', reportActivity);
+  window.removeEventListener('pointerdown', reportActivity);
+  window.removeEventListener('keydown', reportActivity);
 });
 
 /**
@@ -71,7 +112,29 @@ function retry() {
     :data-status="status"
     :aria-busy="status === 'connecting' ? 'true' : 'false'"
   >
-    <template v-if="status === 'connected'">
+    <main v-if="lockReady && store.lockState?.locked" class="app-state">
+      <form class="app-state-card" @submit.prevent="unlock">
+        <h1 class="app-state-title">Gold is locked</h1>
+        <label for="unlock-passphrase">Passphrase</label>
+        <input
+          id="unlock-passphrase"
+          v-model="passphrase"
+          type="password"
+          autocomplete="current-password"
+          maxlength="1024"
+          required
+          autofocus
+        />
+        <p v-if="unlockError" role="alert">{{ unlockError }}</p>
+        <Button
+          type="submit"
+          variant="primary"
+          :disabled="unlocking"
+          label="Unlock"
+        />
+      </form>
+    </main>
+    <template v-else-if="status === 'connected'">
       <AppShell v-if="hasBook" />
       <BooksView v-else />
       <ToastHost />

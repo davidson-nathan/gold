@@ -27,6 +27,7 @@ const PREFILL_KEYS = Object.freeze([
   'prefillNote',
   'prefillStatus',
   'prefillTags',
+  'prefillAllocations',
 ]);
 const LIST_FILTER_KEYS = Object.freeze([
   'accountId',
@@ -120,6 +121,7 @@ const prefill = computed(() => ({
   note: queryText(route.query.prefillNote),
   status: queryText(route.query.prefillStatus),
   tags: queryText(route.query.prefillTags),
+  categoryAllocations: queryText(route.query.prefillAllocations),
 }));
 
 const rangeStart = computed(() =>
@@ -375,12 +377,16 @@ function duplicate(item) {
     kind: item.kind,
     account: item.accountId,
     toAccountId: item.toAccountId ?? '',
+    toAmount: item.toAmount ?? '',
     category: item.categoryId ?? '',
     amount: item.amount,
     prefillPayee: item.payee ?? '',
     prefillNote: item.note ?? '',
     prefillStatus: item.status,
     prefillTags: Array.isArray(item.tags) ? item.tags.join(', ') : '',
+    prefillAllocations: item.categoryAllocations?.length
+      ? JSON.stringify(item.categoryAllocations)
+      : '',
   });
 }
 

@@ -541,6 +541,7 @@ function createBuilder(today, seed) {
       accounts,
       transactions,
       recurring,
+      recurringDismissals: [],
       budgets,
       cardReductionPlans: [],
       debtGoals: [],

@@ -140,6 +140,11 @@ export const api = {
   },
 
   recurring: {
+    suggestions: () => read('/api/recurring/suggestions'),
+    dismissSuggestion: (body) =>
+      post('/api/recurring/suggestions/dismiss', body),
+    confirmSuggestion: (body) =>
+      post('/api/recurring/suggestions/confirm', body),
     list: (query) => readPage('/api/recurring', query),
     create: (body) => create('/api/recurring', body),
     get: (id) => read(`/api/recurring/${segment(id)}`),

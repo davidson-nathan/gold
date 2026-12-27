@@ -332,17 +332,17 @@ export function unusualSpendingRule(store, settings, now = new Date()) {
     if (
       transaction.kind !== 'expense' ||
       transaction.date < from ||
-      transaction.date > today ||
-      !categories.has(transaction.categoryId)
-    ) {
+      transaction.date > today
+    )
       continue;
+    for (const part of convertedCategoryParts(transaction, (value) =>
+      toBase(value.amount, value.currency, settings),
+    )) {
+      if (!categories.has(part.categoryId)) continue;
+      const values = grouped.get(part.categoryId) ?? [];
+      values.push({ transaction, amount: part.amount });
+      grouped.set(part.categoryId, values);
     }
-    const values = grouped.get(transaction.categoryId) ?? [];
-    values.push({
-      transaction,
-      amount: toBase(transaction.amount, transaction.currency, settings),
-    });
-    grouped.set(transaction.categoryId, values);
   }
 
   const results = [];
@@ -521,12 +521,12 @@ export function recommendationRule(store, settings, now = new Date()) {
     ) {
       continue;
     }
-    const key = `${transaction.categoryId ?? ''}|${monthOf(transaction.date)}`;
-    categoryTotals.set(
-      key,
-      (categoryTotals.get(key) ?? 0) +
-        toBase(transaction.amount, transaction.currency, settings),
-    );
+    for (const part of convertedCategoryParts(transaction, (value) =>
+      toBase(value.amount, value.currency, settings),
+    )) {
+      const key = `${part.categoryId ?? ''}|${monthOf(transaction.date)}`;
+      categoryTotals.set(key, (categoryTotals.get(key) ?? 0) + part.amount);
+    }
   }
   const categoryNames = new Map(
     (store.categories ?? []).map((category) => [category.id, category.name]),
@@ -623,3 +623,4 @@ export function runInsightRules(
   }
   return results.slice(0, Math.max(0, Math.trunc(limit)));
 }
+import { convertedCategoryParts } from './transaction-categories.js';

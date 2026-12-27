@@ -87,6 +87,25 @@ const form = reactive({
 });
 
 const errors = ref({});
+const split = ref(false);
+const parts = ref([]);
+const remaining = computed(
+  () =>
+    (form.amount ?? 0) -
+    parts.value.reduce((sum, part) => sum + (part.amount ?? 0), 0),
+);
+function toggleSplit() {
+  if (split.value) {
+    categorySearch.value = '';
+    parts.value = [
+      { categoryId: form.categoryId, amount: form.amount ?? null },
+      { categoryId: '', amount: null },
+    ];
+  } else {
+    form.categoryId = parts.value[0]?.categoryId ?? '';
+    parts.value = [];
+  }
+}
 const saving = ref(false);
 const payees = ref([]);
 const categorySearch = ref('');
@@ -191,7 +210,9 @@ const title = computed(() =>
 );
 const canSuggestCategory = computed(
   () =>
-    ['income', 'expense'].includes(form.kind) && form.payee.trim().length > 0,
+    !split.value &&
+    ['income', 'expense'].includes(form.kind) &&
+    form.payee.trim().length > 0,
 );
 const pinLabel = computed(
   () => `Always use this category for ${form.payee.trim()}`,
@@ -232,6 +253,10 @@ function parseText(value) {
  * @returns {void}
  */
 function init() {
+  split.value = Boolean(props.transaction?.categoryAllocations?.length);
+  parts.value = (props.transaction?.categoryAllocations ?? []).map((part) => ({
+    ...part,
+  }));
   errors.value = {};
   categorySearch.value = '';
   categoryTouched.value = false;
@@ -259,6 +284,31 @@ function init() {
       item.kind === 'transfer' ? '' : (item.paymentMethod ?? '');
   } else {
     const query = props.prefill ?? {};
+    if (typeof query.categoryAllocations === 'string') {
+      try {
+        const allocations = JSON.parse(query.categoryAllocations);
+        if (
+          Array.isArray(allocations) &&
+          allocations.length >= 2 &&
+          allocations.length <= 20 &&
+          allocations.every(
+            (part) =>
+              typeof part?.categoryId === 'string' &&
+              Number.isSafeInteger(part.amount) &&
+              part.amount > 0,
+          ) &&
+          ['income', 'expense'].includes(query.kind)
+        ) {
+          split.value = true;
+          parts.value = allocations.map(({ categoryId, amount }) => ({
+            categoryId,
+            amount,
+          }));
+        }
+      } catch {
+        // Ignore invalid URL prefill values.
+      }
+    }
     const firstAccount = accountList.value[0]?.id ?? '';
     const requestedAccount = parseText(query.accountId);
     const requestedTarget = parseText(query.toAccountId);
@@ -487,7 +537,10 @@ function buildBody() {
       body.toAmount = form.toAmount;
     }
   } else {
-    body.categoryId = form.categoryId || null;
+    body.categoryId = split.value ? null : form.categoryId || null;
+    body.categoryAllocations = split.value
+      ? parts.value.map((part) => ({ ...part }))
+      : null;
   }
 
   return body;
@@ -528,6 +581,26 @@ function applyError(error) {
  */
 async function save() {
   if (saving.value) {
+    return;
+  }
+  if (
+    !isTransfer.value &&
+    split.value &&
+    (parts.value.length < 2 ||
+      remaining.value !== 0 ||
+      parts.value.some(
+        (part) =>
+          !part.categoryId ||
+          !Number.isSafeInteger(part.amount) ||
+          part.amount <= 0,
+      ) ||
+      new Set(parts.value.map((part) => part.categoryId)).size !==
+        parts.value.length)
+  ) {
+    errors.value = {
+      categoryAllocations:
+        'Choose distinct categories and positive amounts that equal the transaction total.',
+    };
     return;
   }
   if (
@@ -587,11 +660,23 @@ watch(
   () => form.kind,
   (kind) => {
     if (kind === 'transfer') {
+      split.value = false;
+      parts.value = [];
       form.categoryId = '';
       form.paymentMethod = '';
     } else {
       form.toAccountId = '';
       form.toAmount = null;
+      if (split.value) {
+        for (const part of parts.value) {
+          if (
+            props.categories.find((category) => category.id === part.categoryId)
+              ?.kind !== kind
+          ) {
+            part.categoryId = '';
+          }
+        }
+      }
       if (
         form.categoryId &&
         !categoryEntries.value.some((entry) => entry.id === form.categoryId)
@@ -769,7 +854,51 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
         </p>
       </div>
 
-      <div v-if="!isTransfer" class="field-block" data-field="categoryId">
+      <label v-if="!isTransfer">
+        <input v-model="split" type="checkbox" @change="toggleSplit" />
+        Split across categories
+      </label>
+      <fieldset v-if="!isTransfer && split" class="field-block">
+        <legend>Category allocations</legend>
+        <div v-for="(part, index) in parts" :key="index" class="field-block">
+          <SelectInput
+            v-model="part.categoryId"
+            :entries="categoryEntries"
+            :label="'Category ' + (index + 1)"
+            placeholder="Choose a category"
+          />
+          <AmountInput
+            v-model="part.amount"
+            :currency="sourceCurrency"
+            :label="'Amount ' + (index + 1)"
+          />
+          <button
+            type="button"
+            :disabled="parts.length <= 2"
+            @click="parts.splice(index, 1)"
+          >
+            Remove allocation {{ index + 1 }}
+          </button>
+        </div>
+        <button
+          type="button"
+          :disabled="parts.length >= 20"
+          @click="parts.push({ categoryId: '', amount: null })"
+        >
+          Add allocation
+        </button>
+        <p aria-live="polite">
+          Remaining {{ money(remaining, sourceCurrency) }}
+        </p>
+        <p v-if="errors.categoryAllocations" role="alert">
+          {{ errors.categoryAllocations }}
+        </p>
+      </fieldset>
+      <div
+        v-if="!isTransfer && !split"
+        class="field-block"
+        data-field="categoryId"
+      >
         <SearchInput
           v-model="categorySearch"
           label="Search categories"

@@ -50,7 +50,9 @@ export function summarizeDebits(store, month, accountId) {
       date: transaction.date,
       payee: transaction.payee,
       description: transaction.payee,
-      category: category?.name ?? null,
+      category: transaction.categoryAllocations?.length
+        ? 'Split categories'
+        : (category?.name ?? null),
       accountName: account.name,
       paymentMethod: transaction.paymentMethod ?? null,
       amountMinor: transaction.amount,
