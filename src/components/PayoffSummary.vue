@@ -14,18 +14,19 @@ defineProps({
     <template v-if="goals.length">
       <ul>
         <li v-for="goal in goals" :key="goal.id">
-          <RouterLink :to="{ path: '/goals', query: { focus: goal.id } }">{{
-            goal.name
-          }}</RouterLink>
+          <RouterLink
+            :to="{ path: '/goals', query: { tab: 'debt', focus: goal.id } }"
+            >{{ goal.account?.name ?? goal.name }}</RouterLink
+          >
           <span
             >{{ goal.currency }} ·
+            {{ formatMoney(goal.balance, goal.currency) }}
+            outstanding ·
             {{
-              formatMoney(
-                Math.max(0, goal.targetAmount - (goal.saved ?? 0)),
-                goal.currency,
-              )
-            }}
-            remaining</span
+              goal.estimatedPayoffMonth == null
+                ? 'Payoff unknown'
+                : goal.estimatedPayoffMonth + ' months estimated'
+            }}</span
           >
         </li>
       </ul>
@@ -34,7 +35,9 @@ defineProps({
       No debt payoff goal is linked to these accounts.
     </p>
     <p v-else class="muted">No credit or loan accounts found.</p>
-    <RouterLink v-if="!goals.length" to="/goals"
+    <RouterLink
+      v-if="!goals.length"
+      :to="{ path: '/goals', query: { tab: 'debt' } }"
       >Set up a debt payoff goal</RouterLink
     >
   </section>

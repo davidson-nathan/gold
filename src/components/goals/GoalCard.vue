@@ -120,7 +120,7 @@ function onMenu(action) {
     </div>
 
     <span
-      v-if="showBase"
+      v-if="showBase && goal.savedBase != null"
       class="goal-base muted numeric"
       :data-base-value="money(goal.savedBase, baseCurrency)"
     >
@@ -144,9 +144,9 @@ function onMenu(action) {
           <span v-if="goal.overdue" class="overdue">
             Overdue · {{ formatDate(goal.targetDate) }}
           </span>
-          <template v-else>{{
-            goal.targetDate ? formatDate(goal.targetDate) : 'No deadline'
-          }}</template>
+          <template v-else>
+            {{ goal.targetDate ? formatDate(goal.targetDate) : 'No deadline' }}
+          </template>
         </dd>
       </div>
       <div class="goal-figure">

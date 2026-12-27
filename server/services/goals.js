@@ -134,7 +134,7 @@ function goalView(data, goal, now) {
     typeof instant === 'string' ? instant.slice(0, 10) : today(instant);
   const contributions = data.contributions ?? [];
   const metrics = goalMetrics(goal, contributions, data.settings, todayDate);
-  const plannedMonthly = (data.recurring ?? []).reduce(
+  const recurringMonthly = (data.recurring ?? []).reduce(
     (total, rule) =>
       total +
       (rule.type === 'income' && rule.frequency === 'monthly'
@@ -150,6 +150,10 @@ function goalView(data, goal, now) {
         : 0),
     0,
   );
+  const plannedMonthly =
+    data.planSettings?.goalAllocations?.find(
+      (allocation) => allocation.goalId === goal.id,
+    )?.amount ?? recurringMonthly;
   const schedule = savingsSchedule(
     goal,
     metrics.remaining,
@@ -343,6 +347,15 @@ export async function deleteGoal({ store }, id) {
       }
     }
     draft.goals.splice(index, 1);
+    draft.planSettings.goalPriority = draft.planSettings.goalPriority.filter(
+      (goalId) => goalId !== id,
+    );
+    if (draft.planSettings.goalAllocations) {
+      draft.planSettings.goalAllocations =
+        draft.planSettings.goalAllocations.filter(
+          (allocation) => allocation.goalId !== id,
+        );
+    }
     validateStore(draft);
   });
 }

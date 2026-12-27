@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { today } from '../domain/dates.js';
+import { minPaymentFor } from '../domain/credit.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from '../domain/ledger.js';
 import {
   debtLedgerActivity,
@@ -98,14 +99,18 @@ function dueDate(year, month, day) {
 
 function goalView(data, goal, now) {
   const account = data.accounts.find((item) => item.id === goal.accountId);
-  const balance = accountBalances(data)[goal.accountId] ?? 0;
+  const asOf = today(now());
+  const balance = accountBalances(data, { upTo: asOf })[goal.accountId] ?? 0;
   const debt = outstanding(balance);
   const apr = goal.apr ?? account?.apr ?? null;
-  const activity = debtLedgerActivity(data, goal.accountId);
+  const activity = debtLedgerActivity(data, goal.accountId, asOf);
+  const minimum =
+    goal.minimumPayment ??
+    (account?.type === 'credit' ? minPaymentFor(debt, account) : null);
   const schedule = payoffSchedule({
     balance,
     apr,
-    minimumPayment: goal.minimumPayment ?? 0,
+    minimumPayment: minimum ?? 0,
     plannedPayment: goal.plannedPayment ?? 0,
     startDate: today(now()),
   });
@@ -115,6 +120,13 @@ function goalView(data, goal, now) {
     ledgerBalance: balance,
     currency: account?.currency ?? goal.currency,
     verifiedMinimumPayment: goal.minimumPayment ?? null,
+    minimumPayment: minimum,
+    minimumSource:
+      goal.minimumPayment != null
+        ? 'verified'
+        : minimum != null
+          ? 'estimated'
+          : 'unknown',
     dueDate: nextDueDate(goal.dueDay ?? account?.dueDay, now),
     apr,
     aprSource:
@@ -157,9 +169,9 @@ export function getDebtGoal({ store, now = () => new Date() }, id) {
   return goalView(store.data, findGoal(store.data, id), now);
 }
 
-export function reviewDebtGoals({ store }) {
+export function reviewDebtGoals({ store, now = () => new Date() }) {
   const data = store.data;
-  const balances = accountBalances(data);
+  const balances = accountBalances(data, { upTo: today(now()) });
   const active = new Set(
     (data.debtGoals ?? [])
       .filter((goal) => !goal.archived)
@@ -322,11 +334,16 @@ export function getDebtPayoff(
       'Expected highest-interest or smallest-balance.',
     );
   }
-  const balance = accountBalances(data)[account.id] ?? 0;
+  const balance =
+    accountBalances(data, { upTo: today(now()) })[account.id] ?? 0;
   return payoffSchedule({
     balance,
     apr: goal.apr ?? account.apr ?? null,
-    minimumPayment: goal.minimumPayment ?? 0,
+    minimumPayment:
+      goal.minimumPayment ??
+      (account.type === 'credit'
+        ? minPaymentFor(outstanding(balance), account)
+        : 0),
     plannedPayment: goal.plannedPayment ?? 0,
     extraPayment,
     startDate: today(now()),

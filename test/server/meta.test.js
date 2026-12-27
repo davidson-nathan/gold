@@ -964,6 +964,7 @@ describe('export and import', () => {
       recurring: exported.body.data.recurring.length,
       budgets: exported.body.data.budgets.length,
       goals: exported.body.data.goals.length,
+      debtGoals: exported.body.data.debtGoals.length,
       contributions: exported.body.data.contributions.length,
       holdings: exported.body.data.holdings.length,
       activities: exported.body.data.activities.length,

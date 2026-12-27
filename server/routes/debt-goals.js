@@ -16,7 +16,7 @@ export function createDebtGoalsRouter({ store, now = () => new Date() }) {
   const router = express.Router();
 
   router.get('/debt-goals/review', (req, res) => {
-    res.status(200).json(reviewDebtGoals({ store }));
+    res.status(200).json(reviewDebtGoals({ store, now }));
   });
   router.get('/debt-goals', (req, res) => {
     res.status(200).json(listDebtGoals({ store, now }));

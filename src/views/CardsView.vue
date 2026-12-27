@@ -67,41 +67,19 @@ const selectedReduction = computed(
     ) ?? null,
 );
 const selectedGoals = computed(() =>
-  goals.value.filter((goal) => goal.linkedAccountId === selectedCardId.value),
+  goals.value.filter((goal) => goal.accountId === selectedCardId.value),
 );
 const payoffFacts = computed(() => {
   const card = selectedReduction.value;
   if (!card) return null;
-  const account = reference.accountById(selectedCardId.value);
   const goal = selectedGoals.value.find((item) => !item.archived);
-  const planned = (goal?.contributions ?? [])
-    .filter(
-      (item) =>
-        item.date?.startsWith(month.value) && item.currency === card.currency,
-    )
-    .reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const payment = Number(card.minimumPaymentMinor ?? 0) + planned;
-  let balance = Number(card.currentBalanceMinor ?? 0);
-  let months = 0;
-  if (account?.apr != null && payment > 0) {
-    const monthlyRate = Number(account.apr) / 1200;
-    while (balance > 0 && months < 1200) {
-      balance += Math.ceil(balance * monthlyRate);
-      balance -= payment;
-      months += 1;
-      if (balance > 0 && payment <= balance * monthlyRate) break;
-    }
-  }
   return {
     card,
     goal,
-    planned,
-    payment,
-    payoffMonth:
-      months > 0 && months < 1200 && balance <= 0
-        ? shiftMonthValue(month.value, months - 1)
-        : null,
-    hasTerms: account?.apr != null && payment > 0,
+    payment:
+      (goal?.minimumPayment ?? card.minimumPaymentMinor ?? 0) +
+      (goal?.plannedPayment ?? 0),
+    payoffMonth: goal?.estimatedPayoffMonth ?? null,
   };
 });
 
@@ -271,31 +249,17 @@ onMounted(async () => {
   const [budgetResponse, goalResponse, recurringResponse] =
     await Promise.allSettled([
       api.budgets.list(month.value),
-      api.goals.list(),
+      api.debtGoals.list(),
       api.recurring.list(),
     ]);
   budgets.value =
     budgetResponse.status === 'fulfilled'
       ? (budgetResponse.value?.items ?? [])
       : [];
-  const goalItems =
+  goals.value =
     goalResponse.status === 'fulfilled'
       ? (goalResponse.value?.items ?? [])
       : [];
-  const contributionResponses = await Promise.all(
-    goalItems
-      .filter((goal) => goal.linkedAccountId)
-      .map((goal) =>
-        api.goals.contributions(goal.id).catch(() => ({ items: [] })),
-      ),
-  );
-  let contributionIndex = 0;
-  goals.value = goalItems.map((goal) => ({
-    ...goal,
-    contributions: goal.linkedAccountId
-      ? (contributionResponses[contributionIndex++]?.items ?? [])
-      : [],
-  }));
   recurringRules.value =
     recurringResponse.status === 'fulfilled'
       ? (recurringResponse.value?.items ?? []).map((rule) => ({
@@ -568,21 +532,25 @@ function closeForm() {
             Planned payment estimate:
             {{ formatMoney(payoffFacts.payment, selectedCurrency) }}
           </p>
-          <p v-if="payoffFacts.hasTerms && payoffFacts.payoffMonth">
-            Estimated payoff month: {{ payoffFacts.payoffMonth }} (estimate)
+          <p v-if="payoffFacts.payoffMonth != null">
+            Estimated payoff: {{ payoffFacts.payoffMonth }} months
           </p>
           <p v-else class="muted">
             Missing terms: APR or sufficient payment data is unavailable.
           </p>
           <RouterLink
             v-if="payoffFacts.goal"
-            :to="{ path: '/goals', query: { focus: payoffFacts.goal.id } }"
-            >{{ payoffFacts.goal.name }}</RouterLink
+            :to="{
+              path: '/goals',
+              query: { tab: 'debt', focus: payoffFacts.goal.id },
+            }"
+            >{{ payoffFacts.goal.account?.name ?? 'Debt goal' }}</RouterLink
           >
-          <RouterLink v-else to="/goals">Set up a debt payoff goal</RouterLink>
+          <RouterLink v-else :to="{ path: '/goals', query: { tab: 'debt' } }"
+            >Set up a debt payoff goal</RouterLink
+          >
           <p v-if="payoffFacts.goal" class="muted">
-            Goal contributions are shown as planned payment context; this
-            estimate is not a payoff guarantee.
+            Payoff timing uses the debt goal's payment and interest assumptions.
           </p>
           <a href="#monthly-schedule">View monthly usage schedule</a>
           <Button @click="onPayment({ cardId: selectedReduction.cardId })">

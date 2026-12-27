@@ -30,6 +30,7 @@ const props = defineProps({
     validator: (value) => ['button', 'submit', 'reset'].includes(value),
   },
   disabled: { type: Boolean, default: false },
+  label: { type: String, default: '' },
 });
 
 /**
@@ -59,7 +60,7 @@ function onClick(event) {
 
 <template>
   <button :type="type" :class="classes" :disabled="disabled" @click="onClick">
-    <slot />
+    <slot><span v-if="label" v-text="label" /></slot>
   </button>
 </template>
 

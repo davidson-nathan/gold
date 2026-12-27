@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   budgets: { list: vi.fn() },
   recurring: { upcoming: vi.fn() },
   goals: { list: vi.fn() },
+  debtGoals: { list: vi.fn() },
 }));
 
 vi.mock('../../src/api/index.js', () => ({ default: api, api }));
@@ -151,6 +152,7 @@ beforeEach(() => {
     ],
   });
   api.goals.list.mockResolvedValue({ items: [] });
+  api.debtGoals.list.mockResolvedValue({ items: [] });
 });
 
 describe('DebitsView', () => {

@@ -46,8 +46,11 @@ Prices and exchange rates are entered manually; Gold does not access the interne
 - **Budgets**: monthly limits per category, group or total, pace tracking, copy from the
   previous month, and moving an amount between budgets of the same month from a row's Move
   action.
-- **Goals**: savings targets, contributions (optionally as a transfer), round-ups, challenges
-  and progress status.
+- **Goals**: savings targets, schedules, contributions and withdrawals (optionally as transfers),
+  round-ups and challenges. Debt goals track credit and loan balances, payment terms and estimated
+  payoff schedules. The monthly plan allocates available cash between savings and extra debt
+  payments after expenses, minimums and a cash buffer. Previews and saved preferences never move
+  money. Record a payment through the transaction form.
 - **Income**: income rules with payday allocation across goals, posted paychecks and one-off
   income.
 - **Calendar**: month grid of bills, income and subscriptions per day with the expected running
@@ -242,6 +245,10 @@ Gold supports USD, BRL and JPY. USD and BRL use two minor-unit decimals; JPY is 
 - Gold does not look up exchange rates or investment prices.
 
 ## Investments
+
+Savings goals earmark cash for a purpose. Debt goals track liabilities in the ledger. Investments
+remain in Investments, where holdings, prices and returns are tracked separately. Savings and debt
+estimates do not assume investment returns.
 
 A holding belongs to an investment account and inherits that account's currency. Its records
 are product terms, lots, events, dated valuations and activities.

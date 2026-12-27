@@ -97,14 +97,16 @@ const daysRemaining = computed(() => {
 });
 const debtAccounts = computed(() =>
   reference.accounts.filter(
-    (item) => !item.archived && ['credit', 'loan'].includes(item.type),
+    (item) =>
+      ['credit', 'loan'].includes(item.type) &&
+      (!item.archived || item.owed > 0),
   ),
 );
 const debtGoals = computed(() =>
   goals.value.filter(
     (goal) =>
       !goal.archived &&
-      debtAccounts.value.some((item) => item.id === goal.linkedAccountId),
+      debtAccounts.value.some((item) => item.id === goal.accountId),
   ),
 );
 const upcomingForAccount = computed(() =>
@@ -252,7 +254,7 @@ async function load() {
         pageSize: PAGE_SIZE,
       }),
       api.recurring.upcoming(30),
-      api.goals.list(),
+      api.debtGoals.list(),
       api.debits.list({
         month: month.value,
         accountId: accountId.value || undefined,

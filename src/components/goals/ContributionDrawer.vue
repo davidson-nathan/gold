@@ -448,9 +448,9 @@ async function removeContribution(contribution) {
         </p>
         <p v-if="form.note">{{ form.note }}</p>
         <div class="review-actions">
-          <Button variant="ghost" @click="withdrawalReview = false"
-            >Back</Button
-          >
+          <Button variant="ghost" @click="withdrawalReview = false">
+            Back
+          </Button>
           <Button
             variant="primary"
             :disabled="saving"

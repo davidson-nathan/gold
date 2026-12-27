@@ -381,7 +381,15 @@ describe('demo profiles', () => {
   );
 
   it('preserves the default USD dataset', () => {
-    assert.deepEqual(createDemoData({ today: TODAY, seed: SEED }), fixture);
+    assert.deepEqual(createDemoData({ today: TODAY, seed: SEED }), {
+      ...fixture,
+      contributions: fixture.contributions.map((entry) => ({
+        kind: 'contribution',
+        ...entry,
+      })),
+      debtGoals: [],
+      planSettings: createEmptyStore().planSettings,
+    });
   });
 
   it('generates a BRL dataset with BRL currency throughout', () => {

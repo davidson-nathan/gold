@@ -81,15 +81,20 @@ async function initializeStore(store) {
     const missingCollections = [
       'categoryRules',
       'cardReductionPlans',
+      'debtGoals',
       'investmentLots',
       'investmentEvents',
       'investmentValuations',
       'indexObservations',
       'fxObservations',
     ].filter((name) => !Object.hasOwn(store.data, name));
-    if (missingCollections.length === 0) return;
+    if (missingCollections.length === 0 && store.data.planSettings) return;
     await store.update((draft) => {
       for (const name of missingCollections) draft[name] = [];
+      draft.planSettings ??= {
+        ...createEmptyStore().planSettings,
+        cashBuffer: { amount: 0, currency: draft.settings.currency },
+      };
     });
   }
 }

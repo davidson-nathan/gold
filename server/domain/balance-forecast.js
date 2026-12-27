@@ -36,14 +36,14 @@ function transactionFlow(transaction, account, date, source, options = {}) {
     name:
       options.name ?? transaction.payee ?? transaction.note ?? transaction.kind,
     accountId: transaction.accountId,
+    toAccountId: transfer ? (transaction.toAccountId ?? null) : null,
+    categoryId: transaction.categoryId ?? null,
     accountName: account?.name ?? null,
     amount: transaction.amount ?? 0,
     currency: transaction.currency,
-    amountBase: toBase(
-      transaction.amount ?? 0,
-      transaction.currency,
-      options.settings,
-    ),
+    amountBase: options.nativeOnly
+      ? null
+      : toBase(transaction.amount ?? 0, transaction.currency, options.settings),
     toAmount: transfer ? (transaction.toAmount ?? null) : null,
     toCurrency: transfer ? (transaction.toCurrency ?? null) : null,
     source,
@@ -173,7 +173,14 @@ function monthEnd(date) {
  */
 export function balanceForecast(
   store,
-  { days = 90, accountId = null, settings, now, hypothetical = null } = {},
+  {
+    days = 90,
+    accountId = null,
+    settings,
+    now,
+    hypothetical = null,
+    nativeOnly = false,
+  } = {},
 ) {
   const activeSettings = settings ?? store.settings;
   const today = resolveToday(now);
@@ -201,7 +208,7 @@ export function balanceForecast(
       accountById.get(transaction.accountId),
       transaction.date,
       isPending ? 'pending' : 'future',
-      { settings: activeSettings },
+      { settings: activeSettings, nativeOnly },
     );
     flows.push(flow);
     addTransactionDeltas(
@@ -228,6 +235,7 @@ export function balanceForecast(
         'recurring',
         {
           settings: activeSettings,
+          nativeOnly,
           dueDate: date,
           name: rule.name,
           overdue,
@@ -253,6 +261,7 @@ export function balanceForecast(
       item.source,
       {
         settings: activeSettings,
+        nativeOnly,
         name: item.name,
         estimated: item.estimated,
       },
@@ -309,7 +318,7 @@ export function balanceForecast(
     const liquidBalance = accounts.reduce(
       (total, account) =>
         total +
-        (CASH_ACCOUNT_TYPES.has(account.type)
+        (!nativeOnly && CASH_ACCOUNT_TYPES.has(account.type)
           ? toBase(
               balanceById[account.id] ?? 0,
               account.currency,

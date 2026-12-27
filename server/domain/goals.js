@@ -11,6 +11,14 @@ function round4(value) {
   return Number(value.toFixed(4));
 }
 
+function baseAmount(amount, currency, settings) {
+  try {
+    return toBase(amount, currency, settings);
+  } catch {
+    return null;
+  }
+}
+
 function resolveToday(now) {
   if (typeof now === 'function') {
     return todayOf(now());
@@ -81,10 +89,16 @@ export function savingsSchedule(
   plannedMonthly = 0,
 ) {
   if (!goal.targetDate) {
+    let estimatedCompletionMonth = null;
+    if (remaining > 0 && plannedMonthly > 0) {
+      const [year, month] = todayDate.split('-').map(Number);
+      const index = month - 1 + Math.ceil(remaining / plannedMonthly) - 1;
+      estimatedCompletionMonth = `${year + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+    }
     return {
       suggestedMonthly: null,
       depositDates: [],
-      estimatedCompletionMonth: null,
+      estimatedCompletionMonth,
       overdue: false,
     };
   }
@@ -127,14 +141,11 @@ export function savingsSchedule(
     };
   }
   const suggestedMonthly = Math.ceil(remaining / depositDates.length);
-  let projected = 0;
   let estimatedCompletionMonth = null;
-  for (const date of depositDates) {
-    projected += plannedMonthly;
-    if (projected >= remaining) {
-      estimatedCompletionMonth = date.slice(0, 7);
-      break;
-    }
+  if (plannedMonthly > 0) {
+    const [year, month] = todayDate.split('-').map(Number);
+    const projected = Math.ceil(remaining / plannedMonthly) - 1 + month - 1;
+    estimatedCompletionMonth = `${year + Math.floor(projected / 12)}-${String((projected % 12) + 1).padStart(2, '0')}`;
   }
   return {
     suggestedMonthly,
@@ -222,7 +233,10 @@ export function challengeStatus(goal, contributions, todayDate) {
  */
 export function goalMetrics(goal, contributions, settings, now = new Date()) {
   const todayDate = resolveToday(now);
-  const saved = savedForGoal(contributions, goal.id);
+  const saved = savedForGoal(
+    (contributions ?? []).filter((entry) => entry.date <= todayDate),
+    goal.id,
+  );
   const target = goal.targetAmount;
   const remaining = Math.max(0, target - saved);
   const progress = target > 0 ? round4(saved / target) : 0;
@@ -290,8 +304,8 @@ export function goalMetrics(goal, contributions, settings, now = new Date()) {
     requiredWeekly,
     predictedDate,
     status,
-    targetBase: toBase(target, goal.currency, settings),
-    savedBase: toBase(saved, goal.currency, settings),
-    remainingBase: toBase(remaining, goal.currency, settings),
+    targetBase: baseAmount(target, goal.currency, settings),
+    savedBase: baseAmount(saved, goal.currency, settings),
+    remainingBase: baseAmount(remaining, goal.currency, settings),
   };
 }

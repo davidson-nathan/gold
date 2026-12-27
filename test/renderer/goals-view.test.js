@@ -4,6 +4,38 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 const api = vi.hoisted(() => ({
+  debtGoals: {
+    list: vi.fn().mockResolvedValue({ items: [] }),
+    review: vi.fn().mockResolvedValue({ items: [] }),
+  },
+  plan: {
+    updateSettings: vi.fn().mockResolvedValue({}),
+    settings: vi.fn().mockResolvedValue({
+      id: 'plan-settings',
+      debtStrategy: 'highest-interest',
+      cashBuffer: { amount: 0, currency: 'USD' },
+      plannedSavings: 0,
+      plannedExtraDebt: 0,
+      fundingAccountIds: [],
+      goalPriority: [],
+    }),
+    previewWith: vi.fn().mockResolvedValue({
+      month: '2026-06',
+      asOf: '2026-06-15',
+      currency: 'USD',
+      currencies: [],
+      goals: [],
+      debts: [],
+      warnings: [],
+      buffer: 0,
+      available: 0,
+      availableToSave: 0,
+      shortfall: 0,
+      extraDebt: 0,
+      savings: 0,
+      unallocated: 0,
+    }),
+  },
   goals: {
     list: vi.fn(),
     create: vi.fn(),
@@ -61,6 +93,7 @@ const ACCOUNTS = [
   { id: 'usd-account', name: 'USD Checking', currency: 'USD' },
   { id: 'brl-account', name: 'Reserva', currency: 'BRL' },
 ];
+const mountedViews = [];
 
 function selectByLabel(wrapper, label) {
   const labelElement = wrapper
@@ -79,8 +112,10 @@ async function mountView(path = '/goals') {
   await router.isReady();
 
   const wrapper = mount(GoalsView, {
+    attachTo: document.body,
     global: { plugins: [router] },
   });
+  mountedViews.push(wrapper);
   await flushPromises();
   return { wrapper, router };
 }
@@ -121,6 +156,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const wrapper of mountedViews.splice(0)) wrapper.unmount();
   delete window.gold;
   resetToastState();
 });
@@ -532,6 +568,33 @@ describe('GoalsView', () => {
     expect(
       fallback.wrapper.get('#goals-tab-savings').attributes('aria-selected'),
     ).toBe('true');
+  });
+
+  it('previews and saves monthly preferences without recording contributions', async () => {
+    const { wrapper } = await mountView('/goals?tab=plan');
+    expect(wrapper.text()).toContain('Cash allocation');
+    const bufferLabel = wrapper
+      .findAll('label')
+      .find((label) => label.text() === 'Cash buffer');
+    await wrapper.get(`#${bufferLabel.attributes('for')}`).setValue('25.00');
+    expect(wrapper.text()).toContain('Preferences changed');
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Preview plan')
+      .trigger('click');
+    await flushPromises();
+    expect(api.plan.previewWith).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cashBuffer: { amount: 2500, currency: 'USD' },
+      }),
+    );
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Save preferences')
+      .trigger('click');
+    await flushPromises();
+    expect(api.plan.updateSettings).toHaveBeenCalled();
+    expect(api.goals.addContribution).not.toHaveBeenCalled();
   });
 
   it('marks overdue goals without displaying any future completion date', async () => {

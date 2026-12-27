@@ -13,6 +13,7 @@ import { createGoalsRouter } from './goals.js';
 import { createIncomeRouter } from './income.js';
 import { createInvestmentsRouter } from './investments.js';
 import { createMetaRouter } from './meta.js';
+import { createMonthlyPlanRouter } from './monthly-plan.js';
 import { createPricesRouter } from './prices.js';
 import { createRecurringRouter } from './recurring.js';
 import { createReportsRouter } from './reports.js';
@@ -24,6 +25,7 @@ import { createTransactionsRouter } from './transactions.js';
 const ROUTE_FACTORIES = Object.freeze([
   createBooksRouter,
   createMetaRouter,
+  createMonthlyPlanRouter,
   createAccountsRouter,
   createBudgetsRouter,
   createCategorizationRouter,

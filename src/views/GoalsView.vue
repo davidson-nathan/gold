@@ -226,11 +226,11 @@ onMounted(async () => {
     </div>
 
     <div
+      v-show="activeTab === 'savings'"
       id="goals-panel-savings"
       role="tabpanel"
       aria-labelledby="goals-tab-savings"
       tabindex="0"
-      v-show="activeTab === 'savings'"
     >
       <div v-if="error" class="list-error" role="alert">
         <Icon name="circle-alert" :size="16" />
@@ -252,26 +252,28 @@ onMounted(async () => {
       />
     </div>
     <div
+      v-show="activeTab === 'debt'"
       id="goals-panel-debt"
       role="tabpanel"
       aria-labelledby="goals-tab-debt"
       tabindex="0"
-      v-show="activeTab === 'debt'"
     >
       <DebtGoalsSection
+        v-if="activeTab === 'debt'"
         :accounts="reference.accounts"
         :fx-rates="app.settings?.fxRates ?? {}"
         :focus-id="focusId || null"
       />
     </div>
     <div
+      v-show="activeTab === 'plan'"
       id="goals-panel-plan"
       role="tabpanel"
       aria-labelledby="goals-tab-plan"
       tabindex="0"
-      v-show="activeTab === 'plan'"
     >
       <MonthlyPlanSection
+        v-if="activeTab === 'plan'"
         :goals="goals"
         :accounts="reference.accounts"
         :fx-rates="app.settings?.fxRates ?? {}"

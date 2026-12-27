@@ -627,6 +627,21 @@ function removeBatches(draft, batches) {
   draft.debtGoals = debtGoals.filter(
     (item) => !removedDebtGoalIds.has(item.id),
   );
+  if (draft.planSettings) {
+    draft.planSettings.fundingAccountIds =
+      draft.planSettings.fundingAccountIds.filter(
+        (id) => !removedAccountIds.has(id),
+      );
+    draft.planSettings.goalPriority = draft.planSettings.goalPriority.filter(
+      (id) => !removedGoalIds.has(id),
+    );
+    if (draft.planSettings.goalAllocations) {
+      draft.planSettings.goalAllocations =
+        draft.planSettings.goalAllocations.filter(
+          (a) => !removedGoalIds.has(a.goalId),
+        );
+    }
+  }
   draft.contributions = contributions.filter(
     (item) => !removedContributionIds.has(item.id),
   );

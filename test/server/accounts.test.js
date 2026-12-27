@@ -325,6 +325,7 @@ describe('accounts API', () => {
       recurring: 0,
       holdings: 0,
       goals: 0,
+      debtGoals: 0,
     });
   });
 
@@ -685,12 +686,14 @@ describe('account references', () => {
         recurring: 1,
         holdings: 0,
         goals: 1,
+        debtGoals: 0,
       });
       assert.deepEqual(investment.references, {
         transactions: 0,
         recurring: 0,
         holdings: 1,
         goals: 0,
+        debtGoals: 0,
       });
     });
   });

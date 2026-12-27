@@ -1,3 +1,5 @@
+import { convertMinor } from './money.js';
+
 const DEFAULT_HORIZON_MONTHS = 600;
 const CURRENCY_EXPONENTS = Object.freeze({ USD: 2, BRL: 2, JPY: 0 });
 
@@ -56,7 +58,7 @@ export function payoffSchedule({
     if (payment === 0 && openingBalance > 0) shortfall = openingBalance;
     rows.push({
       month,
-      date: monthDate(startDate, month),
+      date: monthDate(startDate, month - 1),
       openingBalance,
       interest,
       payment,
@@ -117,15 +119,20 @@ export function rankDebts(strategy, debts, fxRates = {}) {
     }
     return left.unranked
       ? left.balance - right.balance
-      : left.comparableBalance - right.comparableBalance;
+      : left.comparableBalance - right.comparableBalance ||
+          left.currency.localeCompare(right.currency);
   });
 }
 
-export function debtLedgerActivity(data, accountId) {
+export function debtLedgerActivity(data, accountId, asOf = '9999-12-31') {
   let recordedPayments = 0;
   let newBorrowing = 0;
   for (const transaction of data.transactions ?? []) {
-    if (transaction.status === 'pending') continue;
+    if (
+      ['pending', 'cancelled', 'void'].includes(transaction.status) ||
+      transaction.date > asOf
+    )
+      continue;
     if (
       transaction.kind === 'transfer' &&
       transaction.toAccountId === accountId
@@ -139,4 +146,122 @@ export function debtLedgerActivity(data, accountId) {
     }
   }
   return { recordedPayments, newBorrowing };
+}
+
+/**
+ * Projects a ranked set of debts. Each month applies interest, reserves each
+ * minimum, then rolls the remaining payment pool down the ranking.
+ */
+export function portfolioPayoff(
+  debts,
+  {
+    currency,
+    rates,
+    extraBudget,
+    startDate,
+    horizonMonths = DEFAULT_HORIZON_MONTHS,
+  },
+) {
+  const convert = (amount, from, to) => {
+    try {
+      return convertMinor(amount, from, to, rates);
+    } catch {
+      return null;
+    }
+  };
+  const states = debts.map((debt) => ({
+    ...debt,
+    owed: debt.balance,
+    interestTotal: 0,
+    payoffMonth: debt.balance === 0 ? 0 : null,
+    negativeAmortization: false,
+    insufficientMinimum: false,
+  }));
+  const comparable = states.every(
+    (d) => convert(d.balance, d.currency, currency) !== null,
+  );
+  const baseMinimums = states.reduce(
+    (sum, d) => sum + (convert(d.minimum ?? 0, d.currency, currency) ?? 0),
+    0,
+  );
+  const budget = baseMinimums + extraBudget;
+  const horizon = Math.max(0, Math.min(DEFAULT_HORIZON_MONTHS, horizonMonths));
+  for (
+    let month = 1;
+    month <= horizon && states.some((d) => d.owed > 0);
+    month += 1
+  ) {
+    if (!comparable) break;
+    let pool =
+      month === 1
+        ? states.reduce(
+            (sum, d) =>
+              sum +
+              (convert(
+                d.remainingMinimum ?? d.minimum ?? 0,
+                d.currency,
+                currency,
+              ) ?? 0),
+            extraBudget,
+          )
+        : budget;
+    const opening = states.map((d) => d.owed);
+    for (const d of states) {
+      if (!d.owed) continue;
+      const interest = d.apr == null ? 0 : Math.round((d.owed * d.apr) / 1200);
+      d.interestTotal += interest;
+      d.owed += interest;
+      if ((d.minimum ?? 0) < interest) d.insufficientMinimum = true;
+      const payment = Math.min(
+        d.owed,
+        month === 1 ? (d.remainingMinimum ?? d.minimum ?? 0) : (d.minimum ?? 0),
+      );
+      const cost = convert(payment, d.currency, currency) ?? 0;
+      if (cost <= pool) {
+        d.owed -= payment;
+        pool -= cost;
+      }
+    }
+    for (const d of states) {
+      if (!d.owed || pool <= 0) continue;
+      const payment = Math.min(
+        d.owed,
+        d.plannedPayment ?? 0,
+        convert(pool, currency, d.currency) ?? 0,
+      );
+      const cost = convert(payment, d.currency, currency) ?? 0;
+      if (cost <= pool) {
+        d.owed -= payment;
+        pool -= cost;
+      }
+    }
+    for (const d of states) {
+      if (!d.owed || pool <= 0) continue;
+      const native = convert(pool, currency, d.currency) ?? 0;
+      let payment = Math.min(d.owed, native);
+      while (
+        payment > 0 &&
+        (convert(payment, d.currency, currency) ?? Infinity) > pool
+      )
+        payment -= 1;
+      const cost = convert(payment, d.currency, currency) ?? 0;
+      d.owed -= payment;
+      pool -= cost;
+    }
+    states.forEach((d, index) => {
+      if (!d.owed && d.payoffMonth === null) d.payoffMonth = month;
+      if (d.owed > opening[index]) d.negativeAmortization = true;
+    });
+    if (states.every((d, index) => d.owed >= opening[index])) break;
+  }
+  return states.map((d) => ({
+    accountId: d.accountId,
+    payoffMonth: d.payoffMonth,
+    payoffDate: d.payoffMonth ? monthDate(startDate, d.payoffMonth - 1) : null,
+    estimatedInterest: d.apr == null ? null : d.interestTotal,
+    endingBalance: d.owed,
+    negativeAmortization: d.negativeAmortization,
+    insufficientMinimum: d.insufficientMinimum,
+    horizonNotReached: d.owed > 0,
+  }));
 }

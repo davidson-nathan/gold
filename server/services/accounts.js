@@ -29,6 +29,7 @@ const GUARD_ORDER = Object.freeze([
   'goals',
   'cardReductionPlans',
   'debtGoals',
+  'planFunding',
 ]);
 const REFERENCE_LABELS = Object.freeze({
   transactions: 'transaction',
@@ -38,6 +39,7 @@ const REFERENCE_LABELS = Object.freeze({
   goals: 'goal',
   cardReductionPlans: 'card reduction plan version',
   debtGoals: 'debt goal',
+  planFunding: 'monthly plan funding preference',
 });
 
 const CREATE_SCHEMA = Object.freeze({
@@ -95,6 +97,9 @@ function guardReferences(store, accountId) {
       (plan) => plan.cardId === accountId,
     ),
     debtGoals: references.debtGoals,
+    planFunding: (store.planSettings?.fundingAccountIds ?? []).filter(
+      (id) => id === accountId,
+    ).length,
     cardReductionPlanMonths: (store.cardReductionPlans ?? [])
       .filter((plan) => plan.cardId === accountId)
       .map((plan) => plan.effectiveMonth),
@@ -290,6 +295,16 @@ export async function updateAccount(
       ...changes,
       updatedAt: timestamp,
     };
+    if (
+      changes.type !== undefined &&
+      !['checking', 'savings', 'cash', 'other'].includes(next.type) &&
+      guardReferences(draft, id).planFunding > 0
+    ) {
+      throw inUseError(
+        'The account type cannot change while it funds a monthly plan.',
+        guardReferences(draft, id),
+      );
+    }
     if (
       changes.type !== undefined &&
       !['credit', 'loan'].includes(next.type) &&

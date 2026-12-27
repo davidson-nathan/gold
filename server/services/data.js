@@ -102,12 +102,6 @@ export async function importData({ store }, payload) {
       currency: data.settings?.currency ?? 'USD',
     },
   };
-  if (Array.isArray(data.contributions)) {
-    data.contributions = data.contributions.map((contribution) => ({
-      ...contribution,
-      kind: contribution.kind ?? 'contribution',
-    }));
-  }
   for (const name of [
     'categoryRules',
     'debtGoals',

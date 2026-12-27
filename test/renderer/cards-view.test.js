@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
     create: vi.fn(),
     update: vi.fn(),
   },
+  debtGoals: { list: vi.fn() },
   recurring: { list: vi.fn(), update: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn() },
 }));
@@ -163,6 +164,7 @@ beforeEach(() => {
   api.categories.list.mockResolvedValue({ items: [] });
   api.budgets.list.mockResolvedValue({ items: [] });
   api.goals.list.mockResolvedValue({ items: [] });
+  api.debtGoals.list.mockResolvedValue({ items: [] });
   api.goals.contributions.mockResolvedValue({ items: [] });
   api.recurring.list.mockResolvedValue({ items: [] });
   api.credit.cards.mockResolvedValue({ items: cards });
@@ -386,12 +388,16 @@ describe('CardsView', () => {
   it('shows payoff estimates, goal links, schedule and payment links', async () => {
     const account = makeAccount(makeCard());
     api.accounts.list.mockResolvedValue({ items: [{ ...account, apr: 18 }] });
-    api.goals.list.mockResolvedValue({
+    api.debtGoals.list.mockResolvedValue({
       items: [
         {
           id: 'goal-1',
           name: 'Clear card',
-          linkedAccountId: 'card-usd',
+          accountId: 'card-usd',
+          account: { name: 'Clear card' },
+          minimumPayment: 2500,
+          plannedPayment: 5000,
+          estimatedPayoffMonth: 8,
           currency: 'USD',
           contributions: [
             { date: '2026-12-10', amount: 5000, currency: 'USD' },
@@ -403,9 +409,11 @@ describe('CardsView', () => {
       items: [{ date: '2026-12-10', amount: 5000, currency: 'USD' }],
     });
     const { wrapper, router } = await mountView();
-    expect(wrapper.text()).toContain('Estimated payoff month');
+    expect(wrapper.text()).toContain('Estimated payoff: 8 months');
     expect(wrapper.text()).toContain('Planned payment estimate');
-    expect(wrapper.get('a[href="/goals?focus=goal-1"]').exists()).toBe(true);
+    expect(wrapper.get('a[href="/goals?tab=debt&focus=goal-1"]').exists()).toBe(
+      true,
+    );
     expect(wrapper.get('a[href="#monthly-schedule"]').exists()).toBe(true);
     expect(wrapper.text()).toContain('Record card payment');
     await wrapper
@@ -419,7 +427,7 @@ describe('CardsView', () => {
   it('shows missing terms and goal setup when payoff inputs are absent', async () => {
     const { wrapper } = await mountView();
     expect(wrapper.text()).toContain('Missing terms');
-    expect(wrapper.get('a[href="/goals"]').text()).toContain(
+    expect(wrapper.get('a[href="/goals?tab=debt"]').text()).toContain(
       'Set up a debt payoff goal',
     );
   });

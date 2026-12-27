@@ -466,6 +466,14 @@ export const PLAN_SETTINGS_SCHEMA = {
     required: true,
     items: { type: 'uuid', required: true },
   },
+  goalAllocations: {
+    type: 'array',
+    required: false,
+    items: {
+      type: 'object',
+      schema: { goalId: rules.uuid(), amount: rules.money({ min: 0 }) },
+    },
+  },
 };
 
 export const CONTRIBUTION_SCHEMA = {
@@ -474,7 +482,7 @@ export const CONTRIBUTION_SCHEMA = {
   date: rules.date(),
   kind: {
     type: 'string',
-    required: true,
+    required: false,
     default: 'contribution',
     enum: ['contribution', 'withdrawal'],
   },
@@ -1578,6 +1586,21 @@ function checkReferences(store, details) {
         field: `planSettings.goalPriority[${index}]`,
         message: 'Goal does not exist.',
       });
+  }
+  const allocatedGoals = new Set();
+  for (const [index, allocation] of (
+    store.planSettings?.goalAllocations ?? []
+  ).entries()) {
+    if (
+      !goals.has(allocation.goalId) ||
+      allocatedGoals.has(allocation.goalId)
+    ) {
+      details.push({
+        field: `planSettings.goalAllocations[${index}].goalId`,
+        message: 'Expected a unique existing goal.',
+      });
+    }
+    allocatedGoals.add(allocation.goalId);
   }
 
   store.contributions.forEach((contribution, index) => {
