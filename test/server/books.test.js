@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -30,6 +30,35 @@ async function makeManager(t, data = createEmptyStore(), managerOptions = {}) {
 }
 
 describe('book manager', () => {
+  it('recovers deleted books after restart and rolls back an interrupted permanent deletion', async (t) => {
+    let time = NOW();
+    const now = () => time;
+    const { manager, dataDir } = await makeManager(t, createEmptyStore(), {
+      now,
+    });
+    const book = await manager.create({ source: { type: 'empty' } });
+    await manager.closeBook();
+    const recovery = await manager.remove(book.id);
+    await manager.shutdown();
+    await rename(
+      join(dataDir, 'books', book.id),
+      join(dataDir, `.purge-book-${recovery.token}`),
+    );
+    const reopened = createBookManager({ dataDir, now });
+    await reopened.initialize();
+    assert.equal((await reopened.listDeletedBooks())[0].token, recovery.token);
+    assert.ok(await stat(join(dataDir, 'books', book.id)));
+    await assert.rejects(reopened.forgetBook(recovery.token, false), {
+      status: 400,
+    });
+    time = new Date('2027-02-01T00:00:00.000Z');
+    await assert.rejects(reopened.restoreBook(recovery.token), {
+      code: 'UNDO_EXPIRED',
+    });
+    await reopened.forgetBook(recovery.token, true);
+    assert.deepEqual(await reopened.listDeletedBooks(), []);
+    await reopened.shutdown();
+  });
   it('opens the requested book and creates valid empty and sample books', async (t) => {
     const { manager, dataDir } = await makeManager(t);
     await manager.open('personal');
@@ -150,13 +179,7 @@ describe('book manager', () => {
     await manager.closeBook();
     await manager.remove(sample.id);
 
-    assert.equal(
-      await stat(join(dataDir, 'books', sample.id)).then(
-        () => true,
-        () => false,
-      ),
-      false,
-    );
+    assert.ok(await stat(join(dataDir, 'books', sample.id)));
     const exportsDir = resolve(dataDir, 'exports');
     const files = await readdir(exportsDir);
     assert.equal(files.length, 1);
@@ -168,10 +191,16 @@ describe('book manager', () => {
     assert.ok(
       JSON.parse(await readFile(join(exportsDir, files[0]), 'utf8')).data,
     );
+    const [recovery] = await manager.listDeletedBooks();
+    assert.equal(recovery.id, sample.id);
+    assert.deepEqual(await manager.restoreBook(recovery.token), {
+      restored: sample.id,
+    });
+    assert.deepEqual(await manager.listDeletedBooks(), []);
     await manager.shutdown();
   });
 
-  it('applies writes queued after an open to the newly opened book', async (t) => {
+  it('rejects writes submitted for the old book during a switch', async (t) => {
     const { manager, dataDir } = await makeManager(t);
     const sample = await manager.create({
       source: { type: 'sample', sampleId: 'family' },
@@ -181,12 +210,15 @@ describe('book manager', () => {
     const updating = manager.update((draft) => {
       draft.settings.currency = 'BRL';
     });
-    await Promise.all([opening, updating]);
+    await Promise.all([
+      opening,
+      assert.rejects(updating, { code: 'BOOK_CLOSED' }),
+    ]);
 
     assert.deepEqual(manager.active, { id: sample.id });
     assert.equal(
       (await readBookData(dataDir, sample.id)).settings.currency,
-      'BRL',
+      'USD',
     );
     assert.equal(
       (await readBookData(dataDir, 'personal')).settings.currency,

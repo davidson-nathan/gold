@@ -35,7 +35,8 @@ export function createTransactionsRouter({ store, now = () => new Date() }) {
   });
 
   router.delete('/transactions/:id', async (req, res) => {
-    await deleteTransaction({ store }, req.params.id);
+    const recovery = await deleteTransaction({ store }, req.params.id);
+    if (req.query.undo === '1') return res.status(200).json(recovery);
     res.status(204).end();
   });
 

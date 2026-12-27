@@ -5,6 +5,7 @@ import {
   readdir,
   rename,
   rm,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -23,6 +24,8 @@ export const BOOKS_DIRECTORY = 'books';
 
 const DB_FILE = 'gold.db';
 const REGISTRY_CORRUPT_PATTERN = /^books\.corrupt-\d{8}-\d{6}\.json$/;
+const PURGE_PATTERN =
+  /^\.purge-book-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 function stamp(now) {
   const date = now instanceof Date ? now : new Date(now);
@@ -45,6 +48,24 @@ function validRegistry(value) {
   ) {
     return false;
   }
+  if (
+    value.deleted !== undefined &&
+    (!Array.isArray(value.deleted) ||
+      value.deleted.some(
+        (item) =>
+          !item ||
+          typeof item.token !== 'string' ||
+          !PURGE_PATTERN.test(`.purge-book-${item.token}`) ||
+          typeof item.id !== 'string' ||
+          item.id === PERSONAL_BOOK_ID ||
+          !/^[a-zA-Z0-9_-]{1,80}$/.test(item.id) ||
+          value.order.includes(item.id) ||
+          !Number.isFinite(Date.parse(item.expiresAt)),
+      ) ||
+      new Set(value.deleted.map((item) => item.id)).size !==
+        value.deleted.length)
+  )
+    return false;
   return (
     value.lastOpenedId === null ||
     (typeof value.lastOpenedId === 'string' &&
@@ -143,6 +164,7 @@ async function scanBooks(dataDir, now) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const directory = join(booksDir, entry.name);
+    if (await exists(join(directory, 'book-deleted.json'))) continue;
     const meta = await inspectBook({
       directory,
       id: entry.name,
@@ -163,24 +185,136 @@ async function scanBooks(dataDir, now) {
 export async function repairRegistry({ dataDir, now = () => new Date() }) {
   await mkdir(dataDir, { recursive: true });
   const registryPath = join(dataDir, BOOK_REGISTRY_FILE);
+  let registry;
   try {
-    return await readRegistry(dataDir);
+    registry = await readRegistry(dataDir);
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      if (await exists(registryPath)) {
-        await moveCorruptFile(registryPath, 'books', now());
+    if (
+      error.code !== 'ENOENT' &&
+      !(error instanceof SyntaxError) &&
+      !(error instanceof TypeError)
+    )
+      throw error;
+    if (error.code !== 'ENOENT' && (await exists(registryPath)))
+      await moveCorruptFile(registryPath, 'books', now());
+  }
+  if (registry) {
+    // An interrupted permanent deletion may have moved a book before the
+    // registry commit. Put it back when the registry still retains it.
+    const rootEntries = await readdir(dataDir, { withFileTypes: true });
+    for (const entry of rootEntries) {
+      const match = PURGE_PATTERN.exec(entry.name);
+      if (!entry.isDirectory() || !match) continue;
+      const item = (registry.deleted ?? []).find(
+        (record) => record.token === match[1],
+      );
+      const staged = join(dataDir, entry.name);
+      const marker = JSON.parse(
+        await readFile(join(staged, 'book-deleted.json'), 'utf8'),
+      );
+      if (!item) {
+        // The registry commit completed. Finish the confirmed purge only
+        // when the staged book still has the matching identity.
+        if (
+          marker.token === match[1] &&
+          typeof marker.id === 'string' &&
+          marker.id !== PERSONAL_BOOK_ID &&
+          /^[a-zA-Z0-9_-]{1,80}$/.test(marker.id) &&
+          !registry.order.includes(marker.id) &&
+          !(registry.deleted ?? []).some((record) => record.id === marker.id) &&
+          (await readBookMeta(staged)).id === marker.id
+        )
+          await rm(staged, { recursive: true, force: true });
+        continue;
+      }
+      const destination = join(dataDir, BOOKS_DIRECTORY, item.id);
+      if (
+        marker.id === item.id &&
+        marker.token === item.token &&
+        !(await exists(destination))
+      )
+        await rename(staged, destination);
+    }
+    // A crash before deletion commits, or after a restore commits, can leave
+    // a marker on an active book. The committed registry is authoritative.
+    for (const id of registry.order) {
+      if (id === PERSONAL_BOOK_ID) continue;
+      const markerFile = join(
+        dataDir,
+        BOOKS_DIRECTORY,
+        id,
+        'book-deleted.json',
+      );
+      try {
+        const marker = JSON.parse(await readFile(markerFile, 'utf8'));
+        if (
+          marker.id === id &&
+          PURGE_PATTERN.test(`.purge-book-${marker.token}`)
+        )
+          await unlink(markerFile);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
       }
     }
+    return registry;
+  }
+
+  // Recover staged books before rebuilding a missing or damaged registry.
+  for (const entry of await readdir(dataDir, { withFileTypes: true })) {
+    const match = PURGE_PATTERN.exec(entry.name);
+    if (!entry.isDirectory() || !match) continue;
+    const staged = join(dataDir, entry.name);
+    const marker = JSON.parse(
+      await readFile(join(staged, 'book-deleted.json'), 'utf8'),
+    );
+    if (
+      marker.token !== match[1] ||
+      marker.id === PERSONAL_BOOK_ID ||
+      typeof marker.id !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,80}$/.test(marker.id)
+    )
+      continue;
+    await mkdir(join(dataDir, BOOKS_DIRECTORY), { recursive: true });
+    const destination = join(dataDir, BOOKS_DIRECTORY, marker.id);
+    if (!(await exists(destination))) await rename(staged, destination);
   }
 
   const books = await scanBooks(dataDir, now);
-  const registry = {
+  const deleted = [];
+  const booksDir = join(dataDir, BOOKS_DIRECTORY);
+  let directories = [];
+  try {
+    directories = await readdir(booksDir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  for (const entry of directories) {
+    if (!entry.isDirectory() || !/^[a-zA-Z0-9_-]{1,80}$/.test(entry.name))
+      continue;
+    try {
+      const marker = JSON.parse(
+        await readFile(join(booksDir, entry.name, 'book-deleted.json'), 'utf8'),
+      );
+      if (
+        marker.id === entry.name &&
+        typeof marker.token === 'string' &&
+        PURGE_PATTERN.test(`.purge-book-${marker.token}`) &&
+        marker.id !== PERSONAL_BOOK_ID &&
+        Number.isFinite(Date.parse(marker.expiresAt))
+      )
+        deleted.push(marker);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  const rebuilt = {
     version: 1,
     order: books.map(({ id }) => id),
     lastOpenedId: null,
+    ...(deleted.length ? { deleted } : {}),
   };
-  await writeRegistry(dataDir, registry);
-  return { ...registry, books };
+  await writeRegistry(dataDir, rebuilt);
+  return { ...rebuilt, books };
 }
 
 export async function listRecoveredBooks({ dataDir, now = () => new Date() }) {

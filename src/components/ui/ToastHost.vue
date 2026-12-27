@@ -49,6 +49,17 @@ const confirmOptions = computed(
         <Icon :name="TOAST_ICONS[toast.type] ?? 'info'" :size="16" />
         <span class="toast-message">{{ toast.message }}</span>
         <button
+          v-if="toast.action"
+          type="button"
+          class="toast-undo"
+          @click="
+            dismissToast(toast.id);
+            toast.action.run();
+          "
+        >
+          {{ toast.action.label }}
+        </button>
+        <button
           type="button"
           class="toast-dismiss"
           aria-label="Dismiss notification"
@@ -113,6 +124,11 @@ const confirmOptions = computed(
 
 .toast-message {
   flex: 1;
+}
+
+.toast-undo {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .toast-dismiss {

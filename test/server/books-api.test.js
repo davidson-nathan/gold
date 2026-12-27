@@ -185,6 +185,23 @@ describe('books API startup', () => {
 });
 
 describe('books API operations', () => {
+  it('rejects a stale book-scoped write after switching books', async () => {
+    await withServer({}, async (server) => {
+      const created = await server.api('/api/books', {
+        method: 'POST',
+        body: { source: { type: 'empty' } },
+      });
+      await server.api(`/api/books/${created.body.id}/open`, {
+        method: 'POST',
+      });
+      const response = await server.api('/api/data/reset', {
+        method: 'POST',
+        headers: { 'x-gold-book': 'personal' },
+      });
+      assert.equal(response.status, 409);
+      assert.equal(response.body.error.code, 'BOOK_CLOSED');
+    });
+  });
   it('creates and opens a book, then exposes its settings', async () => {
     await withServer({}, async (server) => {
       const created = await server.api('/api/books', {

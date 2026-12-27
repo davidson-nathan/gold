@@ -34,6 +34,13 @@ export function createApp({
 
   if (store) {
     app.use(API_PREFIX, (req, res, next) => {
+      const expectedBook = req.get('X-Gold-Book');
+      if (expectedBook && expectedBook !== store.active?.id) {
+        next(
+          bookClosed('The active book changed. Retry in the intended book.'),
+        );
+        return;
+      }
       if (store.active) {
         next();
         return;

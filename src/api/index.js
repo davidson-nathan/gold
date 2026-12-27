@@ -97,6 +97,17 @@ export const api = {
     open: (id) => post(`/api/books/${segment(id)}/open`),
     close: () => post('/api/books/close'),
     remove: (id) => remove(`/api/books/${segment(id)}`),
+    recovery: () => read('/api/books/recovery'),
+    restore: (token) => post(`/api/books/recovery/${segment(token)}/restore`),
+    forget: (token) =>
+      post(`/api/books/recovery/${segment(token)}/forget`, { confirm: true }),
+  },
+
+  recovery: {
+    list: () => read('/api/data/recovery'),
+    restore: (token) => post(`/api/data/recovery/${segment(token)}/restore`),
+    forget: (token) =>
+      post(`/api/data/recovery/${segment(token)}/forget`, { confirm: true }),
   },
 
   device: {
@@ -118,7 +129,11 @@ export const api = {
     create: (body) => create('/api/accounts', body),
     get: (id) => read(`/api/accounts/${segment(id)}`),
     update: (id, body) => update(`/api/accounts/${segment(id)}`, body),
-    remove: (id) => remove(`/api/accounts/${segment(id)}`),
+    remove: (id) =>
+      request(`/api/accounts/${segment(id)}`, {
+        method: 'DELETE',
+        query: { undo: 1 },
+      }),
     archive: (id, archived) =>
       post(`/api/accounts/${segment(id)}/archive`, { archived }),
   },
@@ -128,7 +143,11 @@ export const api = {
     create: (body) => create('/api/transactions', body),
     get: (id) => read(`/api/transactions/${segment(id)}`),
     update: (id, body) => update(`/api/transactions/${segment(id)}`, body),
-    remove: (id) => remove(`/api/transactions/${segment(id)}`),
+    remove: (id) =>
+      request(`/api/transactions/${segment(id)}`, {
+        method: 'DELETE',
+        query: { undo: 1 },
+      }),
     payees: (q) => read('/api/payees', { q }),
   },
 

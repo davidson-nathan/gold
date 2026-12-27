@@ -52,6 +52,16 @@ const UPDATE_SCHEMA = Object.freeze({
 export function createBooksRouter({ store }) {
   const router = express.Router();
 
+  router.get('/books/recovery', async (_req, res) => {
+    res.json({ items: await store.listDeletedBooks() });
+  });
+  router.post('/books/recovery/:token/restore', async (req, res) => {
+    res.json(await store.restoreBook(req.params.token));
+  });
+  router.post('/books/recovery/:token/forget', async (req, res) => {
+    res.json(await store.forgetBook(req.params.token, req.body?.confirm));
+  });
+
   router.get('/books', async (req, res) => {
     res.status(200).json(await store.list());
   });

@@ -5,6 +5,7 @@ import api from '../api/index.js';
 import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
 import { useToast } from '../composables/useToast.js';
+import { useDeletionUndo } from '../composables/useDeletionUndo.js';
 import { addMonths, monthOf, monthRange, today } from '../lib/date.js';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
@@ -55,6 +56,7 @@ const router = useRouter();
 const app = useAppStore();
 const reference = useReferenceStore();
 const { toast, confirm } = useToast();
+const showDeletionUndo = useDeletionUndo();
 
 const items = ref([]);
 const total = ref(0);
@@ -416,7 +418,7 @@ async function toggleStatus(item) {
 async function remove(item) {
   const accepted = await confirm({
     title: 'Delete transaction?',
-    message: `"${item.payee || 'This transaction'}" will be removed permanently.`,
+    message: `"${item.payee || 'This transaction'}" will be moved to recovery for 30 days.`,
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -424,8 +426,11 @@ async function remove(item) {
     return;
   }
   try {
-    await api.transactions.remove(item.id);
-    toast.success('Transaction deleted.');
+    const recovery = await api.transactions.remove(item.id);
+    showDeletionUndo(recovery, 'transaction', async () => {
+      await load();
+      await reference.refresh();
+    });
     await load();
     await reference.refresh();
   } catch (error) {

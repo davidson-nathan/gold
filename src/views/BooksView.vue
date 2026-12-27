@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useAppStore } from '../stores/app.js';
 import { useBooksStore } from '../stores/books.js';
 import { useToast } from '../composables/useToast.js';
+import { useDeletionUndo } from '../composables/useDeletionUndo.js';
+import RecoveryPanel from '../components/settings/RecoveryPanel.vue';
 import BookCard from '../components/books/BookCard.vue';
 import NewBookDialog from '../components/books/NewBookDialog.vue';
 import Badge from '../components/ui/Badge.vue';
@@ -27,6 +29,7 @@ const FILTERS = Object.freeze([
 const app = useAppStore();
 const books = useBooksStore();
 const { toast, confirm } = useToast();
+const showDeletionUndo = useDeletionUndo();
 
 const loading = ref(false);
 const loadError = ref(null);
@@ -155,7 +158,7 @@ async function submitRename() {
 async function removeBook(book) {
   const accepted = await confirm({
     title: 'Delete book?',
-    message: `"${book.name}" and its data will be removed. An export file is written first.`,
+    message: `"${book.name}" will be moved to recovery for 30 days. An export file is written first.`,
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -163,8 +166,8 @@ async function removeBook(book) {
     return;
   }
   try {
-    await books.remove(book.id);
-    toast.success('Book deleted.');
+    const recovery = await books.remove(book.id);
+    showDeletionUndo(recovery, 'book', () => books.load());
   } catch (cause) {
     toast.error(cause.message);
   }
@@ -236,6 +239,7 @@ async function removeBook(book) {
       </div>
     </section>
 
+    <RecoveryPanel books-only />
     <section class="book-group" data-group="sample-books">
       <header class="group-header">
         <div>

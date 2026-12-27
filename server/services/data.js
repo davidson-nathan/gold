@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { today } from '../domain/dates.js';
 import { AppError } from '../errors.js';
 import { createEmptyStore } from '../store/empty-store.js';
-import { migrateStore } from '../store/migrations.js';
+import { migrateStore, STORE_VERSION } from '../store/migrations.js';
 import {
   DEMO_FX_RATES,
   DEMO_PROFILES,
@@ -108,8 +108,12 @@ export async function importData({ store }, payload) {
   }
 
   const data = migrateStore(payload.data, storeVersion);
-  await store.replace(data);
-  return { counts: collectionCounts(store.data) };
+  const result = await store.replace(data, {
+    operation: 'import',
+    validate: validateStore,
+    version: STORE_VERSION,
+  });
+  return { counts: collectionCounts(result ?? store.data) };
 }
 
 /** Lists the data directory and every database file under backups. */
@@ -168,26 +172,22 @@ export async function dataInfo({ store }) {
  * ahead of the reset is preserved.
  */
 export async function resetData({ store }) {
-  let settings;
-
-  await store.update((draft) => {
-    const state = createEmptyStore();
-    state.settings = {
-      ...draft.settings,
-      onboarded: false,
-      demoProfile: null,
-    };
-    validateStore(state);
-
-    for (const key of Object.keys(draft)) {
-      delete draft[key];
-    }
-    Object.assign(draft, state);
-    settings = structuredClone(state.settings);
-  });
+  const result = await store.replace(
+    (draft) => {
+      const state = createEmptyStore();
+      state.settings = {
+        ...draft.settings,
+        onboarded: false,
+        demoProfile: null,
+      };
+      return state;
+    },
+    { operation: 'reset', validate: validateStore, version: STORE_VERSION },
+  );
+  const state = result ?? store.data;
   return {
-    settings,
-    counts: collectionCounts(store.data),
+    settings: structuredClone(state.settings),
+    counts: collectionCounts(state),
   };
 }
 
@@ -203,22 +203,25 @@ export async function loadDemoData(
   const { profile = 'usd' } = validate(body ?? {}, {
     profile: { type: 'string', enum: DEMO_PROFILE_IDS },
   });
-  const demo = createDemoData({ today: today(now()), profile });
-
-  demo.settings = {
-    ...structuredClone(store.data.settings),
-    currency: DEMO_PROFILES[profile].baseCurrency,
-    fxRates: { ...DEMO_FX_RATES },
-    demoProfile: profile,
-    onboarded: true,
-  };
-  validateStore(demo);
-
-  await store.replace(demo);
+  const result = await store.replace(
+    (current) => {
+      const demo = createDemoData({ today: today(now()), profile });
+      demo.settings = {
+        ...current.settings,
+        currency: DEMO_PROFILES[profile].baseCurrency,
+        fxRates: { ...DEMO_FX_RATES },
+        demoProfile: profile,
+        onboarded: true,
+      };
+      return demo;
+    },
+    { operation: 'demo', validate: validateStore, version: STORE_VERSION },
+  );
+  const state = result ?? store.data;
   return {
     profile,
-    settings: structuredClone(store.data.settings),
-    counts: collectionCounts(store.data),
+    settings: structuredClone(state.settings),
+    counts: collectionCounts(state),
   };
 }
 

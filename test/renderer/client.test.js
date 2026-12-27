@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setRequestBook } from '../../src/api/book-scope.js';
 import {
   ApiError,
   connect,
@@ -38,6 +39,26 @@ async function capture(promise) {
 }
 
 describe('request', () => {
+  it('scopes book data requests while leaving book management available', async () => {
+    const send = vi.fn(async () => jsonResponse(200, {}));
+    setRequestBook('book-1');
+    try {
+      await request('/api/data/reset', {
+        baseUrl: BASE_URL,
+        token: TOKEN,
+        fetch: send,
+      });
+      await request('/api/books', {
+        baseUrl: BASE_URL,
+        token: TOKEN,
+        fetch: send,
+      });
+      expect(send.mock.calls[0][1].headers['x-gold-book']).toBe('book-1');
+      expect(send.mock.calls[1][1].headers['x-gold-book']).toBeUndefined();
+    } finally {
+      setRequestBook(null);
+    }
+  });
   it('sends the bearer token to the resolved loopback base URL', async () => {
     resetConnection();
     installBridge();

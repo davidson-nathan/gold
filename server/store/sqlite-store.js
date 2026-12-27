@@ -7,6 +7,8 @@ import {
   stat,
   unlink,
 } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../errors.js';
@@ -22,6 +24,9 @@ const CREATE_TABLE_SQL = [
 ].join('');
 const CREATE_METADATA_SQL =
   'CREATE TABLE IF NOT EXISTS store_metadata (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)';
+const CREATE_RECOVERY_SQL =
+  'CREATE TABLE IF NOT EXISTS deletion_recovery (token TEXT PRIMARY KEY, expires_at TEXT NOT NULL, record TEXT NOT NULL)';
+const RECOVERY_MS = 30 * 24 * 60 * 60 * 1000;
 
 const UPSERT_SQL = [
   'INSERT INTO store_entries(key, value) VALUES (?, ?)',
@@ -218,6 +223,7 @@ function initializeDatabase(database) {
   database.exec('PRAGMA synchronous=FULL');
   database.exec(CREATE_TABLE_SQL);
   database.exec(CREATE_METADATA_SQL);
+  database.exec(CREATE_RECOVERY_SQL);
   assertHealthy(database);
   return readRows(database);
 }
@@ -251,10 +257,13 @@ function collectWrites(previous, next) {
 
   for (const key of Object.keys(next)) {
     const serialized = JSON.stringify(next[key]);
-    if (serialized === undefined) {
-      removed.push(key);
-      continue;
-    }
+    if (
+      serialized === undefined ||
+      !isDeepStrictEqual(JSON.parse(serialized), next[key])
+    )
+      throw new TypeError(
+        `The stored value for "${key}" must be JSON serializable.`,
+      );
     if (
       !Object.prototype.hasOwnProperty.call(previous, key) ||
       JSON.stringify(previous[key]) !== serialized
@@ -385,6 +394,19 @@ export async function openStore(options = {}) {
   }
 
   async function writeDailyBackup() {
+    try {
+      await ensureDailyBackup();
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        'BACKUP_WRITE_FAILED',
+        409,
+        'The daily backup could not be written. Check disk space and backup permissions. The active book was left unchanged.',
+      );
+    }
+  }
+
+  async function ensureDailyBackup() {
     if (!hasRows()) {
       return;
     }
@@ -399,10 +421,22 @@ export async function openStore(options = {}) {
   }
 
   async function writeSnapshot(operation) {
-    await mkdir(backupDir, { recursive: true });
-    const stamp = localStamp(toDate(now()));
-    const target = await uniquePath(backupDir, `pre-${operation}-${stamp}.db`);
-    writeSnapshotFile(target);
+    try {
+      await mkdir(backupDir, { recursive: true });
+      const stamp = localStamp(toDate(now()));
+      const target = await uniquePath(
+        backupDir,
+        `pre-${operation}-${stamp}.db`,
+      );
+      writeSnapshotFile(target);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        'BACKUP_WRITE_FAILED',
+        409,
+        `The ${operation} recovery backup could not be written. Check disk space and backup permissions. The active book was left unchanged.`,
+      );
+    }
   }
 
   function writeSnapshotFile(target) {
@@ -423,11 +457,12 @@ export async function openStore(options = {}) {
     }
   }
 
-  function replaceRows(next, entries, version = null) {
+  function replaceRows(next, entries, version = null, clearRecovery = false) {
     const current = statementsFor();
     transaction(() => {
       current.clear.run();
       for (const [key, value] of entries) current.upsert.run(key, value);
+      if (clearRecovery) database.exec('DELETE FROM deletion_recovery');
       if (version !== null) {
         database
           .prepare(
@@ -448,7 +483,10 @@ export async function openStore(options = {}) {
     const next = structuredClone(state);
     const entries = Object.entries(next).map(([key, value]) => {
       const serialized = JSON.stringify(value);
-      if (serialized === undefined) {
+      if (
+        serialized === undefined ||
+        !isDeepStrictEqual(JSON.parse(serialized), value)
+      ) {
         throw new TypeError(
           `The top-level value for "${key}" is not serializable.`,
         );
@@ -456,6 +494,52 @@ export async function openStore(options = {}) {
       return [key, serialized];
     });
     return { next, entries };
+  }
+
+  function commitUpdate(draft, writes, { recovery, consume } = {}) {
+    const current = statementsFor();
+    transaction(() => {
+      for (const [key, value] of writes.changed) current.upsert.run(key, value);
+      for (const key of writes.removed) current.remove.run(key);
+      if (recovery) {
+        database
+          .prepare('DELETE FROM deletion_recovery WHERE expires_at <= ?')
+          .run(recovery.createdAt);
+        database
+          .prepare(
+            'INSERT INTO deletion_recovery(token, expires_at, record) VALUES (?, ?, ?)',
+          )
+          .run(recovery.token, recovery.expiresAt, JSON.stringify(recovery));
+      }
+      if (consume)
+        database
+          .prepare('DELETE FROM deletion_recovery WHERE token = ?')
+          .run(consume);
+    });
+    store.data = draft;
+    return draft;
+  }
+
+  function recoveryRecord(token) {
+    const row = database
+      .prepare(
+        'SELECT record, expires_at FROM deletion_recovery WHERE token = ?',
+      )
+      .get(token);
+    if (!row)
+      throw new AppError(
+        'UNDO_NOT_FOUND',
+        404,
+        'This recovery item is no longer available.',
+      );
+    if (row.expires_at <= toDate(now()).toISOString()) {
+      throw new AppError(
+        'UNDO_EXPIRED',
+        409,
+        'The recovery period has expired.',
+      );
+    }
+    return JSON.parse(row.record);
   }
 
   const store = {
@@ -474,30 +558,9 @@ export async function openStore(options = {}) {
         if (!Number.isSafeInteger(version) || version < 1) {
           throw new TypeError('Expected a positive schema version.');
         }
-        const next = structuredClone(state);
-        const entries = Object.entries(next).map(([key, value]) => {
-          const serialized = JSON.stringify(value);
-          if (serialized === undefined) {
-            throw new TypeError(
-              `The top-level value for "${key}" is not serializable.`,
-            );
-          }
-          return [key, serialized];
-        });
+        const { next, entries } = serializeState(state);
         if (backup) await writeSnapshot('upgrade');
-        const current = statementsFor();
-        transaction(() => {
-          current.clear.run();
-          for (const [key, value] of entries) current.upsert.run(key, value);
-          database
-            .prepare(
-              'INSERT INTO store_metadata(id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
-            )
-            .run(version);
-        });
-        store.data = next;
-        schemaVersion = version;
-        return next;
+        return replaceRows(next, entries, version);
       });
     },
     update(mutator) {
@@ -528,13 +591,85 @@ export async function openStore(options = {}) {
         return store.data;
       });
     },
-    replace(state) {
+    replace(state, { operation = 'import', validate, version = null } = {}) {
       return enqueue(async () => {
-        const { next, entries } = serializeState(state);
+        const candidate =
+          typeof state === 'function'
+            ? await state(structuredClone(store.data))
+            : state;
+        const { next, entries } = serializeState(candidate);
+        if (validate) validate(next);
+        if (version !== null && (!Number.isSafeInteger(version) || version < 1))
+          throw new TypeError('Expected a positive schema version.');
         if (hasRows()) {
-          await writeSnapshot('import');
+          await writeSnapshot(operation);
         }
-        return replaceRows(next, entries);
+        try {
+          return replaceRows(next, entries, version, true);
+        } catch {
+          throw new AppError(
+            'REPLACEMENT_FAILED',
+            409,
+            `The ${operation} could not be committed. The active book was left unchanged. Check disk space and retry using the recovery backup if needed.`,
+          );
+        }
+      });
+    },
+    updateRecoverable(type, entityId, mutate) {
+      return enqueue(async () => {
+        const draft = structuredClone(store.data);
+        const payload = await mutate(draft);
+        const createdAt = toDate(now());
+        const recovery = {
+          token: randomUUID(),
+          type,
+          entityId,
+          payload,
+          createdAt: createdAt.toISOString(),
+          expiresAt: new Date(createdAt.getTime() + RECOVERY_MS).toISOString(),
+        };
+        const writes = collectWrites(store.data, draft);
+        await writeDailyBackup();
+        commitUpdate(draft, writes, { recovery });
+        return { token: recovery.token, expiresAt: recovery.expiresAt };
+      });
+    },
+    listRecovery() {
+      return enqueue(() =>
+        database
+          .prepare(
+            'SELECT record FROM deletion_recovery WHERE expires_at > ? ORDER BY expires_at DESC',
+          )
+          .all(toDate(now()).toISOString())
+          .map(({ record }) => {
+            const { token, type, entityId, createdAt, expiresAt, payload } =
+              JSON.parse(record);
+            const label = payload[type]?.name ?? payload[type]?.payee ?? type;
+            return { token, type, entityId, createdAt, expiresAt, label };
+          }),
+      );
+    },
+    restoreDeletion(token, restore) {
+      return enqueue(async () => {
+        const record = recoveryRecord(token);
+        const draft = structuredClone(store.data);
+        await restore(draft, record);
+        const writes = collectWrites(store.data, draft);
+        await writeDailyBackup();
+        return commitUpdate(draft, writes, { consume: token });
+      });
+    },
+    forgetRecovery(token) {
+      return enqueue(() => {
+        const result = database
+          .prepare('DELETE FROM deletion_recovery WHERE token = ?')
+          .run(token);
+        if (!result.changes)
+          throw new AppError(
+            'UNDO_NOT_FOUND',
+            404,
+            'This recovery item is no longer available.',
+          );
       });
     },
     restoreBackup(prepare, version) {
@@ -552,7 +687,7 @@ export async function openStore(options = {}) {
             'The recovery backup could not be written. Check disk space and backup permissions. The active book was left unchanged.',
           );
         }
-        return replaceRows(next, entries, version);
+        return replaceRows(next, entries, version, true);
       });
     },
     close() {

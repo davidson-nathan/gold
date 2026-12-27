@@ -1256,10 +1256,10 @@ describe('reset and demo', () => {
       assert.doesNotThrow(() => validateStore(exported.body.data));
 
       const files = backupFiles(server.dataDir).filter((file) =>
-        file.startsWith('pre-import-'),
+        file.startsWith('pre-demo-'),
       );
       assert.deepEqual(files.length, 1);
-      assert.match(files[0], /^pre-import-\d{8}-\d{6}(?:-\d+)?\.db$/);
+      assert.match(files[0], /^pre-demo-\d{8}-\d{6}(?:-\d+)?\.db$/);
     } finally {
       await server.close();
     }

@@ -9,6 +9,8 @@
  * is the only place in the renderer that talks to the network.
  */
 
+import { requestBook } from './book-scope.js';
+
 const LOOPBACK_HOST = '127.0.0.1';
 const LOOPBACK_PROTOCOL = 'http:';
 const HEALTH_PATH = '/api/health';
@@ -325,9 +327,17 @@ export async function request(path, options = {}) {
 
   let response;
   try {
+    const book = requestBook();
+    const scoped =
+      path.startsWith('/api/') &&
+      !/^\/api\/(?:books(?:\/|$)|device(?:\?|$)|health(?:\?|$))/.test(path);
     response = await send(url, {
       method,
-      headers: buildHeaders(headers, resolved.token, body !== undefined),
+      headers: buildHeaders(
+        book && scoped ? { ...headers, 'x-gold-book': book } : headers,
+        resolved.token,
+        body !== undefined,
+      ),
       body:
         body === undefined
           ? undefined

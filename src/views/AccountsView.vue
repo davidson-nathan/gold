@@ -5,6 +5,7 @@ import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
 import { useMoney } from '../composables/useMoney.js';
 import { useToast } from '../composables/useToast.js';
+import { useDeletionUndo } from '../composables/useDeletionUndo.js';
 import AccountFormModal from '../components/accounts/AccountFormModal.vue';
 import AccountsSummary from '../components/accounts/AccountsSummary.vue';
 import Button from '../components/ui/Button.vue';
@@ -77,6 +78,7 @@ const app = useAppStore();
 const reference = useReferenceStore();
 const { money } = useMoney();
 const { toast, confirm } = useToast();
+const showDeletionUndo = useDeletionUndo();
 
 const ready = ref(false);
 const loadError = ref(null);
@@ -274,7 +276,7 @@ async function setArchived(account, archived) {
 async function remove(account) {
   const accepted = await confirm({
     title: 'Delete account?',
-    message: `"${account.name}" will be removed permanently.`,
+    message: `"${account.name}" will be moved to recovery for 30 days.`,
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -282,8 +284,11 @@ async function remove(account) {
     return;
   }
   try {
-    await api.accounts.remove(account.id);
-    toast.success('Account deleted.');
+    const recovery = await api.accounts.remove(account.id);
+    showDeletionUndo(recovery, 'account', async () => {
+      await reference.refresh();
+      if (showArchived.value) await loadArchived();
+    });
     await reference.refresh();
     if (showArchived.value) {
       await loadArchived();

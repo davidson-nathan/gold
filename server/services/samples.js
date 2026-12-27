@@ -7,6 +7,7 @@ import {
   sampleCatalog,
 } from '../store/samples.js';
 import { validateStore } from '../store/schema.js';
+import { STORE_VERSION } from '../store/migrations.js';
 import { validate } from '../validation.js';
 
 // Collections a batch owns. `prices` is keyed by symbol and handled apart.
@@ -272,7 +273,11 @@ export async function loadSample({ store, now = () => new Date() }, id, body) {
     const batch = createBatch(id, mode, loadedAt, recordsOfDataset(state));
     state.sampleBatches = [batch];
     validateStore(state);
-    await store.replace(state);
+    await store.replace(state, {
+      operation: 'import',
+      validate: validateStore,
+      version: STORE_VERSION,
+    });
     return { batch, counts: datasetCounts(state) };
   }
 
@@ -327,7 +332,11 @@ export async function addAllSamples({ store, now = () => new Date() }, body) {
       batches.push(batch);
     }
     validateStore(state);
-    await store.replace(state);
+    await store.replace(state, {
+      operation: 'import',
+      validate: validateStore,
+      version: STORE_VERSION,
+    });
     return { batches: batches.map((batch) => batch.id), skipped };
   }
 

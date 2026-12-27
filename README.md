@@ -207,8 +207,10 @@ Backups are written inside each book's directory, under `backups/`:
 - **Daily**: before the first write of each local day, the database is copied to
   `backups/gold-YYYY-MM-DD.db` (a `-N` suffix is added if that name already exists). The newest 14
   daily backups are kept.
-- **Pre-import**: every replacement (import, demo data, sample data in replace mode) first writes
+- **Pre-import**: imports and sample replacements first write
   `backups/pre-import-YYYYMMDD-HHMMSS.db`.
+- **Pre-reset and pre-demo**: reset and demo replacement write
+  `backups/pre-reset-YYYYMMDD-HHMMSS.db` and `backups/pre-demo-YYYYMMDD-HHMMSS.db`.
 - **Pre-restore**: restoring a backup first writes `backups/pre-restore-YYYYMMDD-HHMMSS.db`.
   Recovery snapshots, including pre-restore and pre-upgrade snapshots, are kept until
   the user removes them. Daily retention applies only to daily backups.
@@ -224,6 +226,28 @@ cannot be restored from the screen. Keep a copy and use the manual recovery proc
 All actions apply to the open book only. The
 Demo account panel shows the active demo account, if any, with a Switch button for each profile
 and an **Exit demo and start fresh** action.
+
+Replacement candidates are validated and serialized before the recovery snapshot is
+written. SQLite commits the data and storage version together. If snapshot creation or
+the commit fails, the active book remains unchanged. Retry after checking disk space and
+permissions, or verify and restore a snapshot in Settings > Data.
+
+### Deleted item recovery
+
+Transactions and unreferenced accounts can be restored using the Undo notification or
+Settings > Data. Recovery records belong to the book and survive restarts for 30 days.
+Restoring rechecks identifiers and references. A conflict leaves the recovery record in
+place so it can be retried or permanently deleted. Expired records are hidden and removed
+on the next deletion in that book.
+
+Deleted books remain on disk for 30 days and appear in the Books recovery list.
+Personal and currently open books cannot be deleted. Expired books cannot be restored
+and remain listed until explicitly deleted permanently. Book deletion also writes a JSON
+export. Permanent deletion requires confirmation.
+
+JSON exports exclude deletion recovery records. SQLite snapshots include the recovery
+table, but restoring a snapshot or replacing a book clears pending recovery records.
+Keep snapshots and exports private because they contain financial data.
 
 To restore a backup manually:
 

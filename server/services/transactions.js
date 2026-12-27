@@ -638,18 +638,23 @@ export async function updateTransaction(
  * referenced it, so no dangling reference survives.
  */
 export async function deleteTransaction({ store }, id) {
-  await store.update((draft) => {
-    const exists = (draft.transactions ?? []).some((item) => item.id === id);
-    if (!exists) {
+  return store.updateRecoverable('transaction', id, (draft) => {
+    const transaction = (draft.transactions ?? []).find(
+      (item) => item.id === id,
+    );
+    if (!transaction) {
       throw notFound('Transaction not found.');
     }
+    const contributions = [];
     draft.transactions = draft.transactions.filter((item) => item.id !== id);
     for (const contribution of draft.contributions ?? []) {
       if (contribution.transactionId === id) {
         contribution.transactionId = null;
+        contributions.push(structuredClone(contribution));
       }
     }
     validateStore(draft);
+    return { transaction: structuredClone(transaction), contributions };
   });
 }
 

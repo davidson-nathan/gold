@@ -7,6 +7,7 @@ import { useReferenceStore } from '../stores/reference.js';
 import { useDate } from '../composables/useDate.js';
 import { useMoney } from '../composables/useMoney.js';
 import { useToast } from '../composables/useToast.js';
+import { useDeletionUndo } from '../composables/useDeletionUndo.js';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -41,6 +42,7 @@ const reference = useReferenceStore();
 const { money } = useMoney();
 const { monthLabel, monthOf, monthRange, today } = useDate();
 const { toast, confirm } = useToast();
+const showDeletionUndo = useDeletionUndo();
 
 const account = ref(null);
 const transactions = ref([]);
@@ -194,7 +196,7 @@ async function toggleStatus(item) {
 async function removeTransaction(item) {
   const accepted = await confirm({
     title: 'Delete transaction?',
-    message: `"${item.payee || 'This transaction'}" will be removed permanently.`,
+    message: `"${item.payee || 'This transaction'}" will be moved to recovery for 30 days.`,
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -202,8 +204,11 @@ async function removeTransaction(item) {
     return;
   }
   try {
-    await api.transactions.remove(item.id);
-    toast.success('Transaction deleted.');
+    const recovery = await api.transactions.remove(item.id);
+    showDeletionUndo(recovery, 'transaction', async () => {
+      await load();
+      await reference.refresh();
+    });
     await load();
     await reference.refresh();
   } catch (cause) {

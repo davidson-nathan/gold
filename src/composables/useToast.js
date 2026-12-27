@@ -49,16 +49,19 @@ export function dismissToast(id) {
  * @param {string} message text shown to the user
  * @returns {void}
  */
-function pushToast(type, message) {
+function pushToast(type, message, action) {
   const id = nextId;
   nextId += 1;
 
-  toastState.toasts.push({ id, type, message });
+  toastState.toasts.push({ id, type, message, action });
   while (toastState.toasts.length > MAX_TOASTS) {
     dismissToast(toastState.toasts[0].id);
   }
 
-  const timer = setTimeout(() => dismissToast(id), TOAST_DURATION);
+  const timer = setTimeout(
+    () => dismissToast(id),
+    action ? 12000 : TOAST_DURATION,
+  );
   timers.set(id, timer);
 }
 
@@ -143,6 +146,7 @@ export function useToast() {
       success: (message) => pushToast('success', message),
       error: (message) => pushToast('error', message),
       info: (message) => pushToast('info', message),
+      action: (message, action) => pushToast('success', message, action),
     },
     confirm,
   };

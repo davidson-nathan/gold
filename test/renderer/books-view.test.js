@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
     open: vi.fn(),
     close: vi.fn(),
     remove: vi.fn(),
+    recovery: vi.fn(),
   },
   device: { get: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn() },
@@ -169,6 +170,7 @@ beforeEach(() => {
   api.books.open.mockResolvedValue({ id: 'book-usd' });
   api.books.close.mockResolvedValue({ closed: true });
   api.books.remove.mockResolvedValue({ removed: 'book-usd' });
+  api.books.recovery.mockResolvedValue({ items: [] });
   api.device.get.mockResolvedValue({ ...DEVICE });
   api.settings.get.mockResolvedValue({ ...SETTINGS });
   api.settings.update.mockImplementation(async (partial) => ({

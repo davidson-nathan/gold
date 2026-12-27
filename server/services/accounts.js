@@ -6,7 +6,11 @@ import {
 } from '../domain/ledger.js';
 import { mulRound } from '../domain/money.js';
 import { AppError, notFound } from '../errors.js';
-import { ACCOUNT_SCHEMA, validateAccount } from '../store/schema.js';
+import {
+  ACCOUNT_SCHEMA,
+  validateAccount,
+  validateStore,
+} from '../store/schema.js';
 import { validate } from '../validation.js';
 
 const DEFAULT_COLOR = '#c9951b';
@@ -348,13 +352,15 @@ export async function updateAccount(
 
 /** Deletes an account that nothing references. */
 export async function deleteAccount({ store }, id) {
-  await store.update((draft) => {
-    findAccount(draft, id);
+  return store.updateRecoverable('account', id, (draft) => {
+    const account = structuredClone(findAccount(draft, id));
     const counts = guardReferences(draft, id);
     if (hasReferences(counts)) {
       throw inUseError('Account is in use.', counts);
     }
     draft.accounts = draft.accounts.filter((account) => account.id !== id);
+    validateStore(draft);
+    return { account };
   });
 }
 

@@ -31,7 +31,8 @@ export function createAccountsRouter({ store, now = () => new Date() }) {
   });
 
   router.delete('/accounts/:id', async (req, res) => {
-    await deleteAccount({ store }, req.params.id);
+    const recovery = await deleteAccount({ store }, req.params.id);
+    if (req.query.undo === '1') return res.status(200).json(recovery);
     res.status(204).end();
   });
 

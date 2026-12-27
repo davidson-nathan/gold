@@ -20,10 +20,29 @@ import {
   resetData,
 } from '../services/data.js';
 import { getSettings, updateSettings } from '../services/settings.js';
+import { restoreDeletion } from '../services/deletion-recovery.js';
+import { AppError } from '../errors.js';
 
 /** Builds the router for settings, categories and data management. */
 export function createMetaRouter({ store, now = () => new Date() }) {
   const router = express.Router();
+
+  router.get('/data/recovery', async (_req, res) => {
+    res.json({ items: await store.listRecovery() });
+  });
+  router.post('/data/recovery/:token/restore', async (req, res) => {
+    res.json(await restoreDeletion({ store }, req.params.token));
+  });
+  router.post('/data/recovery/:token/forget', async (req, res) => {
+    if (req.body?.confirm !== true)
+      throw new AppError(
+        'VALIDATION_ERROR',
+        400,
+        'Confirm permanent deletion.',
+      );
+    await store.forgetRecovery(req.params.token);
+    res.status(204).end();
+  });
 
   router.get('/settings', (req, res) => {
     res.status(200).json(getSettings({ store }));

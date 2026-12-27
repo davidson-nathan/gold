@@ -1,7 +1,7 @@
 import { forbiddenOrigin } from '../errors.js';
 
 export const CORS_ALLOWED_METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
-export const CORS_ALLOWED_HEADERS = 'Authorization, Content-Type';
+export const CORS_ALLOWED_HEADERS = 'Authorization, Content-Type, X-Gold-Book';
 
 export function createCorsMiddleware({ allowedOrigins = [] } = {}) {
   const allowed = new Set(allowedOrigins);

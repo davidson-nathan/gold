@@ -8,6 +8,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import api from '../api/index.js';
+import { setRequestBook } from '../api/book-scope.js';
 import router from '../router.js';
 import { useAppStore } from './app.js';
 import { useReferenceStore } from './reference.js';
@@ -34,6 +35,7 @@ export const useBooksStore = defineStore('books', () => {
     books.value = result?.books ?? [];
     samples.value = result?.samples ?? [];
     activeId.value = result?.activeId ?? null;
+    setRequestBook(activeId.value);
     openingError.value = result?.openingError ?? null;
     if (activeId.value === null) {
       await bootstrapAppearance();
@@ -79,6 +81,7 @@ export const useBooksStore = defineStore('books', () => {
     }
     openingError.value = null;
     activeId.value = entry?.id ?? id;
+    setRequestBook(activeId.value);
 
     const app = useAppStore();
     const reference = useReferenceStore();
@@ -97,6 +100,7 @@ export const useBooksStore = defineStore('books', () => {
   async function exit() {
     await api.books.close();
     activeId.value = null;
+    setRequestBook(null);
   }
 
   /**
@@ -131,8 +135,9 @@ export const useBooksStore = defineStore('books', () => {
    * @returns {Promise<void>}
    */
   async function remove(id) {
-    await api.books.remove(id);
+    const result = await api.books.remove(id);
     await load();
+    return result;
   }
 
   return {

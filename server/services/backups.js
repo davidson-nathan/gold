@@ -15,7 +15,7 @@ import { collectionCounts } from './data.js';
 const secret = randomBytes(32);
 const DAILY = /^gold-\d{4}-\d{2}-\d{2}(?:-\d+)?\.db$/;
 const RECOVERY =
-  /^(?:pre-(?:import|upgrade|restore)-\d{8}-\d{6}|corrupt-\d{8}-\d{6})(?:-\d+)?\.db$/;
+  /^(?:pre-(?:import|upgrade|restore|reset|demo)-\d{8}-\d{6}|corrupt-\d{8}-\d{6})(?:-\d+)?\.db$/;
 
 function backupError(message) {
   return new AppError('BACKUP_INVALID', 422, message);

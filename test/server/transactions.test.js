@@ -1153,6 +1153,22 @@ describe('transactions API delete', () => {
         });
         assert.equal(missing.status, 404);
         assert.equal(missing.body.error.code, 'NOT_FOUND');
+        const recovery = (
+          await server.api('/api/data/recovery')
+        ).body.items.find((item) => item.entityId === T1);
+        assert.ok(recovery);
+        const restored = await server.api(
+          `/api/data/recovery/${recovery.token}/restore`,
+          { method: 'POST' },
+        );
+        assert.equal(restored.status, 200);
+        assert.equal(await balanceOf(server.api, USD_CHECKING), 90000);
+        assert.equal(await balanceOf(server.api, BRL_CHECKING), 54000);
+        const restoredExport = await server.api('/api/export');
+        assert.equal(
+          restoredExport.body.data.contributions[0].transactionId,
+          T1,
+        );
       },
     );
   });

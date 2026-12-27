@@ -12,6 +12,7 @@ import IndexDataSettings from '../components/settings/IndexDataSettings.vue';
 import Icon from '../components/ui/Icon.vue';
 import SampleDataPanel from '../components/settings/SampleDataPanel.vue';
 import AppLockSettings from '../components/settings/AppLockSettings.vue';
+import RecoveryPanel from '../components/settings/RecoveryPanel.vue';
 
 /**
  * One entry of the section menu.
@@ -115,6 +116,7 @@ function setSection(id) {
         <div v-show="section === 'data'" class="settings-pane">
           <DemoAccountPanel />
           <DataManagementPanel />
+          <RecoveryPanel />
           <SampleDataPanel />
         </div>
       </div>

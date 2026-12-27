@@ -49,6 +49,7 @@ describe('sample dataset generator', () => {
         data: structuredClone(createEmptyStore()),
         async replace(data) {
           this.data = structuredClone(data);
+          return this.data;
         },
       };
       const payload = exportData({

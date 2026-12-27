@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
 import { today } from '../domain/dates.js';
 import { AppError, bookClosed, notFound, validationError } from '../errors.js';
@@ -135,6 +144,46 @@ export function createBookManager({
     return state.active;
   }
 
+  async function deletedDirectory(item) {
+    if (item.id === PERSONAL_BOOK_ID || state.registry.order.includes(item.id))
+      throw new AppError(
+        'UNDO_CONFLICT',
+        409,
+        'This book cannot be removed or restored.',
+      );
+    const directory = bookDirectory(dataDir, item.id);
+    const info = await lstat(directory);
+    if (!info.isDirectory() || info.isSymbolicLink())
+      throw new AppError(
+        'UNDO_CONFLICT',
+        409,
+        'The deleted book directory is unavailable.',
+      );
+    const marker = JSON.parse(
+      await readFile(join(directory, 'book-deleted.json'), 'utf8'),
+    );
+    if (marker.id !== item.id || marker.token !== item.token)
+      throw new AppError(
+        'UNDO_CONFLICT',
+        409,
+        'The deleted book identity has changed.',
+      );
+    return directory;
+  }
+
+  // Capture the book at submission time. A queued switch must never redirect
+  // a mutation intended for the previously displayed book.
+  function forActive(operation) {
+    const id = state.activeId;
+    return enqueue(state, () => {
+      if (!id || id !== state.activeId)
+        throw bookClosed(
+          'The active book changed. Retry in the intended book.',
+        );
+      return operation(requireActive(), id);
+    });
+  }
+
   async function refreshActiveCurrencies(store, id) {
     if (!id || store !== state.active) return;
     const directory = bookDirectory(dataDir, id);
@@ -255,30 +304,52 @@ export function createBookManager({
       };
     },
     update(mutator) {
-      return enqueue(state, async () => {
-        const store = requireActive();
-        const id = state.activeId;
+      return forActive(async (store, id) => {
         const result = await store.update(mutator);
-        await refreshActiveCurrencies(store, id);
+        try {
+          await refreshActiveCurrencies(store, id);
+        } catch {
+          state.entries = null;
+        }
         return result;
       });
     },
-    replace(value) {
-      return enqueue(state, async () => {
-        const store = requireActive();
-        const id = state.activeId;
-        const result = await store.replace(value);
-        await refreshActiveCurrencies(store, id);
+    replace(value, options) {
+      return forActive(async (store, id) => {
+        const result = await store.replace(value, options);
+        try {
+          await refreshActiveCurrencies(store, id);
+        } catch {
+          state.entries = null;
+        }
         return result;
       });
+    },
+    updateRecoverable(type, id, mutate) {
+      return forActive((store) => store.updateRecoverable(type, id, mutate));
+    },
+    listRecovery() {
+      return forActive((store) => store.listRecovery());
+    },
+    restoreDeletion(token, restore) {
+      return forActive(async (store, id) => {
+        const result = await store.restoreDeletion(token, restore);
+        try {
+          await refreshActiveCurrencies(store, id);
+        } catch {
+          state.entries = null;
+        }
+        return result;
+      });
+    },
+    forgetRecovery(token) {
+      return forActive((store) => store.forgetRecovery(token));
     },
     withActive(operation) {
-      return enqueue(state, () => operation(requireActive(), state.activeId));
+      return forActive(operation);
     },
     restoreBackup(prepare, version) {
-      return enqueue(state, async () => {
-        const store = requireActive();
-        const id = state.activeId;
+      return forActive(async (store, id) => {
         const result = await store.restoreBackup(
           () => prepare(store, id),
           version,
@@ -294,15 +365,19 @@ export function createBookManager({
       });
     },
     list() {
-      return refreshEntries().then((books) => ({
-        activeId: state.activeId,
-        openingError: state.openingError,
-        books: structuredClone(books),
-        samples: sampleCatalog().map((sample) => ({
-          ...sample,
-          bookId: books.find((book) => book.sampleId === sample.id)?.id ?? null,
-        })),
-      }));
+      return enqueue(state, async () => {
+        const books = await refreshEntries();
+        return {
+          activeId: state.activeId,
+          openingError: state.openingError,
+          books: structuredClone(books),
+          samples: sampleCatalog().map((sample) => ({
+            ...sample,
+            bookId:
+              books.find((book) => book.sampleId === sample.id)?.id ?? null,
+          })),
+        };
+      });
     },
     sampleCatalog() {
       return sampleCatalog();
@@ -442,9 +517,12 @@ export function createBookManager({
     },
     remove(id) {
       return enqueue(state, async () => {
+        if (!state.registry) state.registry = await readRegistry(dataDir);
         if (id === PERSONAL_BOOK_ID || id === state.activeId) {
           throw new AppError('IN_USE', 409, 'This book cannot be deleted.');
         }
+        if (!state.registry.order.includes(id))
+          throw notFound(`Book not found: ${id}.`);
         const directory = bookDirectory(dataDir, id);
         let meta;
         try {
@@ -460,55 +538,173 @@ export function createBookManager({
         try {
           await initializeStore(temporaryStore);
           const exportsDir = resolve(dataDir, EXPORT_DIRECTORY);
-          const exportFile = resolve(
-            exportsDir,
-            `book-${meta.id}-${stamp(now())}.json`,
-          );
-          if (dirname(exportFile) !== exportsDir) {
-            throw new Error(
-              'Book export path is outside the export directory.',
-            );
-          }
           await mkdir(exportsDir, { recursive: true });
-          await writeFile(
-            exportFile,
-            `${JSON.stringify(exportData({ store: temporaryStore, now }), null, 2)}\n`,
-            { flag: 'wx' },
-          );
+          const stem = `book-${meta.id}-${stamp(now())}`;
+          const content = `${JSON.stringify(exportData({ store: temporaryStore, now }), null, 2)}\n`;
+          for (let suffix = 0; ; suffix += 1) {
+            const exportFile = resolve(
+              exportsDir,
+              `${stem}${suffix ? `-${suffix}` : ''}.json`,
+            );
+            if (dirname(exportFile) !== exportsDir)
+              throw new Error(
+                'Book export path is outside the export directory.',
+              );
+            try {
+              await writeFile(exportFile, content, { flag: 'wx' });
+              break;
+            } catch (error) {
+              if (error.code !== 'EEXIST') throw error;
+            }
+          }
         } finally {
           await temporaryStore.close();
         }
-        const stagedDirectory = join(
-          dataDir,
-          `.${BOOKS_DIRECTORY}-${id}-${randomUUID()}`,
-        );
-        await rename(directory, stagedDirectory);
-        const previousOrder = state.registry.order;
-        const previousLastOpenedId = state.registry.lastOpenedId;
+        const deletedAt = new Date(now()).toISOString();
+        const recovery = {
+          token: randomUUID(),
+          id,
+          name: meta.name,
+          deletedAt,
+          expiresAt: new Date(
+            Date.parse(deletedAt) + 30 * 86400000,
+          ).toISOString(),
+        };
+        const marker = join(directory, 'book-deleted.json');
+        await writeFile(marker, JSON.stringify(recovery), { flag: 'wx' });
+        const previous = structuredClone(state.registry);
         state.registry.order = state.registry.order.filter(
           (bookId) => bookId !== id,
         );
-        if (state.registry.lastOpenedId === id) {
+        if (state.registry.lastOpenedId === id)
           state.registry.lastOpenedId = null;
-        }
+        state.registry.deleted = [...(state.registry.deleted ?? []), recovery];
         try {
           await persistRegistry();
         } catch (error) {
-          state.registry.order = previousOrder;
-          state.registry.lastOpenedId = previousLastOpenedId;
-          try {
-            await rename(stagedDirectory, directory);
-          } catch (restoreError) {
-            throw new AggregateError(
-              [error, restoreError],
-              'Book deletion could not be committed or restored.',
-            );
-          }
+          state.registry = previous;
+          await unlink(marker);
           throw error;
         }
-        await rm(stagedDirectory, { recursive: true, force: true });
         state.entries = null;
-        return { removed: id };
+        return {
+          removed: id,
+          token: recovery.token,
+          expiresAt: recovery.expiresAt,
+        };
+      });
+    },
+    listDeletedBooks() {
+      return enqueue(state, async () => {
+        if (!state.registry) state.registry = await readRegistry(dataDir);
+        return (state.registry.deleted ?? []).map((item) => ({
+          ...item,
+          expired: Date.parse(item.expiresAt) <= new Date(now()).getTime(),
+        }));
+      });
+    },
+    restoreBook(token) {
+      return enqueue(state, async () => {
+        if (!state.registry) state.registry = await readRegistry(dataDir);
+        const item = (state.registry.deleted ?? []).find(
+          (entry) => entry.token === token,
+        );
+        if (!item) throw notFound('Deleted book recovery was not found.');
+        if (Date.parse(item.expiresAt) <= new Date(now()).getTime())
+          throw new AppError(
+            'UNDO_EXPIRED',
+            409,
+            'The book recovery period has expired.',
+          );
+        if (state.registry.order.includes(item.id))
+          throw new AppError(
+            'UNDO_CONFLICT',
+            409,
+            'A book with this identifier already exists.',
+          );
+        const directory = await deletedDirectory(item);
+        const meta = await readBookMeta(directory);
+        if (meta.id !== item.id)
+          throw new AppError(
+            'UNDO_CONFLICT',
+            409,
+            'Book identity does not match.',
+          );
+        const database = new DatabaseSync(join(directory, 'gold.db'), {
+          readOnly: true,
+        });
+        try {
+          if (
+            database
+              .prepare('PRAGMA integrity_check')
+              .all()
+              .some((row) => row.integrity_check !== 'ok')
+          )
+            throw new Error('Book integrity check failed.');
+          const version =
+            database
+              .prepare('SELECT version FROM store_metadata WHERE id = 1')
+              .get()?.version ?? LEGACY_STORE_VERSION;
+          const data = Object.fromEntries(
+            database
+              .prepare('SELECT key, value FROM store_entries')
+              .all()
+              .map(({ key, value }) => [key, JSON.parse(value)]),
+          );
+          migrateStore(data, version);
+        } finally {
+          database.close();
+        }
+        const previous = structuredClone(state.registry);
+        state.registry.order.push(item.id);
+        state.registry.deleted = state.registry.deleted.filter(
+          (entry) => entry.token !== token,
+        );
+        try {
+          await persistRegistry();
+        } catch (error) {
+          state.registry = previous;
+          throw error;
+        }
+        // The registry is authoritative if the process stops before marker cleanup.
+        try {
+          await unlink(join(directory, 'book-deleted.json'));
+        } catch {
+          /* repaired on startup */
+        }
+        state.entries = null;
+        return { restored: item.id };
+      });
+    },
+    forgetBook(token, confirm) {
+      return enqueue(state, async () => {
+        if (confirm !== true)
+          throw new AppError(
+            'VALIDATION_ERROR',
+            400,
+            'Confirm permanent deletion.',
+          );
+        if (!state.registry) state.registry = await readRegistry(dataDir);
+        const item = (state.registry.deleted ?? []).find(
+          (entry) => entry.token === token,
+        );
+        if (!item) throw notFound('Deleted book recovery was not found.');
+        const directory = await deletedDirectory(item);
+        const staged = join(dataDir, `.purge-book-${item.token}`);
+        await rename(directory, staged);
+        const previous = structuredClone(state.registry);
+        state.registry.deleted = state.registry.deleted.filter(
+          (entry) => entry.token !== token,
+        );
+        try {
+          await persistRegistry();
+        } catch (error) {
+          state.registry = previous;
+          await rename(staged, directory);
+          throw error;
+        }
+        await rm(staged, { recursive: true, force: true });
+        return { removed: item.id };
       });
     },
     shutdown() {
