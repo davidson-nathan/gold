@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "description": "Local-first personal finance application for Linux.",
-  "author": "Gold",
-  "homepage": "https://gold.example.invalid",
+  "author": "Davidson Nathan <contact@nathansan.dev>",
+  "homepage": "https://github.com/davidson-nathan/gold#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davidson-nathan/gold.git"
+  },
   "productName": "Gold",
   "type": "module",
   "main": "electron/main.js",
@@ -27,8 +31,8 @@
     "smoke": "pnpm run build && node scripts/smoke-electron.mjs",
     "icon": "node scripts/build-icon.mjs",
     "icons:vendor": "node scripts/vendor-icons.mjs",
-    "dist": "pnpm run build && electron-builder --linux",
-    "pack:dir": "pnpm run build && electron-builder --linux dir"
+    "dist": "pnpm run build && electron-builder --linux --publish never",
+    "pack:dir": "pnpm run build && electron-builder --linux dir --publish never"
   },
   "dependencies": {
     "chart.js": "4.6.3",

@@ -4,7 +4,9 @@ export function roundUpTotal(store, goal, todayDate) {
   const markers = (store.contributions ?? [])
     .filter(
       (contribution) =>
-        contribution.goalId === goal.id && contribution.note === 'round-up',
+        contribution.goalId === goal.id &&
+        contribution.kind !== 'withdrawal' &&
+        contribution.note === 'round-up',
     )
     .map((contribution) => contribution.date);
   const since = markers.length > 0 ? markers.sort().at(-1) : null;

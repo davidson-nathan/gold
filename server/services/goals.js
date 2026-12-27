@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { challengeStatus, goalMetrics } from '../domain/goals.js';
+import {
+  challengeStatus,
+  goalMetrics,
+  savingsSchedule,
+} from '../domain/goals.js';
 import { roundUpTotal } from '../domain/roundups.js';
 import { today } from '../domain/dates.js';
+import { CASH_ACCOUNT_TYPES } from '../domain/ledger.js';
 import { AppError, notFound } from '../errors.js';
 import {
   CONTRIBUTION_SCHEMA,
@@ -50,6 +55,14 @@ const CONTRIBUTION_BODY_SCHEMA = Object.freeze({
   note: CONTRIBUTION_SCHEMA.note,
   transferFromAccountId: { type: 'uuid', required: false },
   fromAmount: { type: 'number', int: true, min: 1, required: false },
+});
+
+const WITHDRAWAL_BODY_SCHEMA = Object.freeze({
+  date: CONTRIBUTION_SCHEMA.date,
+  amount: CONTRIBUTION_SCHEMA.amount,
+  note: CONTRIBUTION_SCHEMA.note,
+  transferToAccountId: { type: 'uuid', required: false },
+  toAmount: { type: 'number', int: true, min: 1, required: false },
 });
 
 const ROUND_UP_BODY_SCHEMA = Object.freeze({
@@ -120,11 +133,66 @@ function goalView(data, goal, now) {
   const todayDate =
     typeof instant === 'string' ? instant.slice(0, 10) : today(instant);
   const contributions = data.contributions ?? [];
+  const metrics = goalMetrics(goal, contributions, data.settings, todayDate);
+  const plannedMonthly = (data.recurring ?? []).reduce(
+    (total, rule) =>
+      total +
+      (rule.type === 'income' && rule.frequency === 'monthly'
+        ? (rule.allocations ?? []).reduce((allocated, allocation) => {
+            if (allocation.goalId !== goal.id) return allocated;
+            return (
+              allocated +
+              (allocation.mode === 'percent'
+                ? Math.floor((rule.amount * allocation.value) / 100)
+                : allocation.value)
+            );
+          }, 0)
+        : 0),
+    0,
+  );
+  const schedule = savingsSchedule(
+    goal,
+    metrics.remaining,
+    todayDate,
+    plannedMonthly,
+  );
   return {
     ...structuredClone(goal),
-    ...goalMetrics(goal, contributions, data.settings, todayDate),
+    ...metrics,
+    ...schedule,
+    plannedMonthly,
     challengeStatus: challengeStatus(goal, contributions, todayDate),
   };
+}
+
+function assertNonnegativeGoalHistory(contributions, goalId) {
+  const dailyChanges = new Map();
+  for (const contribution of contributions ?? []) {
+    if (contribution.goalId !== goalId) continue;
+    const amount =
+      contribution.kind === 'withdrawal'
+        ? -contribution.amount
+        : contribution.amount;
+    dailyChanges.set(
+      contribution.date,
+      (dailyChanges.get(contribution.date) ?? 0) + amount,
+    );
+  }
+
+  let balance = 0;
+  for (const [date, change] of [...dailyChanges].sort(([left], [right]) =>
+    left.localeCompare(right),
+  )) {
+    balance += change;
+    if (balance < 0) {
+      throw new AppError(
+        'IN_USE',
+        409,
+        'Goal history cannot have a negative saved balance.',
+        [{ field: 'date', message: `The balance is negative on ${date}.` }],
+      );
+    }
+  }
 }
 
 function queryString(value) {
@@ -296,7 +364,10 @@ export function listContributions({ store }, goalId) {
       }
       return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
     })
-    .map((contribution) => structuredClone(contribution));
+    .map((contribution) => ({
+      ...structuredClone(contribution),
+      kind: contribution.kind ?? 'contribution',
+    }));
   return { items };
 }
 
@@ -329,6 +400,118 @@ export async function addContribution(
 
   await store.update((draft) => {
     created = writeContribution(draft, goalId, input, timestamp);
+  });
+
+  return structuredClone(created);
+}
+
+export async function addWithdrawal(
+  { store, now = () => new Date() },
+  goalId,
+  body,
+) {
+  const input = validate(body ?? {}, WITHDRAWAL_BODY_SCHEMA);
+  if (input.toAmount !== undefined && !input.transferToAccountId) {
+    throw fieldError(
+      'Withdrawal is not valid.',
+      'toAmount',
+      'A destination amount requires a destination account.',
+    );
+  }
+  const timestamp = now().toISOString();
+  let created;
+
+  await store.update((draft) => {
+    const goal = findGoal(draft, goalId);
+    if (goal.archived) {
+      throw new AppError('IN_USE', 409, 'Goal is archived.', [
+        { field: 'id', message: 'An archived goal accepts no withdrawals.' },
+      ]);
+    }
+
+    let transfer = null;
+    if (input.transferToAccountId) {
+      if (!goal.linkedAccountId) {
+        throw fieldError(
+          'Withdrawal is not valid.',
+          'transferToAccountId',
+          'The goal has no linked account to transfer from.',
+        );
+      }
+      const source = findAccount(
+        draft,
+        goal.linkedAccountId,
+        'linkedAccountId',
+      );
+      const destination = findAccount(
+        draft,
+        input.transferToAccountId,
+        'transferToAccountId',
+      );
+      if (!CASH_ACCOUNT_TYPES.has(destination.type)) {
+        throw fieldError(
+          'Withdrawal is not valid.',
+          'destinationAccountId',
+          'The destination must be a liquid account.',
+        );
+      }
+      let destinationAmount;
+      if (source.currency === destination.currency) {
+        if (input.toAmount !== undefined && input.toAmount !== input.amount) {
+          throw fieldError(
+            'Withdrawal is not valid.',
+            'toAmount',
+            'A same-currency transfer must move the same amount on both legs.',
+          );
+        }
+        destinationAmount = input.amount;
+      } else {
+        if (input.toAmount === undefined) {
+          throw fieldError(
+            'Withdrawal is not valid.',
+            'toAmount',
+            'A destination amount is required when the account currencies differ.',
+          );
+        }
+        destinationAmount = input.toAmount;
+      }
+      transfer = validateTransaction({
+        id: randomUUID(),
+        date: input.date,
+        kind: 'transfer',
+        amount: input.amount,
+        currency: source.currency,
+        accountId: source.id,
+        toAccountId: destination.id,
+        toAmount: destinationAmount,
+        toCurrency: destination.currency,
+        categoryId: null,
+        payee: `Goal: ${goal.name}`.slice(0, 80),
+        note: input.note ?? null,
+        status: 'cleared',
+        recurringId: null,
+        tags: [],
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      draft.transactions.push(structuredClone(transfer));
+    }
+
+    created = validateContribution({
+      id: randomUUID(),
+      goalId,
+      date: input.date,
+      kind: 'withdrawal',
+      amount: input.amount,
+      currency: goal.currency,
+      note: input.note ?? null,
+      transactionId: transfer?.id ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    draft.contributions.push(structuredClone(created));
+    assertNonnegativeGoalHistory(draft.contributions, goalId);
+    validateStore(draft);
   });
 
   return structuredClone(created);
@@ -417,6 +600,7 @@ function writeContribution(draft, goalId, input, timestamp) {
     id: randomUUID(),
     goalId,
     date: input.date,
+    kind: 'contribution',
     amount: input.amount,
     currency: goal.currency,
     note: input.note ?? null,
@@ -509,6 +693,11 @@ export async function deleteContribution({ store }, id) {
       throw notFound('Contribution not found.');
     }
 
+    const remaining = (draft.contributions ?? []).filter(
+      (item) => item.id !== id,
+    );
+    assertNonnegativeGoalHistory(remaining, contribution.goalId);
+
     if (contribution.transactionId) {
       const transactionId = contribution.transactionId;
       draft.transactions = (draft.transactions ?? []).filter(
@@ -521,9 +710,7 @@ export async function deleteContribution({ store }, id) {
       }
     }
 
-    draft.contributions = (draft.contributions ?? []).filter(
-      (item) => item.id !== id,
-    );
+    draft.contributions = remaining;
     validateStore(draft);
   });
 }

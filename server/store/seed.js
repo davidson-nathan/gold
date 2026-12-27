@@ -1093,6 +1093,7 @@ export function createDemoData({
       id: nextId(),
       goalId: config.goalId,
       date: config.date,
+      kind: 'contribution',
       amount: config.transactionId
         ? transactions.find(
             (transaction) => transaction.id === config.transactionId,
@@ -1266,6 +1267,16 @@ export function createDemoData({
     recurring,
     budgets,
     cardReductionPlans: [],
+    debtGoals: [],
+    planSettings: {
+      id: 'plan-settings',
+      debtStrategy: 'highest-interest',
+      cashBuffer: { amount: 0, currency: profile.baseCurrency },
+      plannedSavings: 0,
+      plannedExtraDebt: 0,
+      fundingAccountIds: [],
+      goalPriority: [],
+    },
     categoryRules: [],
     goals,
     contributions,

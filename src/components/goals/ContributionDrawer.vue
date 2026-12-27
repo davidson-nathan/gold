@@ -47,6 +47,8 @@ const form = reactive({
   note: '',
   sourceAccountId: '',
   fromAmount: null,
+  destinationAccountId: '',
+  toAmount: null,
 });
 
 const errors = ref({});
@@ -56,6 +58,8 @@ const loading = ref(false);
 const saving = ref(false);
 const roundUp = ref(null);
 const applyingRoundUp = ref(false);
+const action = ref('contribution');
+const withdrawalReview = ref(false);
 
 const accountEntries = computed(() =>
   props.accounts.map((account) => ({
@@ -71,6 +75,38 @@ const sourceAccount = computed(
 );
 
 const sourceCurrency = computed(() => sourceAccount.value?.currency ?? '');
+
+const destinationAccount = computed(
+  () =>
+    props.accounts.find(
+      (account) => account.id === form.destinationAccountId,
+    ) ?? null,
+);
+const destinationCurrency = computed(
+  () => destinationAccount.value?.currency ?? '',
+);
+const needsDestinationAmount = computed(
+  () =>
+    destinationAccount.value !== null &&
+    destinationCurrency.value !== goalCurrency.value,
+);
+const liquidAccounts = computed(() =>
+  props.accounts.filter((account) =>
+    ['checking', 'savings', 'cash', 'other'].includes(account.type),
+  ),
+);
+const destinationEntries = computed(() =>
+  liquidAccounts.value.map((account) => ({
+    id: account.id,
+    label: `${account.name} (${account.currency})`,
+  })),
+);
+const savedAsOfDate = computed(() =>
+  contributions.value.reduce((total, item) => {
+    if (item.date > form.date) return total;
+    return total + (item.kind === 'withdrawal' ? -item.amount : item.amount);
+  }, 0),
+);
 
 const needsSourceAmount = computed(
   () =>
@@ -178,6 +214,10 @@ watch(
     form.note = '';
     form.sourceAccountId = '';
     form.fromAmount = null;
+    form.destinationAccountId = '';
+    form.toAmount = null;
+    action.value = 'contribution';
+    withdrawalReview.value = false;
     errors.value = {};
     formError.value = '';
     roundUp.value = null;
@@ -191,6 +231,10 @@ watch(needsSourceAmount, (needed) => {
   if (!needed) {
     form.fromAmount = null;
   }
+});
+
+watch(needsDestinationAmount, (needed) => {
+  if (!needed) form.toAmount = null;
 });
 
 /**
@@ -265,6 +309,58 @@ async function submit() {
   }
 }
 
+function reviewWithdrawal() {
+  errors.value = {};
+  formError.value = '';
+  if (!form.date) errors.value.date = 'Choose a date.';
+  if (form.amount === null || form.amount === undefined || form.amount < 1) {
+    errors.value.amount = 'Enter an amount greater than zero.';
+  } else if (form.amount > savedAsOfDate.value) {
+    errors.value.amount = 'Amount exceeds the saved balance on this date.';
+  }
+  if (needsDestinationAmount.value && (!form.toAmount || form.toAmount < 1)) {
+    errors.value.toAmount = 'Enter the destination amount.';
+  }
+  if (Object.keys(errors.value).length === 0) withdrawalReview.value = true;
+}
+
+async function submitWithdrawal() {
+  if (saving.value || !props.goal) return;
+  const body = {
+    date: form.date,
+    amount: form.amount,
+    note: form.note.trim() || null,
+  };
+  if (form.destinationAccountId) {
+    body.transferToAccountId = form.destinationAccountId;
+    if (needsDestinationAmount.value) body.toAmount = form.toAmount;
+  }
+  saving.value = true;
+  formError.value = '';
+  try {
+    await api.goals.addWithdrawal(props.goal.id, body);
+    toast.success('Withdrawal recorded.');
+    withdrawalReview.value = false;
+    form.amount = null;
+    form.note = '';
+    form.toAmount = null;
+    await loadContributions();
+    emit('changed');
+  } catch (error) {
+    withdrawalReview.value = false;
+    const details = Array.isArray(error.details) ? error.details : [];
+    for (const detail of details) {
+      const field = String(detail.field ?? '');
+      if (field) errors.value[field] ??= detail.message;
+      else formError.value ||= detail.message;
+    }
+    if (details.length === 0) formError.value = error.message;
+    toast.error(error.message);
+  } finally {
+    saving.value = false;
+  }
+}
+
 /**
  * Confirms and deletes one contribution, including its linked transfer.
  *
@@ -306,7 +402,71 @@ async function removeContribution(contribution) {
       class="contribution-panel"
       :data-loading="loading ? 'true' : undefined"
     >
-      <form class="contribution-form" @submit.prevent="submit">
+      <div class="action-switch" role="group" aria-label="Goal transaction">
+        <Button
+          variant="secondary"
+          :aria-pressed="action === 'contribution'"
+          @click="
+            action = 'contribution';
+            withdrawalReview = false;
+          "
+        >
+          Add contribution
+        </Button>
+        <Button
+          variant="secondary"
+          :aria-pressed="action === 'withdrawal'"
+          @click="
+            action = 'withdrawal';
+            withdrawalReview = false;
+          "
+        >
+          Withdraw
+        </Button>
+      </div>
+      <section
+        v-if="withdrawalReview"
+        class="withdrawal-review"
+        aria-label="Review withdrawal"
+      >
+        <h3>Review withdrawal</h3>
+        <p>
+          {{ money(form.amount, goalCurrency) }} from {{ goal.name }} on
+          {{ formatDate(form.date) }}
+        </p>
+        <p>
+          Saved balance on that date: {{ money(savedAsOfDate, goalCurrency) }}
+        </p>
+        <p v-if="form.destinationAccountId">
+          Destination: {{ destinationAccount?.name }},
+          {{
+            money(
+              needsDestinationAmount ? form.toAmount : form.amount,
+              destinationCurrency,
+            )
+          }}
+        </p>
+        <p v-if="form.note">{{ form.note }}</p>
+        <div class="review-actions">
+          <Button variant="ghost" @click="withdrawalReview = false"
+            >Back</Button
+          >
+          <Button
+            variant="primary"
+            :disabled="saving"
+            @click="submitWithdrawal"
+          >
+            {{ saving ? 'Recording...' : 'Confirm withdrawal' }}
+          </Button>
+        </div>
+      </section>
+      <form
+        v-else
+        class="contribution-form"
+        @submit.prevent="
+          action === 'withdrawal' ? reviewWithdrawal() : submit()
+        "
+      >
         <AmountInput
           v-model="form.amount"
           :currency="goalCurrency"
@@ -314,6 +474,16 @@ async function removeContribution(contribution) {
         />
         <p v-if="errors.amount" class="field-error" role="alert">
           {{ errors.amount }}
+        </p>
+        <p
+          v-if="action === 'withdrawal' && form.amount > savedAsOfDate"
+          class="field-error"
+          role="alert"
+        >
+          Amount exceeds the saved balance on this date.
+        </p>
+        <p v-if="action === 'withdrawal'" class="field-hint">
+          Available on {{ form.date }}: {{ money(savedAsOfDate, goalCurrency) }}
         </p>
 
         <DateInput v-model="form.date" label="Date" />
@@ -328,13 +498,31 @@ async function removeContribution(contribution) {
         />
 
         <SelectInput
+          v-if="action === 'contribution'"
           v-model="form.sourceAccountId"
           :entries="accountEntries"
           label="Transfer from account"
           placeholder="No transfer"
         />
 
-        <div v-if="needsSourceAmount" class="field-block">
+        <SelectInput
+          v-if="action === 'withdrawal' && goal.linkedAccountId"
+          v-model="form.destinationAccountId"
+          :entries="destinationEntries"
+          label="Transfer to liquid account"
+          placeholder="No destination transfer"
+        />
+        <p
+          v-if="action === 'withdrawal' && !goal.linkedAccountId"
+          class="field-hint"
+        >
+          This goal has no linked account, so no account transfer will be made.
+        </p>
+
+        <div
+          v-if="action === 'contribution' && needsSourceAmount"
+          class="field-block"
+        >
           <AmountInput
             v-model="form.fromAmount"
             :currency="sourceCurrency"
@@ -348,8 +536,21 @@ async function removeContribution(contribution) {
             {{ errors.fromAmount }}
           </p>
         </div>
+        <div
+          v-if="action === 'withdrawal' && needsDestinationAmount"
+          class="field-block"
+        >
+          <AmountInput
+            v-model="form.toAmount"
+            :currency="destinationCurrency"
+            :label="`Destination amount (${destinationCurrency})`"
+          />
+          <p v-if="errors.toAmount" class="field-error" role="alert">
+            {{ errors.toAmount }}
+          </p>
+        </div>
         <p
-          v-else-if="errors.transferFromAccountId"
+          v-else-if="action === 'contribution' && errors.transferFromAccountId"
           class="field-error"
           role="alert"
         >
@@ -361,11 +562,19 @@ async function removeContribution(contribution) {
         <Button
           type="submit"
           variant="primary"
-          :disabled="saving"
+          :disabled="
+            saving || (action === 'withdrawal' && form.amount > savedAsOfDate)
+          "
           class="contribution-submit"
         >
-          <Icon name="plus" :size="16" />
-          {{ saving ? 'Adding...' : 'Add contribution' }}
+          <Icon :name="action === 'withdrawal' ? 'minus' : 'plus'" :size="16" />
+          {{
+            action === 'withdrawal'
+              ? 'Review withdrawal'
+              : saving
+                ? 'Adding...'
+                : 'Add contribution'
+          }}
         </Button>
       </form>
 

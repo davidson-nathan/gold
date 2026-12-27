@@ -17,6 +17,7 @@ const COUNTED_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
   'cardReductionPlans',
+  'debtGoals',
   'transactions',
   'recurring',
   'budgets',
@@ -93,8 +94,23 @@ export async function importData({ store }, payload) {
   }
 
   const data = structuredClone(payload.data);
+  data.debtGoals ??= [];
+  data.planSettings ??= {
+    ...createEmptyStore().planSettings,
+    cashBuffer: {
+      amount: 0,
+      currency: data.settings?.currency ?? 'USD',
+    },
+  };
+  if (Array.isArray(data.contributions)) {
+    data.contributions = data.contributions.map((contribution) => ({
+      ...contribution,
+      kind: contribution.kind ?? 'contribution',
+    }));
+  }
   for (const name of [
     'categoryRules',
+    'debtGoals',
     'cardReductionPlans',
     'investmentLots',
     'investmentEvents',

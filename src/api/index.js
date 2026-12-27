@@ -188,10 +188,32 @@ export const api = {
     contributions: (id) => read(`/api/goals/${segment(id)}/contributions`),
     addContribution: (id, body) =>
       create(`/api/goals/${segment(id)}/contributions`, body),
+    addWithdrawal: (id, body) =>
+      create(`/api/goals/${segment(id)}/withdrawals`, body),
     removeContribution: (id) => remove(`/api/contributions/${segment(id)}`),
     roundUp: (id) => read(`/api/goals/${segment(id)}/round-up`),
     applyRoundUp: (id, body) =>
       create(`/api/goals/${segment(id)}/round-up`, body),
+  },
+
+  debtGoals: {
+    list: (query) => readPage('/api/debt-goals', query),
+    review: () => read('/api/debt-goals/review'),
+    get: (id) => read(`/api/debt-goals/${segment(id)}`),
+    create: (body) => create('/api/debt-goals', body),
+    update: (id, body) => update(`/api/debt-goals/${segment(id)}`, body),
+    remove: (id) => remove(`/api/debt-goals/${segment(id)}`),
+    payoff: (id, params) =>
+      read(`/api/debt-goals/${segment(id)}/payoff`, params),
+    pay: (id, body) => create(`/api/debt-goals/${segment(id)}/payments`, body),
+  },
+
+  plan: {
+    settings: () => read('/api/plan/settings'),
+    updateSettings: (body) => update('/api/plan/settings', body),
+    preview: (params) => read('/api/plan/preview', params),
+    previewWith: (body) => post('/api/plan/preview', body),
+    whatIf: (body) => create('/api/plan/what-if', body),
   },
 
   income: {

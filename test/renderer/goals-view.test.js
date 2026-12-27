@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
     remove: vi.fn(),
     contributions: vi.fn(),
     addContribution: vi.fn(),
+    addWithdrawal: vi.fn(),
     removeContribution: vi.fn(),
     roundUp: vi.fn(),
     applyRoundUp: vi.fn(),
@@ -291,6 +292,22 @@ describe('GoalFormModal', () => {
     await selectByLabel(wrapper, 'Currency').setValue('BRL');
     expect(selectByLabel(wrapper, 'Round-up account').element.value).toBe('');
   });
+
+  it('keeps template amounts empty while prefilling editable template names', async () => {
+    const wrapper = mount(GoalFormModal, {
+      props: { open: true, accounts: ACCOUNTS, baseCurrency: 'USD' },
+    });
+    await selectByLabel(wrapper, 'Template').setValue('emergency');
+    expect(selectByLabel(wrapper, 'Name').element.value).toBe('Emergency fund');
+    expect(wrapper.get('input[aria-label="Target amount"]').element.value).toBe(
+      '',
+    );
+    await selectByLabel(wrapper, 'Template').setValue('custom');
+    expect(selectByLabel(wrapper, 'Name').element.value).toBe('');
+    expect(wrapper.get('input[aria-label="Target amount"]').element.value).toBe(
+      '',
+    );
+  });
 });
 
 describe('ContributionDrawer', () => {
@@ -366,6 +383,41 @@ describe('ContributionDrawer', () => {
     });
     await flushPromises();
     expect(api.goals.roundUp).not.toHaveBeenCalled();
+  });
+
+  it('requires review before recording a withdrawal', async () => {
+    api.goals.contributions.mockResolvedValue({
+      items: [
+        {
+          id: 'contribution-1',
+          goalId: 'goal-1',
+          date: '2026-06-01',
+          amount: 40000,
+          currency: 'USD',
+          kind: 'contribution',
+        },
+      ],
+    });
+    const wrapper = mount(ContributionDrawer, {
+      props: { open: true, goal: makeGoal(), accounts: ACCOUNTS },
+    });
+    await flushPromises();
+    await wrapper.get('button[aria-pressed="false"]').trigger('click');
+    await wrapper.get('input[aria-label="Amount"]').setValue('100.00');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Review withdrawal');
+    expect(wrapper.text()).toContain('Saved balance on that date');
+    expect(api.goals.addWithdrawal).not.toHaveBeenCalled();
+    const confirmButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Confirm withdrawal');
+    await confirmButton.trigger('click');
+    await flushPromises();
+    expect(api.goals.addWithdrawal).toHaveBeenCalledWith(
+      'goal-1',
+      expect.objectContaining({ amount: 10000 }),
+    );
   });
 });
 
@@ -451,5 +503,54 @@ describe('GoalsView', () => {
     expect(wrapper.get('[data-goal-id="goal-1"]').classes()).not.toContain(
       'is-highlighted',
     );
+  });
+
+  it('navigates tabs with roving keyboard focus and updates the query', async () => {
+    const { wrapper, router } = await mountView();
+    const savings = wrapper.get('#goals-tab-savings');
+    await savings.trigger('keydown', { key: 'ArrowRight' });
+    await flushPromises();
+    expect(wrapper.get('#goals-tab-debt').attributes('aria-selected')).toBe(
+      'true',
+    );
+    expect(document.activeElement).toBe(wrapper.get('#goals-tab-debt').element);
+    expect(router.currentRoute.value.query.tab).toBe('debt');
+    await wrapper.get('#goals-tab-debt').trigger('keydown', { key: 'End' });
+    await flushPromises();
+    expect(wrapper.get('#goals-tab-plan').attributes('aria-selected')).toBe(
+      'true',
+    );
+    expect(router.currentRoute.value.query.tab).toBe('plan');
+  });
+
+  it('loads tabs from deep links and falls back to savings for unknown tabs', async () => {
+    const { wrapper } = await mountView('/goals?tab=debt');
+    expect(wrapper.get('#goals-tab-debt').attributes('aria-selected')).toBe(
+      'true',
+    );
+    const fallback = await mountView('/goals?tab=unknown');
+    expect(
+      fallback.wrapper.get('#goals-tab-savings').attributes('aria-selected'),
+    ).toBe('true');
+  });
+
+  it('marks overdue goals without displaying any future completion date', async () => {
+    api.goals.list.mockResolvedValue({
+      items: [
+        makeGoal({
+          overdue: true,
+          targetDate: '2026-01-01',
+          estimatedCompletionMonth: null,
+          predictedDate: '2027-04-01',
+          remaining: 60000,
+          suggestedMonthly: null,
+        }),
+      ],
+    });
+    const { wrapper } = await mountView();
+    const card = wrapper.get('[data-goal-id="goal-1"]');
+    expect(card.text()).toContain('Overdue');
+    expect(card.text()).not.toContain('Estimated completion');
+    expect(card.text()).not.toContain('2027');
   });
 });

@@ -76,6 +76,7 @@ const form = reactive({
   icon: DEFAULT_ICON,
 });
 
+const template = ref('');
 const errors = ref({});
 const formError = ref('');
 const saving = ref(false);
@@ -121,8 +122,23 @@ function reset() {
   form.challengeAmount = goal?.challenge?.amount ?? null;
   form.color = goal?.color ?? DEFAULT_COLOR;
   form.icon = goal?.icon ?? DEFAULT_ICON;
+  template.value = '';
   errors.value = {};
   formError.value = '';
+}
+
+function applyTemplate(value) {
+  template.value = value;
+  if (value === 'emergency') {
+    form.name = 'Emergency fund';
+    form.icon = 'shield-check';
+  } else if (value === 'purchase') {
+    form.name = 'Planned purchase';
+    form.icon = 'gift';
+  } else {
+    form.name = '';
+    form.icon = DEFAULT_ICON;
+  }
 }
 
 watch(
@@ -265,6 +281,18 @@ async function submit() {
     @close="emit('close')"
   >
     <form class="goal-form" data-form="goal" @submit.prevent="submit">
+      <SelectInput
+        v-if="!goal"
+        :model-value="template"
+        :entries="[
+          { id: 'emergency', label: 'Emergency fund' },
+          { id: 'purchase', label: 'Planned purchase' },
+          { id: 'custom', label: 'Custom goal' },
+        ]"
+        label="Template"
+        placeholder="Choose a template"
+        @update:model-value="applyTemplate"
+      />
       <div class="form-grid">
         <div class="field-block">
           <TextInput

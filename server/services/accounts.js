@@ -28,6 +28,7 @@ const GUARD_ORDER = Object.freeze([
   'activities',
   'goals',
   'cardReductionPlans',
+  'debtGoals',
 ]);
 const REFERENCE_LABELS = Object.freeze({
   transactions: 'transaction',
@@ -36,6 +37,7 @@ const REFERENCE_LABELS = Object.freeze({
   activities: 'activity',
   goals: 'goal',
   cardReductionPlans: 'card reduction plan version',
+  debtGoals: 'debt goal',
 });
 
 const CREATE_SCHEMA = Object.freeze({
@@ -92,6 +94,7 @@ function guardReferences(store, accountId) {
       store.cardReductionPlans,
       (plan) => plan.cardId === accountId,
     ),
+    debtGoals: references.debtGoals,
     cardReductionPlanMonths: (store.cardReductionPlans ?? [])
       .filter((plan) => plan.cardId === accountId)
       .map((plan) => plan.effectiveMonth),
@@ -287,6 +290,16 @@ export async function updateAccount(
       ...changes,
       updatedAt: timestamp,
     };
+    if (
+      changes.type !== undefined &&
+      !['credit', 'loan'].includes(next.type) &&
+      guardReferences(draft, id).debtGoals > 0
+    ) {
+      throw inUseError(
+        'The account type cannot change while a debt goal references it.',
+        guardReferences(draft, id),
+      );
+    }
     if (next.type !== 'credit') {
       for (const field of CREDIT_ONLY_FIELDS) {
         delete next[field];

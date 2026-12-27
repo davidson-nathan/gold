@@ -181,6 +181,10 @@ export function accountReferences(store, accountId) {
         goal.linkedAccountId === accountId ||
         goal.roundUpAccountId === accountId,
     ),
+    debtGoals: countWhere(
+      store.debtGoals,
+      (goal) => goal.accountId === accountId,
+    ),
   };
 }
 

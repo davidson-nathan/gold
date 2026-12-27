@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { challengeStatus } from '../../server/domain/goals.js';
+import { challengeStatus, savingsSchedule } from '../../server/domain/goals.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
 import { validateStore } from '../../server/store/schema.js';
 import { openStore } from '../../server/store/sqlite-store.js';
@@ -11,6 +11,54 @@ import { startTestServer } from '../helpers.js';
 
 const NOW = () => new Date('2026-06-15T12:00:00.000Z');
 const TIMESTAMP = '2026-01-01T00:00:00.000Z';
+
+describe('savings schedule', () => {
+  it('rounds the monthly amount up to minor units and returns deposit dates', () => {
+    assert.deepEqual(
+      savingsSchedule({ targetDate: '2026-08-31' }, 1001, '2026-06-15', 500),
+      {
+        suggestedMonthly: 334,
+        depositDates: ['2026-06-15', '2026-07-01', '2026-08-01'],
+        estimatedCompletionMonth: '2026-08',
+        overdue: false,
+      },
+    );
+  });
+
+  it('includes the current month only while a deposit can still be made', () => {
+    assert.deepEqual(
+      savingsSchedule({ targetDate: '2026-06-30' }, 500, '2026-06-15'),
+      {
+        suggestedMonthly: 500,
+        depositDates: ['2026-06-15'],
+        estimatedCompletionMonth: null,
+        overdue: false,
+      },
+    );
+    assert.equal(
+      savingsSchedule({ targetDate: '2026-06-14' }, 500, '2026-06-15').overdue,
+      true,
+    );
+  });
+
+  it('returns no feasible schedule for expired or undated goals', () => {
+    assert.deepEqual(
+      savingsSchedule({ targetDate: '2026-06-14' }, 500, '2026-06-15'),
+      {
+        suggestedMonthly: null,
+        depositDates: [],
+        estimatedCompletionMonth: null,
+        overdue: true,
+      },
+    );
+    assert.deepEqual(savingsSchedule({ targetDate: null }, 500, '2026-06-15'), {
+      suggestedMonthly: null,
+      depositDates: [],
+      estimatedCompletionMonth: null,
+      overdue: false,
+    });
+  });
+});
 
 const USD_CHECKING = '11111111-1111-4111-8111-111111111111';
 const USD_SAVINGS = '22222222-2222-4222-8222-222222222222';
@@ -874,6 +922,215 @@ describe('goal contributions', () => {
       const goalResponse = await server.api(`/api/goals/${created.id}`);
       assert.equal(goalResponse.body.saved, 25000);
     });
+  });
+
+  it('subtracts a withdrawal from goal progress', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId }));
+        data.contributions.push(contribution({ goalId, amount: 50000 }));
+      }),
+      async (server) => {
+        const withdrawal = await server.api(
+          `/api/goals/${goalId}/withdrawals`,
+          {
+            method: 'POST',
+            body: { date: '2026-06-10', amount: 20000 },
+          },
+        );
+        assert.equal(withdrawal.status, 201);
+        assert.equal(withdrawal.body.kind, 'withdrawal');
+        const result = await server.api(`/api/goals/${goalId}`);
+        assert.equal(result.body.saved, 30000);
+        assert.equal(result.body.progress, 0.3);
+        assert.equal(result.body.remaining, 70000);
+      },
+    );
+  });
+
+  it('rejects withdrawals above the saved balance on their date', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId }));
+        data.contributions.push(
+          contribution({ goalId, date: '2026-06-01', amount: 10000 }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api(`/api/goals/${goalId}/withdrawals`, {
+          method: 'POST',
+          body: { date: '2026-06-10', amount: 10001 },
+        });
+        assert.equal(response.status, 409);
+        assert.equal(response.body.error.code, 'IN_USE');
+      },
+    );
+  });
+
+  it('rejects a withdrawal that precedes the contributions funding it', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId }));
+        data.contributions.push(
+          contribution({ goalId, date: '2026-06-11', amount: 10000 }),
+        );
+      }),
+      async (server) => {
+        const response = await server.api(`/api/goals/${goalId}/withdrawals`, {
+          method: 'POST',
+          body: { date: '2026-06-10', amount: 10000 },
+        });
+        assert.equal(response.status, 409);
+      },
+    );
+  });
+
+  it('creates and deletes a linked withdrawal transfer atomically', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId, linkedAccountId: USD_SAVINGS }));
+        data.contributions.push(contribution({ goalId, amount: 10000 }));
+      }),
+      async (server) => {
+        const withdrawal = await server.api(
+          `/api/goals/${goalId}/withdrawals`,
+          {
+            method: 'POST',
+            body: {
+              date: '2026-06-10',
+              amount: 5000,
+              transferToAccountId: USD_CHECKING,
+            },
+          },
+        );
+        assert.equal(withdrawal.status, 201);
+        const exported = await server.api('/api/export');
+        const linked = exported.body.data.transactions.find(
+          (item) => item.id === withdrawal.body.transactionId,
+        );
+        assert.equal(linked.kind, 'transfer');
+        assert.equal(linked.accountId, USD_SAVINGS);
+        assert.equal(linked.toAccountId, USD_CHECKING);
+        assert.equal(linked.amount, 5000);
+        assert.equal(linked.toAmount, 5000);
+
+        const deleted = await server.api(
+          `/api/contributions/${withdrawal.body.id}`,
+          { method: 'DELETE' },
+        );
+        assert.equal(deleted.status, 204);
+        const after = await server.api('/api/export');
+        assert.equal(after.body.data.contributions.length, 1);
+        assert.equal(
+          after.body.data.transactions.some(
+            (item) => item.id === withdrawal.body.transactionId,
+          ),
+          false,
+        );
+      },
+    );
+  });
+
+  it('rejects invalid withdrawal destinations and missing cross-currency amounts', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId, linkedAccountId: USD_SAVINGS }));
+        data.contributions.push(contribution({ goalId, amount: 10000 }));
+      }),
+      async (server) => {
+        const missingAccount = await server.api(
+          `/api/goals/${goalId}/withdrawals`,
+          {
+            method: 'POST',
+            body: {
+              date: '2026-06-10',
+              amount: 1000,
+              transferToAccountId: UNKNOWN_ID,
+            },
+          },
+        );
+        assert.equal(missingAccount.status, 400);
+
+        const missingAmount = await server.api(
+          `/api/goals/${goalId}/withdrawals`,
+          {
+            method: 'POST',
+            body: {
+              date: '2026-06-10',
+              amount: 1000,
+              transferToAccountId: BRL_CHECKING,
+            },
+          },
+        );
+        assert.equal(missingAmount.status, 400);
+        assert.ok(detailFields(missingAmount).includes('toAmount'));
+      },
+    );
+  });
+
+  it('rejects deleting a contribution that funded a later withdrawal', async () => {
+    const goalId = nextId();
+    const funding = contribution({
+      goalId,
+      date: '2026-06-01',
+      amount: 5000,
+    });
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId }));
+        data.contributions.push(
+          funding,
+          contribution({
+            goalId,
+            date: '2026-06-10',
+            amount: 5000,
+            kind: 'withdrawal',
+          }),
+        );
+      }),
+      async (server) => {
+        const deleted = await server.api(`/api/contributions/${funding.id}`, {
+          method: 'DELETE',
+        });
+        assert.equal(deleted.status, 409);
+        const listed = await server.api(`/api/goals/${goalId}/contributions`);
+        assert.equal(listed.body.items.length, 2);
+      },
+    );
+  });
+
+  it('imports legacy exports without contribution kinds as contributions', async () => {
+    const goalId = nextId();
+    await withServer(
+      baseStore((data) => {
+        data.goals.push(goal({ id: goalId }));
+        data.contributions.push(contribution({ goalId, amount: 4000 }));
+      }),
+      async (server) => {
+        const exported = await server.api('/api/export');
+        for (const item of exported.body.data.contributions) {
+          delete item.kind;
+        }
+        const imported = await server.api('/api/import', {
+          method: 'POST',
+          body: exported.body,
+        });
+        assert.equal(imported.status, 200);
+        const contributions = await server.api(
+          `/api/goals/${goalId}/contributions`,
+        );
+        assert.equal(contributions.body.items[0].kind, 'contribution');
+        assert.equal(
+          (await server.api(`/api/goals/${goalId}`)).body.saved,
+          4000,
+        );
+      },
+    );
   });
 
   it('computes round-up totals from posted expenses through today', async () => {

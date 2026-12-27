@@ -10,13 +10,18 @@ files:
   - '!**/*.test.js'
 asar: true
 npmRebuild: false
+publish:
+  provider: github
+  owner: davidson-nathan
+  repo: gold
+  private: true
 linux:
   target:
     - AppImage
     - deb
   executableName: gold
   category: Finance
-  maintainer: Gold <gold@example.invalid>
+  maintainer: Davidson Nathan <contact@nathansan.dev>
   icon: build/icon.png
 deb:
   packageName: gold

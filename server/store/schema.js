@@ -33,6 +33,8 @@ export const STORE_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
   'cardReductionPlans',
+  'debtGoals',
+  'planSettings',
   'transactions',
   'recurring',
   'budgets',
@@ -54,6 +56,7 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'categories',
   'accounts',
   'cardReductionPlans',
+  'debtGoals',
   'transactions',
   'recurring',
   'budgets',
@@ -419,10 +422,62 @@ export const GOAL_SCHEMA = {
   updatedAt: timestampRule(),
 };
 
+export const DEBT_GOAL_SCHEMA = {
+  id: rules.uuid(),
+  accountId: rules.uuid(),
+  currency: rules.currency(),
+  minimumPayment: {
+    ...rules.money({ min: 1 }),
+    required: false,
+    nullable: true,
+  },
+  apr: { type: 'number', min: 0, max: 100, nullable: true },
+  plannedPayment: {
+    ...rules.money({ min: 1 }),
+    required: false,
+    nullable: true,
+  },
+  dueDay: { type: 'number', int: true, min: 1, max: 28, nullable: true },
+  archived: { type: 'boolean', required: true, default: false },
+  createdAt: timestampRule(),
+};
+
+export const PLAN_SETTINGS_SCHEMA = {
+  id: { type: 'string', required: true, enum: ['plan-settings'] },
+  debtStrategy: {
+    type: 'string',
+    required: true,
+    enum: ['highest-interest', 'smallest-balance'],
+  },
+  cashBuffer: {
+    type: 'object',
+    required: true,
+    schema: { amount: rules.money({ min: 0 }), currency: rules.currency() },
+  },
+  plannedSavings: rules.money({ min: 0 }),
+  plannedExtraDebt: rules.money({ min: 0 }),
+  fundingAccountIds: {
+    type: 'array',
+    required: true,
+    items: { type: 'uuid', required: true },
+  },
+  goalPriority: {
+    type: 'array',
+    required: true,
+    items: { type: 'uuid', required: true },
+  },
+};
+
 export const CONTRIBUTION_SCHEMA = {
   id: rules.uuid(),
   goalId: rules.uuid(),
   date: rules.date(),
+  kind: {
+    type: 'string',
+    required: true,
+    default: 'contribution',
+    enum: ['contribution', 'withdrawal'],
+  },
   amount: rules.money({ min: 1 }),
   currency: rules.currency(),
   note: optionalText(500),
@@ -769,6 +824,7 @@ export const SAMPLE_BATCH_SCHEMA = {
       recurring: UUID_ARRAY_RULE,
       budgets: UUID_ARRAY_RULE,
       goals: UUID_ARRAY_RULE,
+      debtGoals: { ...UUID_ARRAY_RULE, required: false },
       contributions: UUID_ARRAY_RULE,
       holdings: UUID_ARRAY_RULE,
       activities: UUID_ARRAY_RULE,
@@ -1010,6 +1066,10 @@ export function validateGoal(value) {
   return goal;
 }
 
+export const validateDebtGoal = (value) => validate(value, DEBT_GOAL_SCHEMA);
+export const validatePlanSettings = (value) =>
+  validate(value, PLAN_SETTINGS_SCHEMA);
+
 export function validateContribution(value) {
   return validate(value, CONTRIBUTION_SCHEMA);
 }
@@ -1088,6 +1148,7 @@ const ENTITY_VALIDATORS = {
   budgets: validateBudget,
   categoryRules: validateCategoryRule,
   goals: validateGoal,
+  debtGoals: validateDebtGoal,
   contributions: validateContribution,
   holdings: validateHolding,
   activities: validateActivity,
@@ -1144,6 +1205,7 @@ function checkReferences(store, details) {
   const groups = new Set(store.categories.map((category) => category.group));
   const recurring = new Map(store.recurring.map((rule) => [rule.id, rule]));
   const goals = new Map(store.goals.map((goal) => [goal.id, goal]));
+  const activeDebtAccounts = new Set();
   const holdings = new Map(
     store.holdings.map((holding) => [holding.id, holding]),
   );
@@ -1460,6 +1522,64 @@ function checkReferences(store, details) {
     }
   });
 
+  store.debtGoals.forEach((goal, index) => {
+    const path = `debtGoals[${index}]`;
+    const account = accounts.get(goal.accountId);
+    if (!account) {
+      details.push({
+        field: `${path}.accountId`,
+        message: 'Account does not exist.',
+      });
+    } else if (!['credit', 'loan'].includes(account.type)) {
+      details.push({
+        field: `${path}.accountId`,
+        message: 'A debt goal requires a credit or loan account.',
+      });
+    } else if (goal.currency !== account.currency) {
+      details.push({
+        field: `${path}.currency`,
+        message: `Expected the account currency (${account.currency}).`,
+      });
+    }
+    if (!goal.archived && activeDebtAccounts.has(goal.accountId)) {
+      details.push({
+        field: `${path}.accountId`,
+        message: 'An active debt goal already exists for this account.',
+      });
+    }
+    if (!goal.archived) activeDebtAccounts.add(goal.accountId);
+  });
+
+  collectEntity(
+    details,
+    validatePlanSettings,
+    store.planSettings,
+    'planSettings',
+  );
+  for (const [index, accountId] of (
+    store.planSettings?.fundingAccountIds ?? []
+  ).entries()) {
+    const account = accounts.get(accountId);
+    if (
+      !account ||
+      !['checking', 'savings', 'cash', 'other'].includes(account.type)
+    ) {
+      details.push({
+        field: `planSettings.fundingAccountIds[${index}]`,
+        message: 'A funding account must be a liquid asset account.',
+      });
+    }
+  }
+  for (const [index, goalId] of (
+    store.planSettings?.goalPriority ?? []
+  ).entries()) {
+    if (!goals.has(goalId))
+      details.push({
+        field: `planSettings.goalPriority[${index}]`,
+        message: 'Goal does not exist.',
+      });
+  }
+
   store.contributions.forEach((contribution, index) => {
     const path = `contributions[${index}]`;
     const goal = goals.get(contribution.goalId);
@@ -1485,6 +1605,17 @@ function checkReferences(store, details) {
           field: `${path}.transactionId`,
           message: 'Transaction does not exist.',
         });
+      } else if (contribution.kind === 'withdrawal') {
+        if (
+          transaction.kind !== 'transfer' ||
+          transaction.currency !== contribution.currency ||
+          transaction.amount !== contribution.amount
+        ) {
+          details.push({
+            field: `${path}.transactionId`,
+            message: 'Expected a transfer of the withdrawal amount.',
+          });
+        }
       } else if (
         transaction.kind !== 'transfer' ||
         transaction.toCurrency !== contribution.currency ||
@@ -1497,6 +1628,37 @@ function checkReferences(store, details) {
       }
     }
   });
+
+  const goalBalances = new Map();
+  store.contributions.forEach((contribution, index) => {
+    const daily = goalBalances.get(contribution.goalId) ?? new Map();
+    const amount =
+      contribution.kind === 'withdrawal'
+        ? -contribution.amount
+        : contribution.amount;
+    daily.set(contribution.date, (daily.get(contribution.date) ?? 0) + amount);
+    goalBalances.set(contribution.goalId, daily);
+  });
+  for (const [goalId, daily] of goalBalances) {
+    let balance = 0;
+    for (const [date, change] of [...daily].sort(([left], [right]) =>
+      left.localeCompare(right),
+    )) {
+      balance += change;
+      if (balance < 0) {
+        const index = store.contributions.findIndex(
+          (contribution) =>
+            contribution.goalId === goalId &&
+            contribution.date === date &&
+            contribution.kind === 'withdrawal',
+        );
+        details.push({
+          field: `contributions[${index}].amount`,
+          message: `The goal balance is negative on ${date}.`,
+        });
+      }
+    }
+  }
 
   store.holdings.forEach((holding, index) => {
     const path = `holdings[${index}]`;
@@ -1719,6 +1881,9 @@ export function validateStore(store) {
     details.push({ field: 'settings', message: 'Expected an object.' });
   } else {
     collectEntity(details, validateSettings, store.settings, 'settings');
+  }
+  if (!isPlainObject(store.planSettings)) {
+    details.push({ field: 'planSettings', message: 'Expected an object.' });
   }
 
   for (const name of ARRAY_COLLECTIONS) {

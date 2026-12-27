@@ -17,6 +17,7 @@ const RECORD_COLLECTIONS = Object.freeze([
   'recurring',
   'budgets',
   'goals',
+  'debtGoals',
   'contributions',
   'holdings',
   'activities',
@@ -80,7 +81,7 @@ function datasetCounts(dataset) {
 function recordCounts(records) {
   const counts = {};
   for (const name of COUNTED_COLLECTIONS) {
-    counts[name] = records[name].length;
+    counts[name] = (records[name] ?? []).length;
   }
   return counts;
 }
@@ -139,6 +140,10 @@ function mergeDataset(draft, dataset, records) {
   for (const goal of dataset.goals) {
     draft.goals.push(structuredClone(goal));
     records.goals.push(goal.id);
+  }
+  for (const goal of dataset.debtGoals ?? []) {
+    draft.debtGoals.push(structuredClone(goal));
+    records.debtGoals.push(goal.id);
   }
 
   for (const rule of dataset.recurring) {
@@ -371,6 +376,7 @@ function removeBatches(draft, batches) {
   const recurring = draft.recurring ?? [];
   const budgets = draft.budgets ?? [];
   const goals = draft.goals ?? [];
+  const debtGoals = draft.debtGoals ?? [];
   const contributions = draft.contributions ?? [];
   const holdings = draft.holdings ?? [];
   const activities = draft.activities ?? [];
@@ -382,6 +388,11 @@ function removeBatches(draft, batches) {
   );
   const removedGoalIds = new Set(
     goals.filter((item) => owned.goals.has(item.id)).map((item) => item.id),
+  );
+  const removedDebtGoalIds = new Set(
+    debtGoals
+      .filter((item) => owned.debtGoals.has(item.id))
+      .map((item) => item.id),
   );
   const removedRecurringIds = new Set(
     recurring
@@ -500,7 +511,11 @@ function removeBatches(draft, batches) {
           (item.linkedAccountId === account.id ||
             item.roundUpAccountId === account.id),
       );
-    if (referenced) {
+    const hasDebtGoal = debtGoals.some(
+      (item) =>
+        !removedDebtGoalIds.has(item.id) && item.accountId === account.id,
+    );
+    if (referenced || hasDebtGoal) {
       keptAccounts += 1;
     } else {
       removedAccountIds.add(account.id);
@@ -609,6 +624,9 @@ function removeBatches(draft, batches) {
   );
   draft.budgets = budgets.filter((item) => !removedBudgetIds.has(item.id));
   draft.goals = goals.filter((item) => !removedGoalIds.has(item.id));
+  draft.debtGoals = debtGoals.filter(
+    (item) => !removedDebtGoalIds.has(item.id),
+  );
   draft.contributions = contributions.filter(
     (item) => !removedContributionIds.has(item.id),
   );
@@ -645,6 +663,7 @@ function removeBatches(draft, batches) {
     recurring: removedRecurringIds.size,
     budgets: removedBudgetIds.size,
     goals: removedGoalIds.size,
+    debtGoals: removedDebtGoalIds.size,
     contributions: removedContributionIds.size,
     holdings: removedHoldingIds.size,
     activities: removedActivityIds.size,

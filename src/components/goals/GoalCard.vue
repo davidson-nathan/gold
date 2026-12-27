@@ -37,7 +37,7 @@ const STATUS = Object.freeze({
 });
 
 const { money } = useMoney();
-const { formatDate } = useDate();
+const { formatDate, monthLabel } = useDate();
 
 const status = computed(() => STATUS[props.goal.status] ?? STATUS['on-track']);
 
@@ -46,14 +46,6 @@ const showBase = computed(() => props.goal.currency !== props.baseCurrency);
 const progressPercent = computed(() =>
   Math.min(100, Math.max(0, Number(props.goal.progress ?? 0) * 100)),
 );
-
-const monthsLeftLabel = computed(() => {
-  const months = props.goal.monthsLeft;
-  if (months === null || months === undefined || !Number.isFinite(months)) {
-    return '';
-  }
-  return `${months} ${months === 1 ? 'month' : 'months'} left`;
-});
 
 const menuItems = computed(() => {
   const items = [
@@ -146,15 +138,33 @@ function onMenu(action) {
         <dt>Remaining</dt>
         <dd class="numeric">{{ money(goal.remaining, goal.currency) }}</dd>
       </div>
-      <div
-        v-if="
-          goal.requiredMonthly !== null && goal.requiredMonthly !== undefined
-        "
-        class="goal-figure"
-      >
-        <dt>Required monthly</dt>
+      <div class="goal-figure">
+        <dt>Deadline</dt>
         <dd class="numeric">
-          {{ money(goal.requiredMonthly, goal.currency) }}
+          <span v-if="goal.overdue" class="overdue">
+            Overdue · {{ formatDate(goal.targetDate) }}
+          </span>
+          <template v-else>{{
+            goal.targetDate ? formatDate(goal.targetDate) : 'No deadline'
+          }}</template>
+        </dd>
+      </div>
+      <div class="goal-figure">
+        <dt>Suggested monthly</dt>
+        <dd class="numeric">
+          {{
+            goal.overdue
+              ? 'Unavailable'
+              : goal.targetDate
+                ? money(goal.suggestedMonthly ?? 0, goal.currency)
+                : 'Optional'
+          }}
+        </dd>
+      </div>
+      <div class="goal-figure">
+        <dt>Planned contribution</dt>
+        <dd class="numeric">
+          {{ money(goal.plannedMonthly ?? 0, goal.currency) }}
         </dd>
       </div>
       <div
@@ -164,9 +174,20 @@ function onMenu(action) {
         <dt>Required weekly</dt>
         <dd class="numeric">{{ money(goal.requiredWeekly, goal.currency) }}</dd>
       </div>
-      <div v-if="goal.predictedDate" class="goal-figure">
+      <div
+        v-if="
+          (goal.estimatedCompletionMonth || goal.predictedDate) && !goal.overdue
+        "
+        class="goal-figure"
+      >
         <dt>Estimated completion</dt>
-        <dd class="numeric">{{ formatDate(goal.predictedDate) }} estimate</dd>
+        <dd class="numeric">
+          {{
+            goal.estimatedCompletionMonth
+              ? monthLabel(goal.estimatedCompletionMonth)
+              : `${formatDate(goal.predictedDate)} estimate`
+          }}
+        </dd>
       </div>
       <div v-if="goal.challengeStatus" class="goal-figure">
         <dt>Challenge</dt>
@@ -177,16 +198,24 @@ function onMenu(action) {
           {{ goal.challengeStatus.met ? 'Met' : 'Not met' }}
         </dd>
       </div>
-      <div v-if="goal.targetDate" class="goal-figure">
-        <dt>Target date</dt>
-        <dd class="numeric">
-          {{ formatDate(goal.targetDate) }}
-          <span v-if="monthsLeftLabel" class="muted goal-months">
-            ({{ monthsLeftLabel }})
-          </span>
-        </dd>
-      </div>
     </dl>
+    <section
+      v-if="goal.depositDates?.length && !goal.overdue"
+      class="schedule"
+      :aria-label="`Savings schedule for ${goal.name}`"
+    >
+      <h4>Savings schedule</h4>
+      <p>
+        {{ money(goal.suggestedMonthly, goal.currency) }} per month across
+        {{ goal.depositDates.length }}
+        {{ goal.depositDates.length === 1 ? 'deposit' : 'deposits' }}.
+      </p>
+      <ol>
+        <li v-for="date in goal.depositDates" :key="date">
+          {{ formatDate(date) }}
+        </li>
+      </ol>
+    </section>
   </article>
 </template>
 
@@ -294,5 +323,36 @@ function onMenu(action) {
 
 .goal-months {
   font-weight: 400;
+}
+
+.overdue {
+  color: var(--danger);
+}
+
+.schedule {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.schedule h4,
+.schedule p {
+  margin: 0;
+}
+
+.schedule ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  list-style: none;
+}
+
+.schedule li {
+  padding: 2px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-s);
 }
 </style>

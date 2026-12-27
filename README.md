@@ -69,6 +69,17 @@ sample books.
 
 ## Install
 
+### From source
+
+Clone the private repository first. With GitHub access and a registered SSH key, run
+
+```sh
+git clone git@github.com:davidson-nathan/gold.git
+cd gold
+```
+
+Alternatively, use `gh repo clone davidson-nathan/gold` with an authenticated GitHub CLI.
+
 Requirements:
 
 - Linux x86_64.
@@ -86,6 +97,14 @@ pnpm run start
 `pnpm run start` builds the renderer with Vite and then launches Gold. The installed application
 needs no internet access; installation does, and so does the first Electron start if its binary
 has not been downloaded yet.
+
+### From a release
+
+When a release is available, download the Linux x86_64 AppImage or `.deb` from the
+[release page](https://github.com/davidson-nathan/gold/releases). No releases have been published
+yet. For an AppImage, make the downloaded file executable and open it. For a Debian package,
+install it with `sudo apt install ./<downloaded-file>.deb`, replacing the filename with the one
+you downloaded.
 
 ## Development
 
@@ -135,6 +154,12 @@ pnpm run dist
 
 Packaging may download electron-builder tooling the first time. Without network access, use
 `pnpm run pack:dir` to build the unpacked application.
+
+Local packaging never uploads installers. The GitHub publishing destination is
+`davidson-nathan/gold`. Releases are currently published manually, and no release workflow is
+configured. Build installers from the intended release commit with `pnpm run dist`, then attach
+the AppImage and `.deb` from `release/` to the corresponding GitHub release. Verify the tag and
+uploaded files on the release page before sharing the link.
 
 ## Books (ledgers)
 

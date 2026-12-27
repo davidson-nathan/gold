@@ -9,6 +9,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createEmptyStore } from './empty-store.js';
 
 const STORE_FILE = 'gold.db';
 const BACKUP_DIRECTORY = 'backups';
@@ -324,6 +325,16 @@ export async function openStore(options = {}) {
       throw recoveryError;
     }
   }
+
+  const defaults = createEmptyStore();
+  data.debtGoals ??= [];
+  data.planSettings ??= {
+    ...defaults.planSettings,
+    cashBuffer: {
+      amount: 0,
+      currency: data.settings?.currency ?? defaults.settings.currency,
+    },
+  };
 
   let queue = Promise.resolve();
   let closed = false;

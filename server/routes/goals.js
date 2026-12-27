@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   addContribution,
+  addWithdrawal,
   applyRoundUp,
   createGoal,
   deleteContribution,
@@ -57,6 +58,12 @@ export function createGoalsRouter({ store, now = () => new Date() }) {
     res
       .status(201)
       .json(await addContribution({ store, now }, req.params.id, req.body));
+  });
+
+  router.post('/goals/:id/withdrawals', async (req, res) => {
+    res
+      .status(201)
+      .json(await addWithdrawal({ store, now }, req.params.id, req.body));
   });
 
   router.delete('/contributions/:id', async (req, res) => {

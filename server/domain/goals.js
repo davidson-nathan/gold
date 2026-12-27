@@ -60,15 +60,88 @@ export function elapsedFraction(goal, todayDate) {
   return Math.min(1, Math.max(0, elapsed / total));
 }
 
-/** Sum of the contribution amounts of one goal, in the goal currency. */
+/** Net amount saved toward one goal, in the goal currency. */
 export function savedForGoal(contributions, goalId) {
   let total = 0;
   for (const contribution of contributions ?? []) {
     if (contribution.goalId === goalId) {
-      total += contribution.amount;
+      total +=
+        contribution.kind === 'withdrawal'
+          ? -contribution.amount
+          : contribution.amount;
     }
   }
   return total;
+}
+
+export function savingsSchedule(
+  goal,
+  remaining,
+  todayDate,
+  plannedMonthly = 0,
+) {
+  if (!goal.targetDate) {
+    return {
+      suggestedMonthly: null,
+      depositDates: [],
+      estimatedCompletionMonth: null,
+      overdue: false,
+    };
+  }
+  if (goal.targetDate < todayDate) {
+    return {
+      suggestedMonthly: null,
+      depositDates: [],
+      estimatedCompletionMonth: null,
+      overdue: remaining > 0,
+    };
+  }
+  if (remaining <= 0) {
+    return {
+      suggestedMonthly: 0,
+      depositDates: [],
+      estimatedCompletionMonth: null,
+      overdue: false,
+    };
+  }
+  const [todayYear, todayMonth] = todayDate.split('-').map(Number);
+  const [targetYear, targetMonth] = goal.targetDate.split('-').map(Number);
+  const count = (targetYear - todayYear) * 12 + targetMonth - todayMonth + 1;
+  const depositDates = [];
+  for (let index = 0; index < count; index += 1) {
+    const monthIndex = todayMonth - 1 + index;
+    const year = todayYear + Math.floor(monthIndex / 12);
+    const month = (monthIndex % 12) + 1;
+    const date =
+      index === 0 ? todayDate : `${year}-${String(month).padStart(2, '0')}-01`;
+    if (date <= goal.targetDate) {
+      depositDates.push(date);
+    }
+  }
+  if (depositDates.length === 0) {
+    return {
+      suggestedMonthly: null,
+      depositDates: [],
+      estimatedCompletionMonth: null,
+      overdue: true,
+    };
+  }
+  const suggestedMonthly = Math.ceil(remaining / depositDates.length);
+  let projected = 0;
+  let estimatedCompletionMonth = null;
+  for (const date of depositDates) {
+    projected += plannedMonthly;
+    if (projected >= remaining) {
+      estimatedCompletionMonth = date.slice(0, 7);
+      break;
+    }
+  }
+  return {
+    suggestedMonthly,
+    depositDates,
+    estimatedCompletionMonth,
+    overdue: false,
+  };
 }
 
 /** Current installment and contribution state for an optional goal challenge. */
@@ -110,6 +183,7 @@ export function challengeStatus(goal, contributions, todayDate) {
   const contributed = (contributions ?? []).reduce(
     (total, contribution) =>
       contribution.goalId === goal.id &&
+      contribution.kind !== 'withdrawal' &&
       contribution.date >= periodStart &&
       contribution.date <= periodEnd
         ? total + contribution.amount
@@ -131,7 +205,7 @@ export function challengeStatus(goal, contributions, todayDate) {
 /**
  * Computed figures of one goal, all derived on read.
  *
- * - `saved` is the sum of the goal contributions in the goal currency.
+ * - `saved` is contributions minus withdrawals in the goal currency.
  * - `progress` is `saved / targetAmount` rounded to four decimals.
  * - `remaining` is the target minus saved, floored at zero.
  * - `monthsLeft` is the whole calendar months from today to `targetDate`
@@ -168,9 +242,18 @@ export function goalMetrics(goal, contributions, settings, now = new Date()) {
       contribution.goalId === goal.id && contribution.date <= todayDate,
   );
   let predictedDate = null;
-  if (saved < target && qualifyingContributions.length >= 3) {
+  if (
+    saved < target &&
+    qualifyingContributions.filter(
+      (contribution) => contribution.kind !== 'withdrawal',
+    ).length >= 3
+  ) {
     const savedToDate = qualifyingContributions.reduce(
-      (total, contribution) => total + contribution.amount,
+      (total, contribution) =>
+        total +
+        (contribution.kind === 'withdrawal'
+          ? -contribution.amount
+          : contribution.amount),
       0,
     );
     const earliestDate = qualifyingContributions.reduce(
@@ -180,10 +263,12 @@ export function goalMetrics(goal, contributions, settings, now = new Date()) {
     );
     const elapsedWeeks = Math.max(1, diffDays(todayDate, earliestDate) / 7);
     const averageWeekly = savedToDate / elapsedWeeks;
-    predictedDate = addDays(
-      todayDate,
-      Math.ceil((remaining / averageWeekly) * 7),
-    );
+    if (averageWeekly > 0) {
+      predictedDate = addDays(
+        todayDate,
+        Math.ceil((remaining / averageWeekly) * 7),
+      );
+    }
   }
   const fraction = elapsedFraction(goal, todayDate);
 
