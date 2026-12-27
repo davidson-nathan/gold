@@ -67,6 +67,7 @@ function onInput(event) {
       class="field-input"
       :class="{ 'is-invalid': error }"
       :type="type"
+      :aria-label="label || placeholder || 'Text input'"
       :value="modelValue"
       :placeholder="placeholder"
       :disabled="disabled"

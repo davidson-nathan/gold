@@ -1,6 +1,7 @@
 <script setup>
 import { useMoney } from '../../composables/useMoney.js';
 import { useDate } from '../../composables/useDate.js';
+import { useWindowedRows } from '../../composables/useWindowedRows.js';
 import Badge from '../ui/Badge.vue';
 import DropdownMenu from '../ui/DropdownMenu.vue';
 import Icon from '../ui/Icon.vue';
@@ -17,7 +18,22 @@ import Icon from '../ui/Icon.vue';
 const props = defineProps({
   items: { type: Array, default: () => [] },
   baseCurrency: { type: String, default: 'USD' },
+  windowed: { type: Boolean, default: false },
+  scrollKey: { type: String, default: '' },
+  rowOffset: { type: Number, default: 0 },
+  total: { type: Number, default: 0 },
 });
+
+const {
+  viewport,
+  rows,
+  before,
+  after,
+  vMeasure,
+  onScroll,
+  onKeydown,
+  announcement,
+} = useWindowedRows(props);
 
 /**
  * Emits the row action chosen in the row menu.
@@ -115,8 +131,25 @@ function onMenu(item, action) {
 </script>
 
 <template>
-  <div class="table-wrap" data-hscroll>
-    <table class="transaction-table" aria-label="Transactions">
+  <div
+    ref="viewport"
+    class="table-wrap"
+    :class="{ 'windowed-table': windowed }"
+    data-hscroll
+    :tabindex="windowed ? 0 : undefined"
+    :role="windowed ? 'region' : undefined"
+    :aria-label="windowed ? 'Scrollable transactions' : undefined"
+    @scroll="onScroll"
+    @keydown="onKeydown"
+  >
+    <span v-if="windowed" class="sr-only" role="status">{{
+      announcement
+    }}</span>
+    <table
+      class="transaction-table"
+      aria-label="Transactions"
+      :aria-rowcount="windowed ? total + 1 : undefined"
+    >
       <thead>
         <tr>
           <th scope="col">Date</th>
@@ -129,7 +162,17 @@ function onMenu(item, action) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="item in items" :key="item.id" :data-transaction-id="item.id">
+        <tr v-if="windowed && before" aria-hidden="true" class="spacer-row">
+          <td colspan="7" :style="{ height: `${before}px` }"></td>
+        </tr>
+        <tr
+          v-for="{ item, index } in rows"
+          :key="item.id"
+          v-measure
+          :data-transaction-id="item.id"
+          :data-row-index="index"
+          :aria-rowindex="windowed ? rowOffset + index + 2 : undefined"
+        >
           <td class="date-cell numeric">{{ formatDate(item.date) }}</td>
           <td class="payee-cell">
             <span class="payee">{{ item.payee || 'No payee' }}</span>
@@ -202,6 +245,7 @@ function onMenu(item, action) {
             <DropdownMenu
               :items="menuItems(item)"
               label="Transaction actions"
+              floating
               @select="onMenu(item, $event)"
             >
               <template #trigger>
@@ -209,6 +253,9 @@ function onMenu(item, action) {
               </template>
             </DropdownMenu>
           </td>
+        </tr>
+        <tr v-if="windowed && after" aria-hidden="true" class="spacer-row">
+          <td colspan="7" :style="{ height: `${after}px` }"></td>
         </tr>
       </tbody>
     </table>
@@ -224,6 +271,65 @@ function onMenu(item, action) {
 
 .transaction-table {
   min-width: 720px;
+}
+
+.windowed-table {
+  max-height: min(65vh, 640px);
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+.windowed-table .transaction-table {
+  table-layout: fixed;
+}
+
+.windowed-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.windowed-table th:first-child {
+  width: 15%;
+}
+.windowed-table th:nth-child(2) {
+  width: 19%;
+}
+.windowed-table th:nth-child(3) {
+  width: 18%;
+}
+.windowed-table th:nth-child(4) {
+  width: 17%;
+}
+.windowed-table th:nth-child(5) {
+  width: 11%;
+}
+.windowed-table th:nth-child(6) {
+  width: 12%;
+}
+.windowed-table th:last-child {
+  width: 8%;
+}
+.windowed-table .payee-cell {
+  display: table-cell;
+  overflow-wrap: anywhere;
+}
+.windowed-table .payee,
+.windowed-table .note {
+  display: block;
+}
+.windowed-table .account-cell {
+  display: table-cell;
+  overflow-wrap: anywhere;
+}
+.windowed-table .actions-cell {
+  display: table-cell;
+  white-space: nowrap;
+}
+.spacer-row td {
+  padding: 0 !important;
+  border: 0 !important;
 }
 
 .transaction-table th:first-child,

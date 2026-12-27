@@ -6,6 +6,7 @@ import {
   onMounted,
   ref,
   useId,
+  watch,
 } from 'vue';
 import Icon from './Icon.vue';
 
@@ -24,6 +25,7 @@ import Icon from './Icon.vue';
 const props = defineProps({
   items: { type: Array, default: () => [] },
   label: { type: String, default: 'Menu' },
+  floating: { type: Boolean, default: false },
 });
 
 /**
@@ -46,6 +48,37 @@ const dropdown = ref(null);
 const trigger = ref(null);
 const menu = ref(null);
 const open = ref(false);
+const floatingStyle = ref({ position: 'fixed', right: 'auto', margin: 0 });
+
+function positionMenu() {
+  if (!trigger.value || !menu.value) return;
+  const anchor = trigger.value.getBoundingClientRect();
+  const box = menu.value.getBoundingClientRect();
+  const below = anchor.bottom + 4;
+  floatingStyle.value = {
+    position: 'fixed',
+    right: 'auto',
+    margin: 0,
+    left: `${Math.max(4, Math.min(anchor.right - box.width, window.innerWidth - box.width - 4))}px`,
+    top: `${Math.max(4, below + box.height <= window.innerHeight ? below : anchor.top - box.height - 4)}px`,
+  };
+}
+
+function stopPositioning() {
+  window.removeEventListener('scroll', positionMenu, true);
+  window.removeEventListener('resize', positionMenu);
+}
+
+watch(open, async (value) => {
+  if (!props.floating) return;
+  stopPositioning();
+  if (!value) return;
+  await nextTick();
+  if (!open.value) return;
+  positionMenu();
+  window.addEventListener('scroll', positionMenu, true);
+  window.addEventListener('resize', positionMenu);
+});
 
 const enabledIndexes = computed(() => {
   const indexes = [];
@@ -234,6 +267,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopPositioning();
   document.removeEventListener('pointerdown', onDocumentPointerdown);
 });
 </script>
@@ -267,6 +301,7 @@ onBeforeUnmount(() => {
       :id="menuId"
       ref="menu"
       class="dropdown-menu"
+      :style="floating ? floatingStyle : undefined"
       role="menu"
       :aria-labelledby="triggerId"
     >

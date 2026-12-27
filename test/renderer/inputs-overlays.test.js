@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import AmountInput from '../../src/components/ui/AmountInput.vue';
 import ConfirmDialog from '../../src/components/ui/ConfirmDialog.vue';
@@ -21,6 +21,8 @@ const CURRENCY_ENTRIES = [
   { id: 'USD', label: 'USD ($)' },
   { id: 'BRL', label: 'BRL (R$)' },
 ];
+
+enableAutoUnmount(afterEach);
 
 beforeEach(() => {
   resetToastState();
@@ -191,7 +193,9 @@ describe('Modal', () => {
     const dialog = wrapper.find('[role="dialog"]');
     expect(dialog.exists()).toBe(true);
     expect(dialog.attributes('aria-modal')).toBe('true');
-    expect(dialog.attributes('aria-label')).toBe('Edit account');
+    expect(dialog.attributes('aria-labelledby')).toBe(
+      wrapper.get('h2').attributes('id'),
+    );
     expect(wrapper.find('.content').text()).toBe('Body');
   });
 

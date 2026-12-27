@@ -11,6 +11,7 @@ import {
   ipcMain,
   nativeTheme,
   powerMonitor,
+  screen,
   session,
   shell,
 } from 'electron';
@@ -34,6 +35,12 @@ import {
 } from './security.js';
 import { runSmoke } from './smoke.js';
 import { createAppLock } from './app-lock.js';
+import {
+  readWindowState,
+  rememberWindowState,
+  restoreWindowState,
+  WINDOW_MIN,
+} from './window-state.js';
 
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 const PROJECT_DIR = join(APP_DIR, '..');
@@ -41,10 +48,6 @@ const RENDERER_DIR = join(PROJECT_DIR, 'dist', 'renderer');
 const PRELOAD_PATH = join(APP_DIR, 'preload.cjs');
 const APP_ENTRY_URL = `${APP_ORIGIN}/index.html`;
 
-const WINDOW_WIDTH = 1280;
-const WINDOW_HEIGHT = 800;
-const WINDOW_MIN_WIDTH = 800;
-const WINDOW_MIN_HEIGHT = 700;
 const BACKGROUND_LIGHT = '#f4f5f7';
 const BACKGROUND_DARK = '#0e1014';
 const THEME_SOURCES = ['system', 'light', 'dark'];
@@ -226,11 +229,16 @@ function installContentSecurityPolicy(ses) {
 
 function createWindow() {
   const createdAt = Date.now();
+  const stateFile = join(app.getPath('userData'), 'window-state.json');
+  const state = restoreWindowState(
+    readWindowState(stateFile),
+    screen.getAllDisplays(),
+    screen.getPrimaryDisplay(),
+  );
   const browserWindow = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
-    minWidth: WINDOW_MIN_WIDTH,
-    minHeight: WINDOW_MIN_HEIGHT,
+    ...state.bounds,
+    minWidth: Math.min(WINDOW_MIN.width, state.bounds.width),
+    minHeight: Math.min(WINDOW_MIN.height, state.bounds.height),
     title: 'Gold',
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors
@@ -245,6 +253,8 @@ function createWindow() {
       allowRunningInsecureContent: false,
     },
   });
+  rememberWindowState(browserWindow, stateFile, state);
+  if (state.maximized) browserWindow.maximize();
   mainWindow = browserWindow;
   browserWindow.on('closed', () => {
     mainWindow = null;

@@ -783,6 +783,29 @@ describe('TransactionsView', () => {
     return { wrapper, router };
   }
 
+  it('aborts stale requests and keeps the newest filtered result', async () => {
+    let finishOld;
+    api.transactions.list.mockReset();
+    api.transactions.list
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (finishOld = resolve)),
+      )
+      .mockResolvedValueOnce({
+        items: [makeItem({ payee: 'New result' })],
+        total: 1,
+      });
+    const { wrapper, router } = await mountAt('/transactions?q=old');
+    const oldSignal = api.transactions.list.mock.calls[0][1].signal;
+    await router.push('/transactions?q=new');
+    await flushPromises();
+    expect(oldSignal.aborted).toBe(true);
+    finishOld({ items: [makeItem({ payee: 'Old result' })], total: 1 });
+    await flushPromises();
+    expect(wrapper.text()).toContain('New result');
+    expect(wrapper.text()).not.toContain('Old result');
+    wrapper.unmount();
+  });
+
   it('prefills the destination account and amount from the route', async () => {
     const { wrapper } = await mountAt(
       `/transactions/new?kind=transfer&toAccountId=${USD_CARD.id}&toAmount=60000`,

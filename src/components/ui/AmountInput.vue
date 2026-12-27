@@ -28,6 +28,8 @@ const props = defineProps({
   label: { type: String, default: 'Amount' },
   placeholder: { type: String, default: '' },
   disabled: { type: Boolean, default: false },
+  required: { type: Boolean, default: false },
+  error: { type: String, default: '' },
 });
 
 /**
@@ -143,11 +145,17 @@ function onBlur() {
         :value="text"
         :placeholder="placeholder"
         :disabled="disabled"
+        :required="required"
         :aria-label="label || 'Amount'"
+        :aria-invalid="error ? 'true' : undefined"
+        :aria-describedby="error ? inputId + '-error' : undefined"
         @input="onInput"
         @blur="onBlur"
       />
     </div>
+    <p v-if="error" :id="inputId + '-error'" class="field-error" role="alert">
+      {{ error }}
+    </p>
   </div>
 </template>
 

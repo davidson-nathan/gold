@@ -139,7 +139,8 @@ export const api = {
   },
 
   transactions: {
-    list: (query) => readPage('/api/transactions', query),
+    list: (query, options = {}) =>
+      request('/api/transactions', { query: paginated(query), ...options }),
     create: (body) => create('/api/transactions', body),
     get: (id) => read(`/api/transactions/${segment(id)}`),
     update: (id, body) => update(`/api/transactions/${segment(id)}`, body),

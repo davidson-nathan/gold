@@ -30,6 +30,8 @@ const props = defineProps({
   label: { type: String, default: '' },
   placeholder: { type: String, default: '' },
   disabled: { type: Boolean, default: false },
+  required: { type: Boolean, default: false },
+  error: { type: String, default: '' },
 });
 
 /**
@@ -66,6 +68,10 @@ function onChange(event) {
       class="field-select"
       :value="modelValue"
       :disabled="disabled"
+      :required="required"
+      :aria-label="label || 'Select'"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="error ? selectId + '-error' : undefined"
       @change="onChange"
     >
       <option v-if="placeholder" value="">{{ placeholder }}</option>
@@ -73,6 +79,9 @@ function onChange(event) {
         {{ entry.label }}
       </option>
     </select>
+    <p v-if="error" :id="selectId + '-error'" class="field-error" role="alert">
+      {{ error }}
+    </p>
   </div>
 </template>
 

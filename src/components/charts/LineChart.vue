@@ -1,9 +1,11 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import ChartDataTable from './ChartDataTable.vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Chart,
   lineChartConfig,
   readThemeTokens,
+  observeReducedMotion,
   registerCharts,
 } from '../../lib/chart.js';
 
@@ -40,10 +42,24 @@ const props = defineProps({
   label: { type: String, default: 'Line chart' },
 });
 
+const tableLabels = computed(() =>
+  (props.series.length ? (props.series[0]?.points ?? []) : props.points).map(
+    (point) => String(point.x),
+  ),
+);
+const tableSeries = computed(() =>
+  props.series.length
+    ? props.series.map((entry) => ({
+        name: entry.name,
+        values: (entry.points ?? []).map((point) => point.y),
+      }))
+    : [{ name: props.label, values: props.points.map((point) => point.y) }],
+);
 const container = ref(null);
 const canvas = ref(null);
 let chart = null;
 let observer = null;
+let stopMotion = null;
 
 /**
  * Builds the current configuration from props and theme tokens. With a
@@ -91,6 +107,7 @@ function rebuild() {
 }
 
 onMounted(() => {
+  stopMotion = observeReducedMotion(rebuild);
   registerCharts();
   chart = new Chart(canvas.value, buildConfig());
 
@@ -102,6 +119,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopMotion?.();
   observer?.disconnect();
   observer = null;
   chart?.destroy();
@@ -116,8 +134,17 @@ watch(() => [props.currency, props.locale, props.theme], rebuild, {
 </script>
 
 <template>
-  <div ref="container" class="chart" :style="{ height }">
-    <canvas ref="canvas" role="img" :aria-label="label"></canvas>
+  <div class="chart-block">
+    <div ref="container" class="chart" :style="{ height }">
+      <canvas ref="canvas" role="img" :aria-label="label"></canvas>
+    </div>
+    <ChartDataTable
+      :label="label"
+      :labels="tableLabels"
+      :series="tableSeries"
+      :currency="currency"
+      :locale="locale"
+    />
   </div>
 </template>
 

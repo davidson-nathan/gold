@@ -1,5 +1,6 @@
 <script setup>
-import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { ref, useId } from 'vue';
+import { useDialogFocus } from '../../composables/useDialogFocus.js';
 import Icon from './Icon.vue';
 
 /**
@@ -33,109 +34,11 @@ const emit = defineEmits(['close']);
 
 const titleId = `drawer-title-${useId()}`;
 const panel = ref(null);
-let previousFocus = null;
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), ' +
-  'select:not([disabled]), textarea:not([disabled]), ' +
-  '[tabindex]:not([tabindex="-1"])';
-
-/** @returns {HTMLElement[]} focusable elements inside the panel */
-function focusableElements() {
-  return panel.value ? [...panel.value.querySelectorAll(FOCUSABLE)] : [];
-}
-
-/**
- * Moves the focus onto the first focusable element, or onto the panel itself
- * when it holds none.
- *
- * @returns {void}
- */
-function focusFirst() {
-  const elements = focusableElements();
-  if (elements.length > 0) {
-    elements[0].focus();
-  } else {
-    panel.value?.focus();
-  }
-}
-
-/**
- * Remembers the focused element and moves the focus into the panel on open;
- * restores the previous focus on close.
- *
- * @param {boolean} open current open state
- * @returns {void}
- */
-function onOpenChange(open) {
-  if (open) {
-    const active = document.activeElement;
-    previousFocus =
-      active && typeof active.focus === 'function' ? active : null;
-    nextTick(focusFirst);
-    return;
-  }
-
-  if (previousFocus) {
-    previousFocus.focus();
-    previousFocus = null;
-  }
-}
-
-/**
- * Closes the panel on Escape and keeps Tab and Shift+Tab cycling inside it.
- *
- * @param {KeyboardEvent} event keyboard event bubbled from the panel
- * @returns {void}
- */
-function onKeydown(event) {
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    event.stopPropagation();
-    emit('close');
-    return;
-  }
-  if (event.key !== 'Tab') {
-    return;
-  }
-
-  const elements = focusableElements();
-  if (elements.length === 0) {
-    event.preventDefault();
-    panel.value?.focus();
-    return;
-  }
-
-  const first = elements[0];
-  const last = elements[elements.length - 1];
-  const active = document.activeElement;
-
-  if (event.shiftKey) {
-    if (
-      active === first ||
-      active === panel.value ||
-      !panel.value?.contains(active)
-    ) {
-      event.preventDefault();
-      last.focus();
-    }
-    return;
-  }
-
-  if (active === last || !panel.value?.contains(active)) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-watch(() => props.open, onOpenChange, { immediate: true });
-
-onBeforeUnmount(() => {
-  if (previousFocus) {
-    previousFocus.focus();
-    previousFocus = null;
-  }
-});
+const { onKeydown } = useDialogFocus(
+  () => props.open,
+  panel,
+  () => emit('close'),
+);
 </script>
 
 <template>
@@ -151,7 +54,8 @@ onBeforeUnmount(() => {
       :class="`drawer-${side}`"
       role="dialog"
       aria-modal="true"
-      :aria-label="title || label"
+      :aria-labelledby="title ? titleId : undefined"
+      :aria-label="title ? undefined : label"
       tabindex="-1"
     >
       <header class="drawer-header">

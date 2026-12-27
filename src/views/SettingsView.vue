@@ -84,11 +84,13 @@ function setSection(id) {
       <nav class="settings-menu" aria-label="Settings sections">
         <button
           v-for="entry in SECTIONS"
+          :id="`settings-nav-${entry.id}`"
           :key="entry.id"
           type="button"
           class="settings-link"
           :class="{ 'is-active': entry.id === section }"
           :aria-current="entry.id === section ? 'page' : undefined"
+          :aria-controls="`settings-${entry.id}`"
           @click="setSection(entry.id)"
         >
           <Icon :name="entry.icon" :size="16" />
@@ -97,23 +99,59 @@ function setSection(id) {
       </nav>
 
       <div class="settings-content">
-        <div v-show="section === 'general'" class="settings-pane">
+        <div
+          v-show="section === 'general'"
+          id="settings-general"
+          role="region"
+          aria-labelledby="settings-nav-general"
+          class="settings-pane"
+        >
           <GeneralSettings />
           <AppLockSettings v-if="app.lockState" />
         </div>
-        <div v-show="section === 'appearance'" class="settings-pane">
+        <div
+          v-show="section === 'appearance'"
+          id="settings-appearance"
+          role="region"
+          aria-labelledby="settings-nav-appearance"
+          class="settings-pane"
+        >
           <AppearanceSettings />
         </div>
-        <div v-show="section === 'currency'" class="settings-pane">
+        <div
+          v-show="section === 'currency'"
+          id="settings-currency"
+          role="region"
+          aria-labelledby="settings-nav-currency"
+          class="settings-pane"
+        >
           <CurrencyRatesSettings />
         </div>
-        <div v-show="section === 'index-data'" class="settings-pane">
+        <div
+          v-show="section === 'index-data'"
+          id="settings-index-data"
+          role="region"
+          aria-labelledby="settings-nav-index-data"
+          class="settings-pane"
+        >
           <IndexDataSettings />
         </div>
-        <div v-show="section === 'categories'" class="settings-pane">
+        <div
+          v-show="section === 'categories'"
+          id="settings-categories"
+          role="region"
+          aria-labelledby="settings-nav-categories"
+          class="settings-pane"
+        >
           <CategoriesPanel />
         </div>
-        <div v-show="section === 'data'" class="settings-pane">
+        <div
+          v-show="section === 'data'"
+          id="settings-data"
+          role="region"
+          aria-labelledby="settings-nav-data"
+          class="settings-pane"
+        >
           <DemoAccountPanel />
           <DataManagementPanel />
           <RecoveryPanel />

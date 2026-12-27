@@ -111,6 +111,12 @@ function toggleCollapsed() {
 
 <template>
   <div class="shell" :class="{ 'shell-rail': collapsed }">
+    <a
+      class="skip-link"
+      href="#main-content"
+      @click.prevent="$refs.mainContent?.focus()"
+      >Skip to main content</a
+    >
     <aside class="shell-sidebar" aria-label="Sidebar">
       <div class="shell-brand">
         <span class="shell-mark" aria-hidden="true">G</span>
@@ -181,7 +187,13 @@ function toggleCollapsed() {
         </div>
       </header>
 
-      <main class="shell-main" :data-route="route.path">
+      <main
+        id="main-content"
+        ref="mainContent"
+        class="shell-main"
+        tabindex="-1"
+        :data-route="route.path"
+      >
         <RouterView />
       </main>
     </div>
@@ -189,6 +201,20 @@ function toggleCollapsed() {
 </template>
 
 <style scoped>
+.skip-link {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 300;
+  padding: var(--space-3);
+  color: var(--text);
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
 .shell {
   display: flex;
   min-height: 100%;

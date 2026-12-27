@@ -1,9 +1,11 @@
 <script setup>
+import ChartDataTable from './ChartDataTable.vue';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Chart,
   barChartConfig,
   readThemeTokens,
+  observeReducedMotion,
   registerCharts,
 } from '../../lib/chart.js';
 
@@ -37,6 +39,7 @@ const container = ref(null);
 const canvas = ref(null);
 let chart = null;
 let observer = null;
+let stopMotion = null;
 
 /**
  * Builds the current configuration from props and theme tokens.
@@ -67,6 +70,7 @@ function rebuild() {
 }
 
 onMounted(() => {
+  stopMotion = observeReducedMotion(rebuild);
   registerCharts();
   chart = new Chart(canvas.value, buildConfig());
 
@@ -78,6 +82,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopMotion?.();
   observer?.disconnect();
   observer = null;
   chart?.destroy();
@@ -93,8 +98,17 @@ watch(() => [props.currency, props.locale, props.theme], rebuild, {
 </script>
 
 <template>
-  <div ref="container" class="chart" :style="{ height }">
-    <canvas ref="canvas" role="img" :aria-label="label"></canvas>
+  <div class="chart-block">
+    <div ref="container" class="chart" :style="{ height }">
+      <canvas ref="canvas" role="img" :aria-label="label"></canvas>
+    </div>
+    <ChartDataTable
+      :label="label"
+      :labels="categories"
+      :series="series"
+      :currency="currency"
+      :locale="locale"
+    />
   </div>
 </template>
 

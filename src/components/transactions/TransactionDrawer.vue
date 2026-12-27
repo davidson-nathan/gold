@@ -824,10 +824,12 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
       </div>
 
       <div class="field-block" data-field="date">
-        <DateInput v-model="form.date" label="Date" />
-        <p v-if="errors.date" class="field-error" role="alert">
-          {{ errors.date }}
-        </p>
+        <DateInput
+          v-model="form.date"
+          label="Date"
+          :error="errors.date"
+          required
+        />
       </div>
 
       <div class="field-block" data-field="accountId">
@@ -835,11 +837,10 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           v-model="form.accountId"
           :entries="accountEntries"
           label="Account"
+          :error="errors.accountId"
+          required
           placeholder="Choose an account"
         />
-        <p v-if="errors.accountId" class="field-error" role="alert">
-          {{ errors.accountId }}
-        </p>
       </div>
 
       <div v-if="isTransfer" class="field-block" data-field="toAccountId">
@@ -847,11 +848,10 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           v-model="form.toAccountId"
           :entries="accountEntries"
           label="Destination account"
+          :error="errors.toAccountId"
+          required
           placeholder="Choose a destination"
         />
-        <p v-if="errors.toAccountId" class="field-error" role="alert">
-          {{ errors.toAccountId }}
-        </p>
       </div>
 
       <label v-if="!isTransfer">
@@ -908,6 +908,8 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           :model-value="form.categoryId"
           :entries="categoryEntries"
           label="Category"
+          :error="errors.categoryId"
+          required
           placeholder="Choose a category"
           @update:model-value="chooseCategory"
         />
@@ -918,9 +920,6 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           :disabled="!form.categoryId || pinning"
           @update:model-value="setPinned"
         />
-        <p v-if="errors.categoryId" class="field-error" role="alert">
-          {{ errors.categoryId }}
-        </p>
       </div>
 
       <div v-if="!isTransfer" class="field-block" data-field="paymentMethod">
@@ -928,11 +927,9 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           v-model="form.paymentMethod"
           :entries="PAYMENT_METHOD_ENTRIES"
           label="Payment method"
+          :error="errors.paymentMethod"
           placeholder="Not specified"
         />
-        <p v-if="errors.paymentMethod" class="field-error" role="alert">
-          {{ errors.paymentMethod }}
-        </p>
       </div>
 
       <div class="field-block" data-field="amount">
@@ -940,10 +937,9 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           v-model="form.amount"
           :currency="sourceCurrency"
           label="Amount"
+          :error="errors.amount"
+          required
         />
-        <p v-if="errors.amount" class="field-error" role="alert">
-          {{ errors.amount }}
-        </p>
       </div>
 
       <div class="field-block" data-field="fxOverride">
@@ -986,16 +982,17 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           v-model="form.toAmount"
           :currency="targetCurrency"
           label="Destination amount"
+          :error="errors.toAmount"
+          required
         />
-        <p v-if="errors.toAmount" class="field-error" role="alert">
-          {{ errors.toAmount }}
-        </p>
       </div>
 
       <div class="field-block" data-field="payee">
         <TextInput
           v-model="form.payee"
           label="Payee"
+          :error="errors.payee"
+          required
           placeholder="Who was paid"
         />
         <div
@@ -1013,32 +1010,25 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
             {{ payee }}
           </button>
         </div>
-        <p v-if="errors.payee" class="field-error" role="alert">
-          {{ errors.payee }}
-        </p>
       </div>
 
       <div class="field-block" data-field="note">
         <TextInput
           v-model="form.note"
           label="Note"
+          :error="errors.note"
           placeholder="Optional note"
         />
-        <p v-if="errors.note" class="field-error" role="alert">
-          {{ errors.note }}
-        </p>
       </div>
 
       <div class="field-block" data-field="tags">
         <TextInput
           v-model="form.tags"
           label="Tags"
+          :error="errors.tags"
           placeholder="rent, monthly"
           hint="Comma separated, up to 8 tags."
         />
-        <p v-if="errors.tags" class="field-error" role="alert">
-          {{ errors.tags }}
-        </p>
       </div>
 
       <div class="field-block" data-field="status">
@@ -1046,10 +1036,8 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           v-model="form.status"
           :entries="STATUS_ENTRIES"
           label="Status"
+          :error="errors.status"
         />
-        <p v-if="errors.status" class="field-error" role="alert">
-          {{ errors.status }}
-        </p>
       </div>
     </form>
 

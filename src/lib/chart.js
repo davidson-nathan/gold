@@ -206,7 +206,16 @@ function baseOptions(tokens) {
     responsive: true,
     maintainAspectRatio: false,
     devicePixelRatio: tokens.devicePixelRatio,
+    ...(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? { animation: false }
+      : {}),
   };
+}
+
+export function observeReducedMotion(callback) {
+  const media = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  media?.addEventListener?.('change', callback);
+  return () => media?.removeEventListener?.('change', callback);
 }
 
 /**

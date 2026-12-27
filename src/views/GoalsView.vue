@@ -68,7 +68,13 @@ watch(
         (element) =>
           element.dataset.goalId === id || element.dataset.debtGoalId === id,
       )
-      ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      ?.scrollIntoView?.({
+        behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+          .matches
+          ? 'auto'
+          : 'smooth',
+        block: 'center',
+      });
   },
   { immediate: true },
 );

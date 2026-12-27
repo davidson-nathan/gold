@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '../api/index.js';
+import { requestBook } from '../api/book-scope.js';
 import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
 import { useToast } from '../composables/useToast.js';
@@ -16,7 +17,8 @@ import TransactionDrawer from '../components/transactions/TransactionDrawer.vue'
 import TransactionFilters from '../components/transactions/TransactionFilters.vue';
 import TransactionTable from '../components/transactions/TransactionTable.vue';
 
-const PAGE_SIZE = 50;
+const WINDOWED_PAGE_SIZE = 200;
+const PAGINATED_PAGE_SIZE = 50;
 const PREFILL_KEYS = Object.freeze([
   'account',
   'accountId',
@@ -64,6 +66,12 @@ const loading = ref(true);
 const listError = ref(null);
 const editing = ref(null);
 const drawerLoading = ref(false);
+let requestController;
+let requestVersion = 0;
+const paginated = computed(() => route.query.list === 'pages');
+const pageSize = computed(() =>
+  paginated.value ? PAGINATED_PAGE_SIZE : WINDOWED_PAGE_SIZE,
+);
 
 const busy = computed(
   () => loading.value || !reference.loaded || drawerLoading.value,
@@ -88,7 +96,7 @@ const page = computed(() => {
 });
 
 const pageCount = computed(() =>
-  Math.max(1, Math.ceil(total.value / PAGE_SIZE)),
+  Math.max(1, Math.ceil(total.value / pageSize.value)),
 );
 
 const filters = computed(() => ({
@@ -127,9 +135,11 @@ const prefill = computed(() => ({
 }));
 
 const rangeStart = computed(() =>
-  total.value === 0 ? 0 : (page.value - 1) * PAGE_SIZE + 1,
+  total.value === 0 ? 0 : (page.value - 1) * pageSize.value + 1,
 );
-const rangeEnd = computed(() => Math.min(page.value * PAGE_SIZE, total.value));
+const rangeEnd = computed(() =>
+  Math.min(page.value * pageSize.value, total.value),
+);
 
 /**
  * @param {unknown} value raw query value
@@ -191,7 +201,7 @@ function presetRange(preset) {
  * @returns {Record<string, string|number>} API query
  */
 function listQuery() {
-  const query = { page: page.value, limit: PAGE_SIZE, sort: sort.value };
+  const query = { page: page.value, limit: pageSize.value, sort: sort.value };
   for (const key of LIST_FILTER_KEYS) {
     const value = filters.value[key];
     if (value !== '') {
@@ -207,18 +217,25 @@ function listQuery() {
  * @returns {Promise<void>}
  */
 async function load() {
+  requestController?.abort();
+  requestController = new AbortController();
+  const version = ++requestVersion;
   loading.value = true;
   listError.value = null;
   try {
-    const response = await api.transactions.list(listQuery());
+    const response = await api.transactions.list(listQuery(), {
+      signal: requestController.signal,
+    });
+    if (version !== requestVersion) return;
     items.value = Array.isArray(response?.items) ? response.items : [];
     total.value = Number(response?.total ?? 0);
   } catch (error) {
+    if (version !== requestVersion || requestController.signal.aborted) return;
     listError.value = error;
     items.value = [];
     total.value = 0;
   } finally {
-    loading.value = false;
+    if (version === requestVersion) loading.value = false;
   }
 }
 
@@ -311,7 +328,17 @@ function resetFilters() {
  * @returns {void}
  */
 function applySort(value) {
-  router.replace({ path: route.path, query: { ...route.query, sort: value } });
+  const query = { ...route.query, sort: value };
+  delete query.page;
+  router.replace({ path: route.path, query });
+}
+
+function toggleListMode() {
+  const query = { ...route.query };
+  delete query.page;
+  if (paginated.value) delete query.list;
+  else query.list = 'pages';
+  router.replace({ path: route.path, query });
 }
 
 /**
@@ -497,6 +524,11 @@ onMounted(async () => {
     listError.value = listError.value ?? error;
   }
 });
+
+onBeforeUnmount(() => {
+  requestVersion += 1;
+  requestController?.abort();
+});
 </script>
 
 <template>
@@ -508,7 +540,7 @@ onMounted(async () => {
     <header class="view-header">
       <div>
         <h2>Transactions</h2>
-        <p class="muted">
+        <p class="muted" aria-live="polite">
           {{ total }} {{ total === 1 ? 'transaction' : 'transactions' }}
         </p>
       </div>
@@ -541,7 +573,15 @@ onMounted(async () => {
       @reset="resetFilters"
     />
 
-    <Card class="list-card">
+    <Card class="list-card" :aria-busy="loading ? 'true' : 'false'">
+      <Button
+        variant="ghost"
+        size="sm"
+        :aria-pressed="paginated"
+        @click="toggleListMode"
+      >
+        Use paginated list
+      </Button>
       <div v-if="listError" class="list-error" role="alert">
         <Icon name="circle-alert" :size="16" />
         <span>{{ listError.message }}</span>
@@ -571,8 +611,13 @@ onMounted(async () => {
 
       <TransactionTable
         v-else
+        :key="paginated ? 'paginated' : 'windowed'"
         :items="items"
         :base-currency="app.baseCurrency"
+        :windowed="!paginated"
+        :scroll-key="JSON.stringify([requestBook(), listQuery()])"
+        :row-offset="(page - 1) * pageSize"
+        :total="total"
         @edit="openEdit"
         @duplicate="duplicate"
         @toggle-status="toggleStatus"

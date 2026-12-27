@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Chart,
   readThemeTokens,
+  observeReducedMotion,
   registerCharts,
   sparklineConfig,
 } from '../../lib/chart.js';
@@ -29,6 +30,7 @@ const container = ref(null);
 const canvas = ref(null);
 let chart = null;
 let observer = null;
+let stopMotion = null;
 
 /**
  * Builds the current configuration from props and theme tokens.
@@ -55,6 +57,7 @@ function rebuild() {
 }
 
 onMounted(() => {
+  stopMotion = observeReducedMotion(rebuild);
   registerCharts();
   chart = new Chart(canvas.value, buildConfig());
 
@@ -66,6 +69,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopMotion?.();
   observer?.disconnect();
   observer = null;
   chart?.destroy();

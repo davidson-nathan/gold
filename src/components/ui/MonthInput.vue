@@ -21,6 +21,8 @@ defineProps({
   min: { type: String, default: '' },
   max: { type: String, default: '' },
   disabled: { type: Boolean, default: false },
+  required: { type: Boolean, default: false },
+  error: { type: String, default: '' },
 });
 
 /**
@@ -53,8 +55,15 @@ function onInput(event) {
       :min="min || undefined"
       :max="max || undefined"
       :disabled="disabled"
+      :required="required"
+      :aria-label="label || 'Month'"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="error ? inputId + '-error' : undefined"
       @input="onInput"
     />
+    <p v-if="error" :id="inputId + '-error'" class="field-error" role="alert">
+      {{ error }}
+    </p>
   </div>
 </template>
 
