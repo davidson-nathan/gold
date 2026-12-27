@@ -4,6 +4,15 @@ Gold is a local-first personal finance application for Linux. It helps you manag
 transactions, budgets, goals, bills, and investments while keeping your data on your device.
 Prices and exchange rates are entered manually; Gold does not access the internet at runtime.
 
+## Documentation
+
+- [User guide](docs/user-guide.md) covers setup, everyday workflows, exports and recovery.
+- [Verification details](docs/verification.md) describe the separate Electron smoke check.
+- [Database upgrades](docs/database-upgrades.md) explains migrations and recovery.
+
+Development proposals and plans live under `dev/`. User-facing instructions live in `docs/`.
+The project license decision is pending.
+
 ## Features
 
 - **Dashboard**: net worth with 30-day change and per-currency breakdown, month summary, net worth
@@ -134,16 +143,18 @@ pnpm run build
 pnpm run test
 ```
 
-`pnpm run test` runs the backend suite followed by the renderer suite.
+`pnpm run test` runs the server, Electron and renderer suites in that order.
 
 - `pnpm run test:server`: backend tests with `node:test` and `node:assert/strict` against a real
   server on a temporary SQLite directory.
 - `pnpm run test:renderer`: renderer tests with Vitest in a jsdom environment.
+- `pnpm run test:electron`: Electron process tests with Node's test runner.
+- `pnpm run verify`: lint, formatting, all three test suites and Vue compilation.
 - `pnpm run test:watch`: Vitest in watch mode.
 - `pnpm run lint`: ESLint with zero warnings allowed.
 - `pnpm run format:check`: Prettier check.
 - `pnpm run check:sfc`: compiles every `.vue` single-file component.
-- `pnpm run smoke`: builds the renderer and runs a headless Electron startup check. Requires
+- `pnpm run smoke`: builds the renderer and runs an isolated Electron workflow check. Requires
   `xvfb` (on Debian: `apt install xvfb`).
 
 ## Packaging

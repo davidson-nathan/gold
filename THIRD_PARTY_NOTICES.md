@@ -1,5 +1,8 @@
 # Third-Party Notices
 
+These notices cover third-party assets. The Gold project license decision is
+pending.
+
 Gold vendors its SVG icon assets in `src/assets/icons/`. Every file is copied
 unmodified, byte for byte, from the upstream sources described below. The full
 license texts are reproduced in `src/assets/icons/licenses/`. No package, icon
