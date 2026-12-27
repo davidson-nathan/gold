@@ -4,6 +4,12 @@ Gold is a Linux desktop app. Your books stay on your device. Gold does not sync
 bank accounts, place trades, fetch prices or exchange rates, or encrypt data at
 rest. Protect your OS account and any copies of your financial data.
 
+For practical workflows, see [Using Gold day to day](app-workflows.md),
+[Budgeting and cash flow](budgeting-and-cash-flow.md),
+[Savings planning](savings-planning.md), [Debt payoff](debt-payoff.md),
+[Investing with Gold](investing-with-gold.md) and
+[Financial review](financial-review.md).
+
 ## Install and start
 
 For a source installation, use Linux x86_64, Node.js 22.13 or newer and the pnpm
@@ -92,5 +98,8 @@ For manual recovery, quit Gold and copy the entire application data directory
 to a safe location first. In a separate recovery copy of the book directory,
 move `gold.db` and any `gold.db-wal` and `gold.db-shm` aside, then copy the
 chosen backup to `gold.db`. Use a Gold version that supports the backup's
-schema and verify the recovered book before replacing any original data. See
-[database upgrades](database-upgrades.md) for upgrade recovery.
+schema and verify the recovered book before replacing any original data.
+
+If an upgrade fails, check disk space and directory permissions, then retry.
+If Gold reports a newer book version, open it with an updated Gold installation.
+Upgrade snapshots are saved in the book's backups directory.

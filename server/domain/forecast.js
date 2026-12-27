@@ -3,6 +3,7 @@ import { evaluateBudgets } from './budgets.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
 import { historicalConverter } from './money.js';
 import { expand } from './recurring.js';
+import { reserveOccurrences } from './reserves.js';
 import { convertedCategoryParts } from './transaction-categories.js';
 
 const NON_POSTING_STATUSES = new Set(['pending', 'cancelled', 'void']);
@@ -145,6 +146,9 @@ export function projectedExpenses(
     );
   const committed =
     sumTransactions(futurePostedExpenses, fx) +
+    reserveOccurrences(store, start, end)
+      .filter((r) => r.date >= currentDate)
+      .reduce((sum, r) => sum + fx.convert(r.amount, r.currency, r.date), 0) +
     recurringCosts +
     (hypothetical
       ? fx.convert(

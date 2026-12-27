@@ -557,6 +557,8 @@ function createBuilder(today, seed) {
       categoryRules: [],
       goals,
       contributions,
+      transactionTemplates: [],
+      batchReceipts: [],
       holdings,
       activities,
       investmentLots: [],

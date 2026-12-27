@@ -16,6 +16,8 @@ import Icon from '../ui/Icon.vue';
 
 /** @type {TransactionTableProps} */
 const props = defineProps({
+  selectionMode: { type: Boolean, default: false },
+  selectedIds: { type: Array, default: () => [] },
   items: { type: Array, default: () => [] },
   baseCurrency: { type: String, default: 'USD' },
   windowed: { type: Boolean, default: false },
@@ -40,7 +42,14 @@ const {
  *
  * @type {(event: 'edit'|'duplicate'|'toggle-status'|'delete', payload: object) => void}
  */
-const emit = defineEmits(['edit', 'duplicate', 'toggle-status', 'delete']);
+const emit = defineEmits([
+  'edit',
+  'duplicate',
+  'repeat',
+  'select',
+  'toggle-status',
+  'delete',
+]);
 
 const { money, signed } = useMoney();
 const { formatDate } = useDate();
@@ -97,6 +106,9 @@ function menuItems(item) {
   return [
     { id: 'edit', label: 'Edit', icon: 'pencil' },
     { id: 'duplicate', label: 'Duplicate', icon: 'copy' },
+    ...(['expense', 'income'].includes(item.kind)
+      ? [{ id: 'repeat', label: 'Repeat', icon: 'copy' }]
+      : []),
     {
       id: 'status',
       label: item.status === 'cleared' ? 'Mark pending' : 'Mark cleared',
@@ -118,6 +130,10 @@ function onMenu(item, action) {
   }
   if (action === 'edit') {
     emit('edit', item);
+    return;
+  }
+  if (action === 'repeat') {
+    emit('repeat', item);
     return;
   }
   if (action === 'duplicate') {
@@ -152,6 +168,7 @@ function onMenu(item, action) {
     >
       <thead>
         <tr>
+          <th v-if="selectionMode" scope="col">Select</th>
           <th scope="col">Date</th>
           <th scope="col">Payee</th>
           <th scope="col">Category</th>
@@ -173,6 +190,14 @@ function onMenu(item, action) {
           :data-row-index="index"
           :aria-rowindex="windowed ? rowOffset + index + 2 : undefined"
         >
+          <td v-if="selectionMode">
+            <input
+              type="checkbox"
+              :checked="selectedIds.includes(item.id)"
+              :aria-label="`Select ${item.payee} on ${item.date}`"
+              @change="emit('select', item)"
+            />
+          </td>
           <td class="date-cell numeric">{{ formatDate(item.date) }}</td>
           <td class="payee-cell">
             <span class="payee">{{ item.payee || 'No payee' }}</span>

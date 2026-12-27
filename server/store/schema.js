@@ -46,6 +46,8 @@ export const STORE_COLLECTIONS = Object.freeze([
   'categoryRules',
   'goals',
   'contributions',
+  'transactionTemplates',
+  'batchReceipts',
   'holdings',
   'activities',
   'investmentLots',
@@ -69,6 +71,8 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'categoryRules',
   'goals',
   'contributions',
+  'transactionTemplates',
+  'batchReceipts',
   'holdings',
   'activities',
   'investmentLots',
@@ -431,7 +435,131 @@ export const CATEGORY_RULE_SCHEMA = {
   updatedAt: timestampRule(),
 };
 
+const RESERVE_SETTLEMENT_RULE = {
+  type: 'object',
+  schema: {
+    id: rules.uuid(),
+    expenseId: rules.uuid(),
+    withdrawalId: { type: 'uuid', nullable: true },
+    transferId: { type: 'uuid', nullable: true },
+    amount: rules.money({ min: 0, check: Number.isSafeInteger }),
+    expenseAmount: rules.money({ min: 1 }),
+    date: rules.date(),
+  },
+};
+
+const RESERVE_RULE = {
+  type: 'object',
+  nullable: true,
+  schema: {
+    anchor: rules.date(),
+    recurringRuleId: { type: 'uuid', nullable: true },
+    anchorIndex: { type: 'number', required: true, int: true, min: 0 },
+    intervalMonths: {
+      type: 'number',
+      required: true,
+      int: true,
+      min: 1,
+      max: 120,
+    },
+    cycles: {
+      type: 'array',
+      required: true,
+      minItems: 1,
+      items: {
+        type: 'object',
+        schema: {
+          id: rules.uuid(),
+          index: { type: 'number', required: true, int: true, min: 0 },
+          dueDate: rules.date(),
+          target: rules.money({ min: 1, check: Number.isSafeInteger }),
+          state: {
+            type: 'string',
+            required: true,
+            enum: ['open', 'settled', 'skipped'],
+          },
+          corrections: {
+            type: 'array',
+            items: {
+              type: 'object',
+              schema: {
+                id: rules.uuid(),
+                refundId: rules.uuid(),
+                contributionId: rules.uuid(),
+                amount: rules.money({ min: 1, check: Number.isSafeInteger }),
+              },
+            },
+          },
+          settlements: {
+            type: 'array',
+            required: true,
+            items: RESERVE_SETTLEMENT_RULE,
+          },
+        },
+      },
+    },
+  },
+};
+
+export const TEMPLATE_SCHEMA = {
+  id: rules.uuid(),
+  name: rules.text(80),
+  kind: { type: 'string', required: true, enum: ['expense', 'income'] },
+  accountId: { type: 'uuid', nullable: true },
+  categoryId: { type: 'uuid', nullable: true },
+  amount: rules.money({ min: 1, nullable: true }),
+  payee: { type: 'string', trim: true, maxLength: 80 },
+  note: optionalText(500),
+  tags: {
+    type: 'array',
+    maxItems: 8,
+    items: { type: 'string', trim: true, maxLength: 30 },
+  },
+};
+
+const BATCH_BEFORE_RULE = {
+  type: 'object',
+  nullable: true,
+  schema: {
+    categoryId: { type: 'uuid', nullable: true },
+    categoryAllocations: TRANSACTION_SCHEMA.categoryAllocations,
+    tags: TRANSACTION_SCHEMA.tags,
+    status: TRANSACTION_SCHEMA.status,
+  },
+};
+
+export const BATCH_RECEIPT_SCHEMA = {
+  id: rules.uuid(),
+  requestHash: {
+    type: 'string',
+    required: true,
+    check: (v) => /^[0-9a-f]{64}$/.test(v),
+  },
+  mode: { type: 'string', required: true, enum: ['create', 'edit'] },
+  createdAt: timestampRule(),
+  undone: { type: 'boolean', required: true },
+  entries: {
+    type: 'array',
+    required: true,
+    minItems: 1,
+    maxItems: 200,
+    items: {
+      type: 'object',
+      schema: {
+        id: rules.uuid(),
+        afterHash: {
+          type: 'string',
+          required: true,
+          check: (v) => /^[0-9a-f]{64}$/.test(v),
+        },
+        before: BATCH_BEFORE_RULE,
+      },
+    },
+  },
+};
+
 export const GOAL_SCHEMA = {
+  reserve: RESERVE_RULE,
   id: rules.uuid(),
   name: rules.text(80),
   targetAmount: rules.money({ min: 1 }),
@@ -515,6 +643,7 @@ export const PLAN_SETTINGS_SCHEMA = {
 };
 
 export const CONTRIBUTION_SCHEMA = {
+  cycleId: { type: 'uuid', nullable: true },
   id: rules.uuid(),
   goalId: rules.uuid(),
   date: rules.date(),
@@ -1120,6 +1249,34 @@ export function validateCategoryRule(value) {
 
 export function validateGoal(value) {
   const goal = validate(value, GOAL_SCHEMA);
+  if (goal.reserve) {
+    const { cycles } = goal.reserve;
+    const ids = new Set();
+    for (const [index, cycle] of cycles.entries()) {
+      if (
+        cycle.index !== index ||
+        ids.has(cycle.id) ||
+        (index < cycles.length - 1 && cycle.state === 'open') ||
+        (index === cycles.length - 1 && cycle.state !== 'open')
+      ) {
+        throw entityError(
+          'reserve.cycles',
+          'Cycles must be unique, ordered and end with one open cycle.',
+        );
+      }
+      if (index > 0 && cycle.dueDate <= cycles[index - 1].dueDate)
+        throw entityError('reserve.cycles', 'Cycle due dates must increase.');
+      ids.add(cycle.id);
+    }
+    const open = cycles.at(-1);
+    const months =
+      (open.index + 1 - goal.reserve.anchorIndex) * goal.reserve.intervalMonths;
+    if (months < 0)
+      throw entityError(
+        'reserve.anchorIndex',
+        'The next cycle must follow the anchor index.',
+      );
+  }
   const hasRoundUpStep =
     goal.roundUpStep !== undefined && goal.roundUpStep !== null;
   const hasRoundUpAccount =
@@ -1251,6 +1408,8 @@ const ENTITY_VALIDATORS = {
   goals: validateGoal,
   debtGoals: validateDebtGoal,
   contributions: validateContribution,
+  transactionTemplates: (value) => validate(value, TEMPLATE_SCHEMA),
+  batchReceipts: (value) => validate(value, BATCH_RECEIPT_SCHEMA),
   holdings: validateHolding,
   activities: validateActivity,
   investmentLots: (value) => validate(value, INVESTMENT_LOT_SCHEMA),
@@ -1596,8 +1755,166 @@ function checkReferences(store, details) {
     budgetKeys.add(key);
   });
 
+  store.transactionTemplates.forEach((template, index) => {
+    if (template.accountId && !accounts.has(template.accountId))
+      details.push({
+        field: `transactionTemplates[${index}].accountId`,
+        message: 'Template account does not exist.',
+      });
+    if (
+      template.categoryId &&
+      categories.get(template.categoryId)?.kind !== template.kind
+    )
+      details.push({
+        field: `transactionTemplates[${index}].categoryId`,
+        message: 'Template category is missing or has the wrong kind.',
+      });
+  });
+  const settledExpenses = new Set();
+  const refundAllocations = new Map();
+  for (const goal of store.goals)
+    for (const cycle of goal.reserve?.cycles ?? []) {
+      for (const correction of cycle.corrections ?? []) {
+        const used =
+          (refundAllocations.get(correction.refundId) ?? 0) + correction.amount;
+        refundAllocations.set(correction.refundId, used);
+        const refund = transactions.get(correction.refundId);
+        if (!refund || refund.status !== 'cleared' || used > refund.amount)
+          details.push({
+            field: 'goals',
+            message:
+              'Refund allocations cannot exceed the cleared refund amount.',
+          });
+      }
+      for (const settlement of cycle.settlements) {
+        if (settlement.amount > settlement.expenseAmount)
+          details.push({
+            field: 'goals',
+            message: 'A reserve draw cannot exceed the expense.',
+          });
+        if (settledExpenses.has(settlement.expenseId))
+          details.push({
+            field: 'goals',
+            message: 'An expense can be settled only once.',
+          });
+        settledExpenses.add(settlement.expenseId);
+      }
+    }
+
   store.goals.forEach((goal, index) => {
     const path = `goals[${index}]`;
+    if (
+      goal.reserve?.recurringRuleId &&
+      !(store.recurring ?? []).some(
+        (r) =>
+          r.id === goal.reserve.recurringRuleId &&
+          ['bill', 'subscription'].includes(r.type) &&
+          r.currency === goal.currency,
+      )
+    ) {
+      details.push({
+        field: `${path}.reserve.recurringRuleId`,
+        message: 'Choose a recurring bill in the goal currency.',
+      });
+    }
+    if (goal.reserve) {
+      const cycleIds = new Set(goal.reserve.cycles.map((cycle) => cycle.id));
+      for (const contribution of store.contributions.filter(
+        (c) => c.goalId === goal.id,
+      )) {
+        if (!cycleIds.has(contribution.cycleId))
+          details.push({
+            field: `${path}.reserve`,
+            message: 'Every reserve contribution must belong to a cycle.',
+          });
+      }
+      let carry = 0;
+      for (const cycle of goal.reserve.cycles) {
+        const daily = new Map();
+        for (const c of store.contributions.filter(
+          (entry) => entry.cycleId === cycle.id && entry.goalId === goal.id,
+        )) {
+          daily.set(
+            c.date,
+            (daily.get(c.date) ?? 0) +
+              (c.kind === 'withdrawal' ? -c.amount : c.amount),
+          );
+        }
+        for (const [, change] of [...daily].sort(([a], [b]) =>
+          a.localeCompare(b),
+        )) {
+          carry += change;
+          if (carry < 0)
+            details.push({
+              field: `${path}.reserve`,
+              message: 'A reserve cycle cannot have a negative balance.',
+            });
+        }
+        for (const correction of cycle.corrections ?? []) {
+          const refund = transactions.get(correction.refundId);
+          const entry = store.contributions.find(
+            (c) => c.id === correction.contributionId,
+          );
+          if (
+            !refund ||
+            refund.kind !== 'income' ||
+            refund.currency !== goal.currency ||
+            !entry ||
+            entry.goalId !== goal.id ||
+            entry.cycleId !== cycle.id ||
+            entry.kind !== 'contribution' ||
+            entry.amount !== correction.amount
+          ) {
+            details.push({
+              field: `${path}.reserve`,
+              message:
+                'A refund correction must retain its linked income and contribution.',
+            });
+          }
+        }
+        for (const settlement of cycle.settlements) {
+          const expense = transactions.get(settlement.expenseId);
+          const withdrawal = store.contributions.find(
+            (c) => c.id === settlement.withdrawalId,
+          );
+          if (
+            !expense ||
+            expense.kind !== 'expense' ||
+            expense.currency !== goal.currency ||
+            expense.amount !== settlement.expenseAmount ||
+            expense.status !== 'cleared'
+          ) {
+            details.push({
+              field: `${path}.reserve`,
+              message:
+                'A settled expense must retain its amount, currency and cleared status.',
+            });
+          }
+          if (
+            settlement.transferId &&
+            withdrawal?.transactionId !== settlement.transferId
+          ) {
+            details.push({
+              field: `${path}.reserve`,
+              message: 'A settlement transfer must retain its withdrawal link.',
+            });
+          }
+          if (
+            settlement.amount > 0 &&
+            (!withdrawal ||
+              withdrawal.goalId !== goal.id ||
+              withdrawal.cycleId !== cycle.id ||
+              withdrawal.kind !== 'withdrawal' ||
+              withdrawal.amount !== settlement.amount)
+          ) {
+            details.push({
+              field: `${path}.reserve`,
+              message: 'A settled withdrawal must retain its cycle and amount.',
+            });
+          }
+        }
+      }
+    }
     if (goal.linkedAccountId !== null && goal.linkedAccountId !== undefined) {
       const account = accounts.get(goal.linkedAccountId);
       if (!account) {
@@ -1609,6 +1926,14 @@ function checkReferences(store, details) {
         details.push({
           field: `${path}.currency`,
           message: `Expected the linked account currency (${account.currency}).`,
+        });
+      } else if (
+        goal.reserve &&
+        !['checking', 'savings', 'cash', 'other'].includes(account.type)
+      ) {
+        details.push({
+          field: `${path}.linkedAccountId`,
+          message: 'A reserve requires a liquid linked account.',
         });
       }
     }

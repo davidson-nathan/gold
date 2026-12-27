@@ -139,6 +139,20 @@ export const api = {
   },
 
   transactions: {
+    entrySuggestions: (q, kind) =>
+      read('/api/transactions/entry-suggestions', { q, kind }),
+    previewBatch: (body) => post('/api/transactions/batch/preview', body),
+    createBatch: (body) => post('/api/transactions/batch', body),
+    previewBulk: (body) => post('/api/transactions/bulk/preview', body),
+    applyBulk: (body) => post('/api/transactions/bulk', body),
+    undoBatch: (id) =>
+      post(`/api/transactions/batch/receipts/${segment(id)}/undo`),
+    templates: () => read('/api/transaction-templates'),
+    saveTemplate: (body, id) =>
+      id
+        ? update(`/api/transaction-templates/${segment(id)}`, body)
+        : create('/api/transaction-templates', body),
+    deleteTemplate: (id) => remove(`/api/transaction-templates/${segment(id)}`),
     list: (query, options = {}) =>
       request('/api/transactions', { query: paginated(query), ...options }),
     create: (body) => create('/api/transactions', body),
@@ -206,6 +220,9 @@ export const api = {
   },
 
   goals: {
+    reserve: (id) => read(`/api/goals/${segment(id)}/reserve`),
+    reserveAction: (id, action, body) =>
+      post(`/api/goals/${segment(id)}/reserve/${segment(action)}`, body),
     list: (query) => readPage('/api/goals', query),
     create: (body) => create('/api/goals', body),
     update: (id, body) => update(`/api/goals/${segment(id)}`, body),

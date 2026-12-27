@@ -8,4 +8,9 @@ backups/
 logs/
 *.log
 tmp/
-dev/
+/dev/*
+!/dev/docs/
+/dev/docs/*
+!/dev/docs/database-upgrades.md
+!/dev/docs/transaction-performance-accessibility.md
+!/dev/docs/verification.md

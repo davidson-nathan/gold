@@ -1,5 +1,12 @@
 import express from 'express';
 import {
+  correctReserve,
+  editReserveCycle,
+  getReserve,
+  settleReserve,
+  skipReserve,
+} from '../services/reserves.js';
+import {
   addContribution,
   addWithdrawal,
   applyRoundUp,
@@ -39,6 +46,20 @@ export function createGoalsRouter({ store, now = () => new Date() }) {
     await deleteGoal({ store }, req.params.id);
     res.status(204).end();
   });
+
+  router.get('/goals/:id/reserve', (req, res) =>
+    res.json(getReserve({ store, now }, req.params.id)),
+  );
+  for (const [action, handler] of Object.entries({
+    settle: settleReserve,
+    skip: skipReserve,
+    correct: correctReserve,
+    'edit-cycle': editReserveCycle,
+  })) {
+    router.post(`/goals/:id/reserve/${action}`, async (req, res) => {
+      res.json(await handler({ store, now }, req.params.id, req.body));
+    });
+  }
 
   router.get('/goals/:id/round-up', (req, res) => {
     res.status(200).json(getRoundUp({ store, now }, req.params.id));

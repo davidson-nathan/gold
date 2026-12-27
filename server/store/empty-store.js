@@ -41,6 +41,8 @@ export function createEmptyStore() {
     categoryRules: [],
     goals: [],
     contributions: [],
+    transactionTemplates: [],
+    batchReceipts: [],
     holdings: [],
     activities: [],
     investmentLots: [],

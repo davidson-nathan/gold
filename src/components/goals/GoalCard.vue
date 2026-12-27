@@ -28,7 +28,13 @@ const props = defineProps({
  *
  * @type {(event: 'edit'|'archive'|'contribute'|'remove', payload: object) => void}
  */
-const emit = defineEmits(['edit', 'archive', 'contribute', 'remove']);
+const emit = defineEmits([
+  'edit',
+  'archive',
+  'contribute',
+  'remove',
+  'reserve',
+]);
 
 const STATUS = Object.freeze({
   achieved: { label: 'Achieved', tone: 'success', progress: 'income' },
@@ -56,6 +62,12 @@ const menuItems = computed(() => {
       icon: props.goal.archived ? 'refresh-cw' : 'package',
     },
   ];
+  if (props.goal.reserve)
+    items.push({
+      id: 'reserve',
+      label: 'Review reserve cycles',
+      icon: 'calendar',
+    });
   if (!props.goal.archived) {
     items.push({ id: 'contribute', label: 'Add contribution', icon: 'plus' });
   }
@@ -68,6 +80,10 @@ const menuItems = computed(() => {
  * @returns {void}
  */
 function onMenu(action) {
+  if (action === 'reserve') {
+    emit('reserve', props.goal);
+    return;
+  }
   if (action === 'edit') {
     emit('edit', props.goal);
   } else if (action === 'archive') {
@@ -94,7 +110,7 @@ function onMenu(action) {
       <div class="goal-title">
         <h3 class="goal-name">{{ goal.name }}</h3>
         <p class="goal-subtitle muted">
-          {{ goal.currency }} goal
+          {{ goal.currency }} {{ goal.reserve ? 'reserve' : 'goal' }}
           <span v-if="goal.archived"> · Archived</span>
         </p>
       </div>
@@ -133,7 +149,35 @@ function onMenu(action) {
       :tone="status.progress"
     />
 
-    <dl class="goal-figures">
+    <button
+      v-if="goal.reserve"
+      type="button"
+      class="field-hint"
+      @click="emit('reserve', goal)"
+    >
+      Review reserve cycles
+    </button>
+    <dl v-if="goal.reserveSummary" class="goal-figures">
+      <div class="goal-figure">
+        <dt>Next due</dt>
+        <dd>{{ formatDate(goal.reserveSummary.open.dueDate) }}</dd>
+      </div>
+      <div class="goal-figure">
+        <dt>Cycle saved</dt>
+        <dd>{{ money(goal.reserveSummary.open.saved, goal.currency) }}</dd>
+      </div>
+      <div class="goal-figure">
+        <dt>Required monthly</dt>
+        <dd>
+          {{ money(goal.reserveSummary.open.requiredMonthly, goal.currency) }}
+        </dd>
+      </div>
+      <div class="goal-figure">
+        <dt>Funding gap</dt>
+        <dd>{{ money(goal.reserveSummary.open.gap, goal.currency) }}</dd>
+      </div>
+    </dl>
+    <dl v-else class="goal-figures">
       <div class="goal-figure">
         <dt>Remaining</dt>
         <dd class="numeric">{{ money(goal.remaining, goal.currency) }}</dd>

@@ -361,6 +361,26 @@ onMounted(async () => {
           Bank-account outflows by month, kept in their native currencies.
         </p>
       </div>
+      <Button
+        label="Quick entry"
+        variant="secondary"
+        @click="
+          router.push({
+            path: '/transactions',
+            query: { entry: 'quick', entryAccount: accountId || undefined },
+          })
+        "
+      />
+      <Button
+        label="Batch entry"
+        variant="secondary"
+        @click="
+          router.push({
+            path: '/transactions',
+            query: { entry: 'batch', entryAccount: accountId || undefined },
+          })
+        "
+      />
       <Button variant="primary" @click="createExpense">
         <Icon name="plus" :size="16" />
         New bank expense

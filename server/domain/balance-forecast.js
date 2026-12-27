@@ -8,6 +8,7 @@ import {
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
 import { historicalConverter } from './money.js';
 import { expand, toTransaction } from './recurring.js';
+import { reserveOccurrences } from './reserves.js';
 
 const NON_POSTING_STATUSES = new Set(['pending', 'cancelled', 'void']);
 
@@ -259,6 +260,39 @@ export function balanceForecast(
     }
   }
 
+  const unassignedReserves = [];
+  for (const reserve of reserveOccurrences(store, today, end)) {
+    const goal = store.goals.find((g) => g.id === reserve.goalId);
+    const account = accountById.get(goal.linkedAccountId);
+    const transaction = {
+      kind: 'expense',
+      amount: reserve.amount,
+      currency: reserve.currency,
+      accountId: account?.id ?? null,
+      payee: reserve.name,
+    };
+    const flow = transactionFlow(
+      transaction,
+      account,
+      reserve.date,
+      'reserve',
+      { fx, nativeOnly, name: reserve.name },
+    );
+    flows.push(flow);
+    if (account)
+      addTransactionDeltas(
+        transaction,
+        effectiveDate(reserve.date, today),
+        flow,
+        deltas,
+      );
+    else
+      unassignedReserves.push({
+        date: effectiveDate(reserve.date, today),
+        amount: flow.amountBase ?? 0,
+      });
+  }
+
   for (const item of hypotheticalFlows(hypothetical, end)) {
     const account = accountById.get(item.transaction.accountId);
     const flow = transactionFlow(
@@ -302,6 +336,7 @@ export function balanceForecast(
   const liquidSeries = [];
   const monthEnds = [];
   let liquidLowest = null;
+  let unassignedCost = 0;
 
   for (let offset = 0; offset <= days; offset += 1) {
     const date = addDays(today, offset);
@@ -323,14 +358,20 @@ export function balanceForecast(
         balance: balanceById[account.id] ?? 0,
       });
     }
-    const liquidBalance = accounts.reduce(
-      (total, account) =>
-        total +
-        (!nativeOnly && CASH_ACCOUNT_TYPES.has(account.type)
-          ? fx.convert(balanceById[account.id] ?? 0, account.currency, date)
-          : 0),
-      0,
-    );
+    if (!nativeOnly) {
+      unassignedCost = unassignedReserves
+        .filter((r) => r.date <= date)
+        .reduce((sum, r) => sum + r.amount, 0);
+    }
+    const liquidBalance =
+      accounts.reduce(
+        (total, account) =>
+          total +
+          (!nativeOnly && CASH_ACCOUNT_TYPES.has(account.type)
+            ? fx.convert(balanceById[account.id] ?? 0, account.currency, date)
+            : 0),
+        0,
+      ) - unassignedCost;
     liquidSeries.push({ date, balance: liquidBalance });
     if (liquidLowest === null || liquidBalance < liquidLowest.balance) {
       liquidLowest = { date, balance: liquidBalance };

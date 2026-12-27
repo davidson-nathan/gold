@@ -4,6 +4,13 @@ import {
   goalMetrics,
   savingsSchedule,
 } from '../domain/goals.js';
+import {
+  changeReserve,
+  currentCycleId,
+  initialReserve,
+  RESERVE_SETTINGS,
+  reserveSummary,
+} from './reserves.js';
 import { roundUpTotal } from '../domain/roundups.js';
 import { today } from '../domain/dates.js';
 import { CASH_ACCOUNT_TYPES } from '../domain/ledger.js';
@@ -22,6 +29,7 @@ const DEFAULT_COLOR = '#c9951b';
 const DEFAULT_ICON = 'target';
 
 const CREATE_SCHEMA = Object.freeze({
+  reserve: RESERVE_SETTINGS,
   name: GOAL_SCHEMA.name,
   targetAmount: GOAL_SCHEMA.targetAmount,
   currency: { ...GOAL_SCHEMA.currency, required: false },
@@ -36,6 +44,7 @@ const CREATE_SCHEMA = Object.freeze({
 });
 
 const UPDATE_SCHEMA = Object.freeze({
+  reserve: RESERVE_SETTINGS,
   name: { ...GOAL_SCHEMA.name, required: false },
   targetAmount: { ...GOAL_SCHEMA.targetAmount, required: false },
   currency: { ...GOAL_SCHEMA.currency, required: false },
@@ -166,6 +175,9 @@ function goalView(data, goal, now) {
     ...schedule,
     plannedMonthly,
     challengeStatus: challengeStatus(goal, contributions, todayDate),
+    ...(goal.reserve
+      ? { reserveSummary: reserveSummary(data, goal, todayDate) }
+      : {}),
   };
 }
 
@@ -252,6 +264,9 @@ export async function createGoal({ store, now = () => new Date() }, body) {
       id: randomUUID(),
       name: input.name,
       targetAmount: input.targetAmount,
+      ...(input.reserve
+        ? { reserve: initialReserve(input.reserve, input.targetAmount) }
+        : {}),
       currency: input.currency ?? draft.settings.currency,
       targetDate: input.targetDate ?? null,
       linkedAccountId: input.linkedAccountId ?? null,
@@ -294,6 +309,28 @@ export async function updateGoal({ store, now = () => new Date() }, id, body) {
       ...changes,
       updatedAt: timestamp,
     };
+    if (changes.reserve !== undefined) {
+      changeReserve(next, changes.reserve);
+      if (!draft.goals[index].reserve && next.reserve) {
+        for (const contribution of draft.contributions.filter(
+          (c) => c.goalId === id,
+        ))
+          contribution.cycleId = currentCycleId(next);
+      }
+    }
+    if (
+      draft.goals[index].reserve &&
+      next.currency !== draft.goals[index].currency &&
+      (draft.contributions.some((c) => c.goalId === id) ||
+        draft.goals[index].reserve.cycles.length > 1 ||
+        draft.goals[index].reserve.cycles[0].settlements.length)
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        'Reserve currency cannot change after activity exists.',
+      );
+    }
     checkLinkedAccount(draft, next);
     checkRoundUpAccount(draft, next);
     updated = validateGoal(next);
@@ -515,6 +552,7 @@ export async function addWithdrawal(
       goalId,
       date: input.date,
       kind: 'withdrawal',
+      ...(goal.reserve ? { cycleId: currentCycleId(goal) } : {}),
       amount: input.amount,
       currency: goal.currency,
       note: input.note ?? null,
@@ -614,6 +652,7 @@ function writeContribution(draft, goalId, input, timestamp) {
     goalId,
     date: input.date,
     kind: 'contribution',
+    ...(goal.reserve ? { cycleId: currentCycleId(goal) } : {}),
     amount: input.amount,
     currency: goal.currency,
     note: input.note ?? null,

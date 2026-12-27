@@ -38,7 +38,13 @@ function amountFor(item) {
       <ul v-else class="occurrence-list" aria-label="Occurrences">
         <li v-for="(item, index) in day.items" :key="`${item.ruleId}-${index}`">
           <div>
-            <strong>{{ item.name }}</strong>
+            <RouterLink
+              v-if="item.goalId"
+              :to="{ path: '/goals', query: { focus: item.goalId } }"
+              @click="emit('close')"
+              >{{ item.name }}</RouterLink
+            >
+            <strong v-else>{{ item.name }}</strong>
             <span class="type-label">{{ item.type }}</span>
           </div>
           <span

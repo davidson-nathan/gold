@@ -8,6 +8,7 @@ import { useAsync } from '../composables/useAsync.js';
 import { useToast } from '../composables/useToast.js';
 import ContributionDrawer from '../components/goals/ContributionDrawer.vue';
 import DebtGoalsSection from '../components/goals/DebtGoalsSection.vue';
+import ReserveDetails from '../components/goals/ReserveDetails.vue';
 import GoalFormModal from '../components/goals/GoalFormModal.vue';
 import MonthlyPlanSection from '../components/goals/MonthlyPlanSection.vue';
 import SavingsGoalsSection from '../components/goals/SavingsGoalsSection.vue';
@@ -22,6 +23,8 @@ const reference = useReferenceStore();
 const { toast, confirm } = useToast();
 const ready = ref(false);
 const formOpen = ref(false);
+const createReserve = ref(false);
+const reserveGoal = ref(null);
 const editingGoal = ref(null);
 const contributionOpen = ref(false);
 const contributionGoal = ref(null);
@@ -102,11 +105,17 @@ function onTabKeydown(event, index) {
 }
 
 function openCreate() {
+  createReserve.value = false;
   editingGoal.value = null;
   formOpen.value = true;
 }
 
+function openReserveCreate() {
+  openCreate();
+  createReserve.value = true;
+}
 function openEdit(goal) {
+  createReserve.value = false;
   editingGoal.value = goal;
   formOpen.value = true;
 }
@@ -249,6 +258,8 @@ onMounted(async () => {
         :focus-id="focusId"
         :loading="loading"
         @create="openCreate"
+        @create-reserve="openReserveCreate"
+        @reserve="reserveGoal = $event"
         @edit="openEdit"
         @archive="setArchived"
         @contribute="openContribution"
@@ -288,11 +299,22 @@ onMounted(async () => {
 
     <GoalFormModal
       :open="formOpen"
+      :create-reserve="createReserve"
       :goal="editingGoal"
       :base-currency="app.baseCurrency"
       :accounts="reference.accounts"
       @close="formOpen = false"
       @saved="onGoalSaved"
+    />
+    <ReserveDetails
+      :goal="reserveGoal"
+      :accounts="reference.accounts"
+      :categories="reference.categories"
+      @close="reserveGoal = null"
+      @changed="
+        onContributionChanged();
+        reserveGoal = null;
+      "
     />
     <ContributionDrawer
       :open="contributionOpen"

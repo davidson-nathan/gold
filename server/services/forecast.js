@@ -3,7 +3,8 @@ import {
   projectedExpenses,
   projectedLiquidBalance,
 } from '../domain/forecast.js';
-import { monthOf, today as todayOf } from '../domain/dates.js';
+import { monthOf, monthRange, today as todayOf } from '../domain/dates.js';
+import { reserveOccurrences } from '../domain/reserves.js';
 import { balanceForecast } from '../domain/balance-forecast.js';
 import { AppError } from '../errors.js';
 import { isValidMonth, isValidUuid, validate } from '../validation.js';
@@ -103,6 +104,12 @@ function forecastFor(store, month, settings, now, hypothetical = null) {
   return {
     month,
     currency: settings.currency,
+    reserves: reserveOccurrences(
+      store,
+      monthRange(month).start,
+      monthRange(month).end,
+      { includeLinked: true },
+    ),
     expenses: projectedExpenses(store, month, settings, now, hypothetical),
     liquid: projectedLiquidBalance(store, month, settings, now, hypothetical),
     budgets: projectedBudgets(store, month, settings, now, hypothetical),

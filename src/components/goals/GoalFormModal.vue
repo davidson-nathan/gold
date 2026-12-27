@@ -22,6 +22,7 @@ import TextInput from '../ui/TextInput.vue';
 /** @type {GoalFormModalProps} */
 const props = defineProps({
   open: { type: Boolean, default: false },
+  createReserve: { type: Boolean, default: false },
   goal: { type: Object, default: null },
   baseCurrency: { type: String, default: 'USD' },
   accounts: { type: Array, default: () => [] },
@@ -62,6 +63,10 @@ const DEFAULT_COLOR = '#c9951b';
 const DEFAULT_ICON = 'target';
 
 const form = reactive({
+  reserveEnabled: false,
+  reserveAnchor: '',
+  reserveInterval: '12',
+  recurringRuleId: '',
   name: '',
   targetAmount: null,
   currency: props.baseCurrency,
@@ -76,6 +81,20 @@ const form = reactive({
   icon: DEFAULT_ICON,
 });
 
+const recurringBills = ref([]);
+watch(
+  () => props.open && form.reserveEnabled,
+  async (enabled) => {
+    if (!enabled) return;
+    try {
+      recurringBills.value = (
+        await api.recurring.list({ limit: 200 })
+      ).items.filter((r) => ['bill', 'subscription'].includes(r.type));
+    } catch {
+      recurringBills.value = [];
+    }
+  },
+);
 const template = ref('');
 const errors = ref({});
 const formError = ref('');
@@ -110,6 +129,11 @@ function iconLabel(id) {
  */
 function reset() {
   const goal = props.goal;
+  form.reserveEnabled = Boolean(goal?.reserve || props.createReserve);
+  form.reserveAnchor =
+    goal?.reserveSummary?.nextDueDate ?? goal?.targetDate ?? '';
+  form.reserveInterval = String(goal?.reserve?.intervalMonths ?? 12);
+  form.recurringRuleId = goal?.reserve?.recurringRuleId ?? '';
   form.name = goal?.name ?? '';
   form.targetAmount = goal?.targetAmount ?? null;
   form.currency = goal?.currency ?? props.baseCurrency;
@@ -228,7 +252,32 @@ async function submit() {
     return;
   }
 
+  if (form.reserveEnabled && !form.reserveAnchor)
+    errors.value.reserveAnchor = 'Choose a due date.';
+  if (
+    form.reserveEnabled &&
+    (!Number.isInteger(Number(form.reserveInterval)) ||
+      Number(form.reserveInterval) < 1 ||
+      Number(form.reserveInterval) > 120)
+  )
+    errors.value.reserveInterval = 'Enter 1 to 120 months.';
+  if (Object.keys(errors.value).length) return;
+  const old = props.goal?.reserve;
+  const reserveChanged =
+    !old ||
+    form.reserveAnchor !== props.goal?.reserveSummary?.nextDueDate ||
+    Number(form.reserveInterval) !== old.intervalMonths ||
+    form.recurringRuleId !== (old.recurringRuleId ?? '');
   const body = {
+    ...(form.reserveEnabled && reserveChanged
+      ? {
+          reserve: {
+            anchor: form.reserveAnchor,
+            intervalMonths: Number(form.reserveInterval),
+            recurringRuleId: form.recurringRuleId || null,
+          },
+        }
+      : {}),
     name,
     targetAmount: form.targetAmount,
     currency: form.currency,
@@ -276,7 +325,7 @@ async function submit() {
 <template>
   <Modal
     :open="open"
-    :title="goal ? 'Edit goal' : 'New goal'"
+    :title="goal ? 'Edit goal' : createReserve ? 'Create reserve' : 'New goal'"
     size="lg"
     @close="emit('close')"
   >
@@ -365,6 +414,49 @@ async function submit() {
           </p>
         </div>
       </div>
+
+      <fieldset class="field-block">
+        <legend class="field-label">Reserve schedule</legend>
+        <label
+          ><input
+            v-model="form.reserveEnabled"
+            type="checkbox"
+            :disabled="!!goal?.reserve"
+          />
+          Recurring expense reserve</label
+        >
+        <div v-if="form.reserveEnabled" class="form-grid">
+          <DateInput
+            v-model="form.reserveAnchor"
+            :label="goal?.reserve ? 'Next cycle due date' : 'First due date'"
+            :error="errors.reserveAnchor ?? ''"
+          />
+          <label
+            >Repeat every
+            <input
+              v-model="form.reserveInterval"
+              type="number"
+              min="1"
+              max="120"
+            />
+            months</label
+          >
+          <SelectInput
+            v-model="form.recurringRuleId"
+            label="Matching recurring bill"
+            placeholder="None"
+            :entries="
+              recurringBills
+                .filter((r) => r.currency === form.currency)
+                .map((r) => ({ id: r.id, label: r.name }))
+            "
+          />
+          <p class="field-hint">
+            The target amount applies to future cycles. Existing cycles retain
+            their targets.
+          </p>
+        </div>
+      </fieldset>
 
       <fieldset class="field-block">
         <legend class="field-label">Round-ups</legend>

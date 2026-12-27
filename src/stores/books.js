@@ -8,7 +8,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import api from '../api/index.js';
-import { setRequestBook } from '../api/book-scope.js';
+import { guardBookSwitch, setRequestBook } from '../api/book-scope.js';
 import router from '../router.js';
 import { useAppStore } from './app.js';
 import { useReferenceStore } from './reference.js';
@@ -64,6 +64,7 @@ export const useBooksStore = defineStore('books', () => {
    * @returns {Promise<object>} the opened book entry
    */
   async function open(id) {
+    if (!(await guardBookSwitch())) return null;
     let entry;
     try {
       entry = await api.books.open(id);
@@ -98,6 +99,7 @@ export const useBooksStore = defineStore('books', () => {
    * @returns {Promise<void>}
    */
   async function exit() {
+    if (!(await guardBookSwitch())) return false;
     await api.books.close();
     activeId.value = null;
     setRequestBook(null);
@@ -110,6 +112,7 @@ export const useBooksStore = defineStore('books', () => {
    * @returns {Promise<object>} the created book entry
    */
   async function create(form) {
+    if (!(await guardBookSwitch())) return null;
     const entry = await api.books.create(form);
     await load();
     return entry;

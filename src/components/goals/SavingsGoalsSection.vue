@@ -16,6 +16,8 @@ const props = defineProps({
 
 const emit = defineEmits([
   'create',
+  'create-reserve',
+  'reserve',
   'edit',
   'archive',
   'contribute',
@@ -48,6 +50,9 @@ const achievedCount = computed(
       <Button variant="secondary" @click="emit('export-contributions')">
         <Icon name="download" :size="16" />
         Export contributions CSV
+      </Button>
+      <Button variant="secondary" @click="emit('create-reserve')">
+        Create reserve
       </Button>
       <Button variant="primary" @click="emit('create')">
         <Icon name="plus" :size="16" />
@@ -96,6 +101,7 @@ const achievedCount = computed(
           :goal="goal"
           :base-currency="baseCurrency"
           :highlighted="focusId === goal.id"
+          @reserve="emit('reserve', $event)"
           @edit="emit('edit', $event)"
           @archive="emit('archive', $event)"
           @contribute="emit('contribute', $event)"

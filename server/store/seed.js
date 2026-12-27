@@ -1281,6 +1281,8 @@ export function createDemoData({
     categoryRules: [],
     goals,
     contributions,
+    transactionTemplates: [],
+    batchReceipts: [],
     holdings,
     activities,
     investmentLots: [],

@@ -391,6 +391,28 @@ function closeForm() {
           {{ cards.length === 1 ? 'credit card' : 'credit cards' }}
         </p>
       </div>
+      <div v-if="selectedCardId" class="view-actions">
+        <Button
+          label="Quick entry"
+          variant="secondary"
+          @click="
+            router.push({
+              path: '/transactions',
+              query: { entry: 'quick', entryAccount: selectedCardId },
+            })
+          "
+        />
+        <Button
+          label="Batch entry"
+          variant="secondary"
+          @click="
+            router.push({
+              path: '/transactions',
+              query: { entry: 'batch', entryAccount: selectedCardId },
+            })
+          "
+        />
+      </div>
     </header>
 
     <div v-if="error" class="view-error" role="alert">

@@ -388,6 +388,8 @@ describe('demo profiles', () => {
         ...entry,
       })),
       debtGoals: [],
+      transactionTemplates: [],
+      batchReceipts: [],
       recurringDismissals: [],
       planSettings: createEmptyStore().planSettings,
     });

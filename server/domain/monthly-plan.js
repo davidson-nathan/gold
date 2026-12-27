@@ -8,6 +8,7 @@ import {
   rankDebts,
 } from './debt.js';
 import { savedForGoal, savingsSchedule } from './goals.js';
+import { reserveCycles } from './reserves.js';
 import { accountBalances, CASH_ACCOUNT_TYPES } from './ledger.js';
 import { convertMinor } from './money.js';
 import { convertedCategoryParts } from './transaction-categories.js';
@@ -324,7 +325,17 @@ export function monthlyPlan(data, settings, now, overrides = {}) {
   const unknownMinimum = debts.some((debt) => debt.minimum === null);
   const available = unknownMinimum ? 0 : Math.max(0, free - buffer);
   const shortfall = Math.max(0, buffer - free);
-  let requestedSavings = settings.plannedSavings;
+  const reserveRequests = goals
+    .filter((g) => g.reserve)
+    .reduce((sum, g) => {
+      const required = reserveCycles(g, data.contributions ?? [], today).at(
+        -1,
+      ).requiredMonthly;
+      return (
+        sum + (convertPlan(allocations.get(g.id) ?? required, g.currency) ?? 0)
+      );
+    }, 0);
+  let requestedSavings = settings.plannedSavings + reserveRequests;
   if (overrides.savingsPayment) {
     const goal = goals.find((g) => g.id === overrides.savingsPayment.goalId);
     if (goal) {
@@ -452,8 +463,15 @@ export function monthlyPlan(data, settings, now, overrides = {}) {
       (data.contributions ?? []).filter((c) => c.date <= today),
       goal.id,
     );
-    const remaining = Math.max(0, goal.targetAmount - saved);
-    const suggested = savingsSchedule(goal, remaining, today).suggestedMonthly;
+    const reserve = goal.reserve
+      ? reserveCycles(goal, data.contributions ?? [], today).at(-1)
+      : null;
+    const remaining = reserve
+      ? reserve.gap
+      : Math.max(0, goal.targetAmount - saved);
+    const suggested = reserve
+      ? reserve.requiredMonthly
+      : savingsSchedule(goal, remaining, today).suggestedMonthly;
     const requested = allocations.get(goal.id) ?? suggested ?? 0;
     const nativeBudget =
       combined || goal.currency === currency
@@ -466,11 +484,22 @@ export function monthlyPlan(data, settings, now, overrides = {}) {
     );
     const cost = convertPlan(amount, goal.currency) ?? 0;
     savingsLeft = Math.max(0, savingsLeft - cost);
-    const schedule = savingsSchedule(goal, remaining, today, amount);
+    const schedule = reserve
+      ? {
+          suggestedMonthly: reserve.requiredMonthly,
+          depositDates: reserve.depositDates,
+          overdue: reserve.overdue,
+        }
+      : savingsSchedule(goal, remaining, today, amount);
+    if (reserve && (amount < reserve.requiredMonthly || reserve.overdue))
+      warnings.push(`Reserve ${goal.name} is underfunded for its schedule.`);
     return {
       id: goal.id,
       name: goal.name,
       currency: goal.currency,
+      ...(reserve
+        ? { reserve: true, fundingGap: reserve.gap, dueDate: reserve.dueDate }
+        : {}),
       requested,
       amount,
       remaining,

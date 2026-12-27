@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { currentCycleId } from './reserves.js';
+import { reserveOccurrences } from '../domain/reserves.js';
 import {
   addDays,
   diffDays,
@@ -380,6 +382,11 @@ export function calendar({ store, now = () => new Date() }, query = {}) {
     }
   }
 
+  const reserves = reserveOccurrences(data, range.start, range.end);
+  const futureReserves = reserveOccurrences(data, deltaStart, range.end);
+  const linkedReserves = reserveOccurrences(data, range.start, range.end, {
+    includeLinked: true,
+  });
   const days = [];
   for (let date = range.start; date <= range.end; date = addDays(date, 1)) {
     const items = occurrences
@@ -390,6 +397,19 @@ export function calendar({ store, now = () => new Date() }, query = {}) {
           occurrence.date <= range.end,
       )
       .map(({ rule }) => occurrenceItem(rule, date, today));
+    items.push(
+      ...reserves
+        .filter((r) => r.date === date)
+        .map((r) => ({ ...r, ruleId: r.goalId })),
+    );
+    for (const reserve of linkedReserves.filter((r) => r.date === date)) {
+      const goal = data.goals.find((g) => g.id === reserve.goalId);
+      const item = items.find(
+        (i) =>
+          i.ruleId === goal?.reserve?.recurringRuleId && i.type !== 'reserve',
+      );
+      if (item) item.goalId = goal.id;
+    }
     sortOccurrences(items);
 
     const balances = accountBalances(data, { upTo: date });
@@ -405,6 +425,10 @@ export function calendar({ store, now = () => new Date() }, query = {}) {
     }
 
     if (date >= today) {
+      for (const reserve of futureReserves) {
+        if (reserve.date >= today && reserve.date <= date)
+          expectedBalance -= toBase(reserve.amount, reserve.currency, settings);
+      }
       for (const occurrence of deltaOccurrences) {
         if (occurrence.date < today || occurrence.date > date) {
           continue;
@@ -1047,6 +1071,7 @@ export async function applyAllocations(
       const contribution = validateContribution({
         id: randomUUID(),
         goalId: goal.id,
+        ...(goal.reserve ? { cycleId: currentCycleId(goal) } : {}),
         date: input.date,
         amount: bucket.amount,
         currency: goal.currency,

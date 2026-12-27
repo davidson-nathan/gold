@@ -95,6 +95,19 @@ watch(error, (cause) => {
   }
 });
 
+const dueReserves = ref([]);
+watch(
+  month,
+  async (value) => {
+    try {
+      dueReserves.value = (await api.forecast.get(value)).reserves ?? [];
+    } catch {
+      dueReserves.value = [];
+    }
+  },
+  { immediate: true },
+);
+
 const items = computed(() => data.value?.items ?? []);
 const unbudgeted = computed(() => data.value?.unbudgeted ?? []);
 const baseCurrency = computed(() => data.value?.currency ?? app.baseCurrency);
@@ -388,6 +401,15 @@ onMounted(async () => {
     data-view="budgets"
     :data-loading="busy ? 'true' : undefined"
   >
+    <section v-if="dueReserves.length" aria-label="Reserves due this month">
+      <h3>Reserves due this month</h3>
+      <p v-for="goal in dueReserves" :key="goal.goalId">
+        <RouterLink :to="{ path: '/goals', query: { focus: goal.goalId } }">{{
+          goal.name
+        }}</RouterLink>
+        · {{ goal.date }} · {{ money(goal.amount, goal.currency) }}
+      </p>
+    </section>
     <header class="view-header">
       <div>
         <h2>Budgets</h2>

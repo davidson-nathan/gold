@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { convertHistoricalMinor } from '../domain/money.js';
 import { AppError, notFound } from '../errors.js';
 import {
@@ -190,6 +190,9 @@ function toItem(transaction, context, data) {
 
   return {
     ...structuredClone(transaction),
+    revision: createHash('sha256')
+      .update(JSON.stringify(transaction))
+      .digest('hex'),
     accountName: account?.name ?? null,
     toAccountName: target?.name ?? null,
     categoryName: transaction.categoryAllocations?.length
@@ -281,6 +284,7 @@ function parseFilters(query) {
     );
   }
   return {
+    ids: queryString(query.ids)?.split(',').slice(0, 200),
     accountId: queryString(query.accountId),
     categoryId: queryString(query.categoryId),
     kind: queryString(query.kind),
@@ -297,6 +301,7 @@ function parseFilters(query) {
 }
 
 function matchesFilters(transaction, filters, context, data) {
+  if (filters.ids && !filters.ids.includes(transaction.id)) return false;
   if (
     filters.accountId &&
     transaction.accountId !== filters.accountId &&

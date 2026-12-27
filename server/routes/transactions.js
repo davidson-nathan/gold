@@ -1,5 +1,16 @@
 import express from 'express';
 import {
+  entrySuggestions,
+  applyBulkEdit,
+  createBatch,
+  deleteTemplate,
+  listTemplates,
+  previewBatch,
+  previewBulkEdit,
+  saveTemplate,
+  undoBatch,
+} from '../services/transaction-batches.js';
+import {
   createTransaction,
   deleteTransaction,
   getTransaction,
@@ -11,6 +22,40 @@ import {
 /** Builds the router for the transactions resource and its payee index. */
 export function createTransactionsRouter({ store, now = () => new Date() }) {
   const router = express.Router();
+
+  router.post('/transactions/batch/preview', async (req, res) => {
+    res.json(await previewBatch({ store, now }, req.body));
+  });
+  router.post('/transactions/batch', async (req, res) => {
+    res.status(201).json(await createBatch({ store, now }, req.body));
+  });
+  router.post('/transactions/bulk/preview', async (req, res) => {
+    res.json(await previewBulkEdit({ store, now }, req.body));
+  });
+  router.post('/transactions/bulk', async (req, res) => {
+    res.json(await applyBulkEdit({ store, now }, req.body));
+  });
+  router.post('/transactions/batch/receipts/:id/undo', async (req, res) => {
+    await undoBatch({ store, now }, req.params.id);
+    res.status(204).end();
+  });
+  router.get('/transaction-templates', (_req, res) =>
+    res.json(listTemplates({ store })),
+  );
+  router.post('/transaction-templates', async (req, res) => {
+    res.status(201).json(await saveTemplate({ store }, req.body));
+  });
+  router.put('/transaction-templates/:id', async (req, res) => {
+    res.json(await saveTemplate({ store }, req.body, req.params.id));
+  });
+  router.delete('/transaction-templates/:id', async (req, res) => {
+    await deleteTemplate({ store }, req.params.id);
+    res.status(204).end();
+  });
+
+  router.get('/transactions/entry-suggestions', (req, res) =>
+    res.json(entrySuggestions({ store }, req.query)),
+  );
 
   router.get('/transactions', (req, res) => {
     res.status(200).json(listTransactions({ store }, req.query));

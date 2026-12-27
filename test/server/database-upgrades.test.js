@@ -252,11 +252,14 @@ describe('database upgrades', () => {
     await importData({ store }, { schemaVersion: 1, data });
     assert.deepEqual(store.data.categoryRules, []);
     assert.equal(Object.hasOwn(data, 'categoryRules'), false);
-    assert.equal(exportData({ store, now }).schemaVersion, 5);
+    assert.equal(exportData({ store, now }).schemaVersion, STORE_VERSION);
     const previous = structuredClone(store.data);
-    await assert.rejects(importData({ store }, { schemaVersion: 6, data }), {
-      code: 'UNPROCESSABLE',
-    });
+    await assert.rejects(
+      importData({ store }, { schemaVersion: STORE_VERSION + 1, data }),
+      {
+        code: 'UNPROCESSABLE',
+      },
+    );
     await assert.rejects(importData({ store }, { schemaVersion: 2, data }), {
       code: 'UNPROCESSABLE',
     });

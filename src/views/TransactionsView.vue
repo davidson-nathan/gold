@@ -1,8 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter,
+} from 'vue-router';
 import api from '../api/index.js';
-import { requestBook } from '../api/book-scope.js';
+import { registerEntryDraftGuard, requestBook } from '../api/book-scope.js';
 import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
 import { useToast } from '../composables/useToast.js';
@@ -14,6 +19,8 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ResourceNotice from '../components/ui/ResourceNotice.vue';
 import Icon from '../components/ui/Icon.vue';
 import SelectInput from '../components/ui/SelectInput.vue';
+import EntryWorkspace from '../components/transactions/EntryWorkspace.vue';
+import { useBooksStore } from '../stores/books.js';
 import TransactionDrawer from '../components/transactions/TransactionDrawer.vue';
 import TransactionFilters from '../components/transactions/TransactionFilters.vue';
 import TransactionTable from '../components/transactions/TransactionTable.vue';
@@ -21,6 +28,8 @@ import TransactionTable from '../components/transactions/TransactionTable.vue';
 const WINDOWED_PAGE_SIZE = 200;
 const PAGINATED_PAGE_SIZE = 50;
 const PREFILL_KEYS = Object.freeze([
+  'entry',
+  'entryAccount',
   'account',
   'accountId',
   'toAccountId',
@@ -34,6 +43,7 @@ const PREFILL_KEYS = Object.freeze([
   'prefillAllocations',
 ]);
 const LIST_FILTER_KEYS = Object.freeze([
+  'ids',
   'accountId',
   'categoryId',
   'kind',
@@ -61,6 +71,13 @@ const reference = useReferenceStore();
 const { toast, confirm } = useToast();
 const showDeletionUndo = useDeletionUndo();
 
+const books = useBooksStore();
+const entryMode = ref('');
+const entryDraft = ref(null);
+const entryWorkspace = ref(null);
+const selectionMode = ref(false);
+const selected = ref([]);
+const receipt = ref(null);
 const items = ref([]);
 const total = ref(0);
 const loading = ref(true);
@@ -102,6 +119,7 @@ const pageCount = computed(() =>
 );
 
 const filters = computed(() => ({
+  ids: queryText(route.query.ids),
   q: queryText(route.query.q),
   accountId: queryText(route.query.accountId),
   categoryId: queryText(route.query.categoryId),
@@ -496,6 +514,98 @@ async function onSaved(result) {
   }
 }
 
+function openEntry(mode, draft = null) {
+  entryDraft.value = draft;
+  entryMode.value = mode;
+}
+function toggleSelection(item) {
+  if (selected.value.some((r) => r.id === item.id))
+    selected.value = selected.value.filter((r) => r.id !== item.id);
+  else if (selected.value.length < 200) selected.value.push(item);
+  else toast.error('Select at most 200 transactions.');
+}
+function closeEntry() {
+  entryMode.value = '';
+  entryDraft.value = null;
+  if (route.query.entry) {
+    const query = { ...route.query };
+    delete query.entry;
+    delete query.entryAccount;
+    router.replace({ query });
+  }
+}
+async function entrySaved(result) {
+  receipt.value = result;
+  selected.value = [];
+  selectionMode.value = false;
+  await load();
+  try {
+    await reference.refresh();
+  } catch {
+    /* List is already current. */
+  }
+}
+async function undoEntry() {
+  if (
+    !(await confirm({
+      title: 'Undo batch?',
+      message: 'Undo only if the saved records are unchanged.',
+      confirmLabel: 'Undo',
+    }))
+  )
+    return;
+  try {
+    await api.transactions.undoBatch(receipt.value.receiptId);
+    receipt.value = null;
+    await load();
+    await reference.refresh();
+    toast.success('Batch undone.');
+  } catch (error) {
+    toast.error(error.message);
+  }
+}
+function showSaved() {
+  router.push({
+    path: '/transactions',
+    query: { ids: receipt.value.ids.join(',') },
+  });
+}
+async function discardEntry() {
+  if (!entryMode.value) return true;
+  if (!(await entryWorkspace.value?.canDiscard())) return false;
+  entryMode.value = '';
+  entryDraft.value = null;
+  return true;
+}
+const unregisterDraftGuard = registerEntryDraftGuard(discardEntry);
+onBeforeUnmount(unregisterDraftGuard);
+onBeforeRouteLeave(discardEntry);
+onBeforeRouteUpdate(async (to, from) => {
+  if (entryMode.value && to.fullPath !== from.fullPath) return discardEntry();
+  return true;
+});
+watch(
+  () => route.query.entry,
+  (mode) => {
+    if (['quick', 'batch'].includes(mode)) openEntry(mode);
+  },
+  { immediate: true },
+);
+watch(
+  [() => route.query, () => books.activeId],
+  () => {
+    selected.value = [];
+    selectionMode.value = false;
+  },
+  { deep: true },
+);
+watch(
+  () => books.activeId,
+  () => {
+    receipt.value = null;
+  },
+);
+
 watch(
   () => route.query,
   () => {
@@ -568,6 +678,12 @@ onBeforeUnmount(() => {
             @update:model-value="applySort"
           />
         </div>
+        <Button variant="secondary" @click="openEntry('quick')">
+          Quick entry
+        </Button>
+        <Button variant="secondary" @click="openEntry('batch')">
+          Batch entry
+        </Button>
         <Button variant="primary" @click="openNew()">
           <Icon name="plus" :size="16" />
           New transaction
@@ -575,6 +691,41 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <div v-if="receipt" class="view-actions">
+      <Button variant="secondary" @click="showSaved">
+        View saved transactions
+      </Button>
+      <Button variant="secondary" @click="undoEntry">
+        Undo batch (up to 30 days)
+      </Button>
+    </div>
+    <div class="view-actions">
+      <Button
+        variant="secondary"
+        :aria-pressed="selectionMode"
+        @click="
+          selectionMode = !selectionMode;
+          selected = [];
+        "
+      >
+        Select for bulk edit
+      </Button>
+      <Button
+        v-if="selectionMode"
+        variant="primary"
+        :disabled="!selected.length"
+        @click="openEntry('bulk')"
+      >
+        Bulk edit ({{ selected.length }})
+      </Button>
+      <Button
+        v-if="filters.ids"
+        variant="secondary"
+        @click="router.push('/transactions')"
+      >
+        Clear saved selection
+      </Button>
+    </div>
     <TransactionFilters
       :filters="filters"
       :accounts="reference.accounts"
@@ -626,11 +777,15 @@ onBeforeUnmount(() => {
         v-else-if="loadedQuery"
         :key="paginated ? 'paginated' : 'windowed'"
         :items="items"
+        :selection-mode="selectionMode"
+        :selected-ids="selected.map((r) => r.id)"
         :base-currency="app.baseCurrency"
         :windowed="!paginated"
         :scroll-key="JSON.stringify([requestBook(), listQuery()])"
         :row-offset="(page - 1) * pageSize"
         :total="total"
+        @select="toggleSelection"
+        @repeat="openEntry('quick', $event)"
         @edit="openEdit"
         @duplicate="duplicate"
         @toggle-status="toggleStatus"
@@ -678,6 +833,18 @@ onBeforeUnmount(() => {
       :categories="reference.categories"
       @close="closeDrawer"
       @saved="onSaved"
+    />
+    <EntryWorkspace
+      ref="entryWorkspace"
+      :mode="entryMode"
+      :draft="entryDraft"
+      :account-id="queryText(route.query.entryAccount)"
+      :accounts="reference.accounts"
+      :categories="reference.categories"
+      :locale="app.locale"
+      :selected="selected"
+      @close="closeEntry"
+      @saved="entrySaved"
     />
   </section>
 </template>
