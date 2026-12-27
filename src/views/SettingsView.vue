@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAppStore } from '../stores/app.js';
 import AppearanceSettings from '../components/settings/AppearanceSettings.vue';
@@ -10,6 +10,7 @@ import DemoAccountPanel from '../components/settings/DemoAccountPanel.vue';
 import GeneralSettings from '../components/settings/GeneralSettings.vue';
 import IndexDataSettings from '../components/settings/IndexDataSettings.vue';
 import Icon from '../components/ui/Icon.vue';
+import ResourceNotice from '../components/ui/ResourceNotice.vue';
 import SampleDataPanel from '../components/settings/SampleDataPanel.vue';
 import AppLockSettings from '../components/settings/AppLockSettings.vue';
 import RecoveryPanel from '../components/settings/RecoveryPanel.vue';
@@ -51,7 +52,20 @@ const section = computed(() => {
 });
 
 /** Settings are loaded once by the app store; nothing renders before them. */
-const loading = computed(() => !app.settings);
+const loading = ref(false);
+const settingsError = ref(null);
+async function retrySettings() {
+  if (loading.value) return;
+  loading.value = true;
+  settingsError.value = null;
+  try {
+    await app.reloadSettings();
+  } catch (error) {
+    settingsError.value = error;
+  } finally {
+    loading.value = false;
+  }
+}
 
 /**
  * Writes one section into the route query.
@@ -71,7 +85,7 @@ function setSection(id) {
   <section
     class="settings-view"
     data-view="settings"
-    :data-loading="loading ? 'true' : undefined"
+    :data-loading="loading || !app.settings ? 'true' : undefined"
   >
     <header class="view-header">
       <h2>Settings</h2>
@@ -80,7 +94,17 @@ function setSection(id) {
       </p>
     </header>
 
-    <div class="settings-layout">
+    <ResourceNotice
+      v-if="!app.settings || settingsError"
+      subject="settings"
+      :loading="loading"
+      :error="
+        settingsError || (!app.settings && !loading ? 'unavailable' : null)
+      "
+      :has-data="!!app.settings"
+      @retry="retrySettings"
+    />
+    <div v-if="app.settings" class="settings-layout">
       <nav class="settings-menu" aria-label="Settings sections">
         <button
           v-for="entry in SECTIONS"

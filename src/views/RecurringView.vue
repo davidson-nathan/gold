@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import ResourceNotice from '../components/ui/ResourceNotice.vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '../api/index.js';
 import { useAppStore } from '../stores/app.js';
@@ -131,6 +132,24 @@ const loading = computed(
     postedLoading.value ||
     saving.value,
 );
+const activeError = computed(
+  () =>
+    rulesError.value ??
+    (tab.value === 'upcoming'
+      ? upcomingError.value
+      : tab.value === 'bills'
+        ? postedError.value
+        : null),
+);
+const activeData = computed(
+  () =>
+    rulesData.value &&
+    (tab.value === 'upcoming'
+      ? upcomingData.value
+      : tab.value === 'bills'
+        ? postedData.value
+        : true),
+);
 watch(
   [() => route.query.edit, rules],
   ([value, items]) => {
@@ -140,14 +159,6 @@ watch(
   },
   { immediate: true },
 );
-
-watch([rulesError, upcomingError, postedError], (causes) => {
-  for (const cause of causes) {
-    if (cause) {
-      toast.error(cause.message);
-    }
-  }
-});
 
 /**
  * @param {string} id tab id
@@ -387,53 +398,57 @@ onMounted(async () => {
       @update:model-value="setTab"
     />
 
-    <div v-if="rulesError" class="list-error" role="alert">
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ rulesError.message }}</span>
-      <Button variant="ghost" size="sm" @click="refresh">Retry</Button>
-    </div>
-
-    <UpcomingTable
-      v-if="tab === 'upcoming'"
-      :items="upcomingItems"
-      :rules="rules"
-      :accounts="reference.accounts"
-      :loading="upcomingLoading"
-      @post="onPost"
-      @skip="skipRule"
-      @toggle="toggleActive"
-      @edit="openEdit"
-      @remove="removeRule"
-      @create="openCreate('bill')"
+    <ResourceNotice
+      subject="recurring activity"
+      :loading="loading"
+      :error="activeError"
+      :has-data="!!activeData"
+      @retry="refresh"
     />
 
-    <SubscriptionTable
-      v-else-if="tab === 'subscriptions'"
-      :items="subscriptions"
-      :accounts="reference.accounts"
-      :categories="reference.categories"
-      :base-currency="app.baseCurrency"
-      :loading="rulesLoading"
-      @toggle="toggleActive"
-      @skip="skipRule"
-      @edit="openEdit"
-      @remove="removeRule"
-      @create="openCreate('subscription')"
-    />
+    <template v-if="activeData">
+      <UpcomingTable
+        v-if="tab === 'upcoming'"
+        :items="upcomingItems"
+        :rules="rules"
+        :accounts="reference.accounts"
+        :loading="upcomingLoading"
+        @post="onPost"
+        @skip="skipRule"
+        @toggle="toggleActive"
+        @edit="openEdit"
+        @remove="removeRule"
+        @create="openCreate('bill')"
+      />
 
-    <BillTable
-      v-else
-      :rules="bills"
-      :transactions="postedTransactions"
-      :accounts="reference.accounts"
-      :month="currentMonth"
-      :loading="rulesLoading || postedLoading"
-      @toggle="toggleActive"
-      @skip="skipRule"
-      @edit="openEdit"
-      @remove="removeRule"
-      @create="openCreate('bill')"
-    />
+      <SubscriptionTable
+        v-else-if="tab === 'subscriptions'"
+        :items="subscriptions"
+        :accounts="reference.accounts"
+        :categories="reference.categories"
+        :base-currency="app.baseCurrency"
+        :loading="rulesLoading"
+        @toggle="toggleActive"
+        @skip="skipRule"
+        @edit="openEdit"
+        @remove="removeRule"
+        @create="openCreate('subscription')"
+      />
+
+      <BillTable
+        v-else
+        :rules="bills"
+        :transactions="postedTransactions"
+        :accounts="reference.accounts"
+        :month="currentMonth"
+        :loading="rulesLoading || postedLoading"
+        @toggle="toggleActive"
+        @skip="skipRule"
+        @edit="openEdit"
+        @remove="removeRule"
+        @create="openCreate('bill')"
+      />
+    </template>
 
     <RecurringFormModal
       :open="formOpen"

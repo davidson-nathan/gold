@@ -1,11 +1,11 @@
 <script setup>
+import ResourceNotice from '../ui/ResourceNotice.vue';
 import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
 import { useDate } from '../../composables/useDate.js';
 import { useMoney } from '../../composables/useMoney.js';
-import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
 import BarChart from '../charts/BarChart.vue';
 import LineChart from '../charts/LineChart.vue';
@@ -26,7 +26,6 @@ const PERIOD_OPTIONS = Object.freeze([
 const app = useAppStore();
 const { money, percent } = useMoney();
 const { monthLabel } = useDate();
-const { toast } = useToast();
 
 /**
  * Reads one design token, falling back when the stylesheet is unavailable.
@@ -130,14 +129,6 @@ const isEmpty = computed(
   () => !hasIncome.value && savingsPoints.value.length === 0,
 );
 
-watch([error, cashFlowError], (errors) => {
-  for (const cause of errors) {
-    if (cause) {
-      toast.error(cause.message);
-    }
-  }
-});
-
 watch(monthsToShow, () => {
   void Promise.allSettled([reload(), reloadCashFlow()]);
 });
@@ -210,129 +201,128 @@ onMounted(async () => {
 
     <FxRateDetails :values="[data, cashFlowData]" />
 
-    <div
-      v-if="error || cashFlowError"
-      class="report-error"
-      role="alert"
-      data-report-error
-    >
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ (error ?? cashFlowError).message }}</span>
-      <Button variant="ghost" size="sm" @click="retry">Retry</Button>
-    </div>
-
-    <p v-else-if="loading" class="report-loading muted">Loading income...</p>
-
-    <EmptyState
-      v-else-if="isEmpty"
-      data-report-empty
-      icon="briefcase"
-      title="No income yet"
-      description="Posted income appears here, grouped by its category."
+    <ResourceNotice
+      subject="income report"
+      :loading="loading"
+      :error="error ?? cashFlowError"
+      :has-data="!!(data && cashFlowData)"
+      :data-report-error="error || cashFlowError ? '' : undefined"
+      @retry="retry"
     />
+    <template v-if="data && cashFlowData">
+      <EmptyState
+        v-if="isEmpty"
+        data-report-empty
+        icon="briefcase"
+        title="No income yet"
+        description="Posted income appears here, grouped by its category."
+      />
 
-    <template v-else>
-      <div class="summary-grid">
-        <StatCard
-          label="Latest month income"
-          :value="money(latestTotal, currency)"
-          :hint="latestMonth ? monthLabel(latestMonth.month) : ''"
-          icon="arrow-down"
-          data-summary="income"
-        >
-          <template #footer>
-            <Badge :tone="changeTone(latestChange)">
-              {{ changeLabel(latestChange) }} vs previous month
-            </Badge>
-          </template>
-        </StatCard>
-      </div>
-
-      <div class="chart-grid">
-        <Card
-          title="Income sources"
-          :subtitle="
-            latestMonth
-              ? `Latest month: ${monthLabel(latestMonth.month)}`
-              : 'No month loaded'
-          "
-        >
-          <div
-            v-if="latestSources.length > 0"
-            class="table-scroll"
-            data-hscroll
+      <template v-else>
+        <div class="summary-grid">
+          <StatCard
+            label="Latest month income"
+            :value="money(latestTotal, currency)"
+            :hint="latestMonth ? monthLabel(latestMonth.month) : ''"
+            icon="arrow-down"
+            data-summary="income"
           >
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Source</th>
-                  <th scope="col" class="numeric">Amount</th>
-                  <th scope="col" class="numeric">Share</th>
-                  <th scope="col" class="numeric">Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="source in latestSources"
-                  :key="source.categoryId"
-                  :data-income-source="source.categoryId"
-                >
-                  <td class="row-name">{{ source.name }}</td>
-                  <td class="numeric">{{ money(source.amount, currency) }}</td>
-                  <td class="numeric">{{ percent(sourceShare(source)) }}</td>
-                  <td class="numeric">{{ changeLabel(source.changePct) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-else class="muted table-empty">No income this month.</p>
-        </Card>
+            <template #footer>
+              <Badge :tone="changeTone(latestChange)">
+                {{ changeLabel(latestChange) }} vs previous month
+              </Badge>
+            </template>
+          </StatCard>
+        </div>
+
+        <div class="chart-grid">
+          <Card
+            title="Income sources"
+            :subtitle="
+              latestMonth
+                ? `Latest month: ${monthLabel(latestMonth.month)}`
+                : 'No month loaded'
+            "
+          >
+            <div
+              v-if="latestSources.length > 0"
+              class="table-scroll"
+              data-hscroll
+            >
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Source</th>
+                    <th scope="col" class="numeric">Amount</th>
+                    <th scope="col" class="numeric">Share</th>
+                    <th scope="col" class="numeric">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="source in latestSources"
+                    :key="source.categoryId"
+                    :data-income-source="source.categoryId"
+                  >
+                    <td class="row-name">{{ source.name }}</td>
+                    <td class="numeric">
+                      {{ money(source.amount, currency) }}
+                    </td>
+                    <td class="numeric">{{ percent(sourceShare(source)) }}</td>
+                    <td class="numeric">{{ changeLabel(source.changePct) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="muted table-empty">No income this month.</p>
+          </Card>
+
+          <Card
+            title="Income by source"
+            :subtitle="`Stacked monthly totals, last ${monthsToShow} months`"
+          >
+            <div
+              class="chart-frame chart-scroll"
+              data-hscroll
+              data-report-chart="income-stacked"
+              role="group"
+              aria-label="Stacked monthly income by source bar chart"
+            >
+              <BarChart
+                :categories="categories"
+                :series="stackedSeries"
+                stacked
+                :currency="currency"
+                :locale="locale"
+                label="Income by source per month"
+                height="100%"
+              />
+            </div>
+          </Card>
+        </div>
 
         <Card
-          title="Income by source"
-          :subtitle="`Stacked monthly totals, last ${monthsToShow} months`"
+          title="Savings rate"
+          :subtitle="`Net income over income, last ${monthsToShow} months (%)`"
         >
           <div
-            class="chart-frame chart-scroll"
+            v-if="savingsPoints.length > 0"
+            class="chart-frame chart-frame-line chart-scroll"
             data-hscroll
-            data-report-chart="income-stacked"
+            data-report-chart="savings-rate"
             role="group"
-            aria-label="Stacked monthly income by source bar chart"
+            aria-label="Savings rate line chart"
           >
-            <BarChart
-              :categories="categories"
-              :series="stackedSeries"
-              stacked
-              :currency="currency"
+            <LineChart
+              :points="savingsPoints"
               :locale="locale"
-              label="Income by source per month"
+              label="Savings rate per month"
               height="100%"
             />
           </div>
+          <p v-else class="muted table-empty">No savings rate yet.</p>
         </Card>
-      </div>
-
-      <Card
-        title="Savings rate"
-        :subtitle="`Net income over income, last ${monthsToShow} months (%)`"
-      >
-        <div
-          v-if="savingsPoints.length > 0"
-          class="chart-frame chart-frame-line chart-scroll"
-          data-hscroll
-          data-report-chart="savings-rate"
-          role="group"
-          aria-label="Savings rate line chart"
-        >
-          <LineChart
-            :points="savingsPoints"
-            :locale="locale"
-            label="Savings rate per month"
-            height="100%"
-          />
-        </div>
-        <p v-else class="muted table-empty">No savings rate yet.</p>
-      </Card>
+      </template>
     </template>
   </section>
 </template>

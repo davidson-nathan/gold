@@ -28,7 +28,13 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const TIMEOUT_MS = 90_000;
+const requestedTimeout = Number(process.env.GOLD_SMOKE_TIMEOUT_MS);
+const TIMEOUT_MS =
+  Number.isSafeInteger(requestedTimeout) &&
+  requestedTimeout >= 90_000 &&
+  requestedTimeout <= 600_000
+    ? requestedTimeout
+    : 90_000;
 const OK_MARKER = 'GOLD_SMOKE_OK';
 const FAIL_MARKER = 'GOLD_SMOKE_FAIL';
 const HEADLESS_FLAGS = [
@@ -119,7 +125,11 @@ async function main() {
       return;
     }
   } else {
-    const entryPage = join(PROJECT_ROOT, 'dist', 'renderer', 'index.html');
+    const entryPage = join(
+      process.env.GOLD_SMOKE_RENDERER_DIR ||
+        join(PROJECT_ROOT, 'dist', 'renderer'),
+      'index.html',
+    );
     if (!existsSync(entryPage)) {
       report('the renderer bundle is missing; run "pnpm run build" first.');
       return;
@@ -151,6 +161,7 @@ async function main() {
     ...env,
     GOLD_SMOKE: '1',
     GOLD_USER_DATA_DIR: userDataDir,
+    GOLD_SMOKE_SHOTS_DIR: join(userDataDir, 'shots'),
     XDG_SESSION_TYPE: 'x11',
     ELECTRON_OZONE_PLATFORM_HINT: 'x11',
   };

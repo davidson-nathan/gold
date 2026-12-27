@@ -20,7 +20,13 @@ import { join } from 'node:path';
 
 const LOAD_TIMEOUT_MS = 30_000;
 const STEP_TIMEOUT_MS = 10_000;
-const OVERALL_TIMEOUT_MS = 120_000;
+const requestedTimeout = Number(process.env.GOLD_SMOKE_TIMEOUT_MS);
+const OVERALL_TIMEOUT_MS =
+  Number.isSafeInteger(requestedTimeout) &&
+  requestedTimeout >= 90_000 &&
+  requestedTimeout <= 600_000
+    ? requestedTimeout
+    : 120_000;
 const ROUTE_TIMEOUT_MS = 5_000;
 const SETTLE_MS = 400;
 const POLL_INTERVAL_MS = 100;
@@ -2007,7 +2013,7 @@ async function checkPrintPdf(browserWindow, shotsDir) {
     browserWindow,
     `(() => {
       const reports = document.querySelector('[data-view="reports"]');
-      return Boolean(reports && !reports.querySelector('.report-loading'));
+      return Boolean(reports && !reports.querySelector('[data-loading="true"], [data-resource-error]'));
     })()`,
     'the reports view for PDF export',
     Boolean,
@@ -2016,7 +2022,11 @@ async function checkPrintPdf(browserWindow, shotsDir) {
     printBackground: true,
     landscape: true,
   });
-  if (!Buffer.isBuffer(pdf) || pdf.length <= 10 * 1024) {
+  if (
+    !Buffer.isBuffer(pdf) ||
+    pdf.length <= 10 * 1024 ||
+    pdf.subarray(0, 5).toString() !== '%PDF-'
+  ) {
     throw new SmokeFailure('the report PDF is not larger than 10 KB');
   }
   await writeFile(join(shotsDir, 'reports.pdf'), pdf);
@@ -2030,6 +2040,91 @@ const NEW_BOOK_DIALOG_SCRIPT = `
     return Boolean(form) && Boolean(create);
   })()
 `;
+
+/** Create a transaction through the new book's form and inspect its exports. */
+async function checkNewBookExports(browserWindow) {
+  await visitRoute(
+    browserWindow,
+    '#/transactions/new?amount=123&prefillPayee=Gold%20smoke%20check',
+  );
+  await waitForValue(
+    browserWindow,
+    TRANSACTION_FORM_SCRIPT,
+    'the new transaction form',
+    Boolean,
+  );
+  const categorySelected = await waitForValue(
+    browserWindow,
+    `(() => {
+      const select = document.querySelector('[data-field="categoryId"] select');
+      const option = select && [...select.options].find((item) => item.value && !item.disabled);
+      if (!option) return false;
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`,
+    'the smoke expense category',
+    Boolean,
+    STEP_TIMEOUT_MS,
+  );
+  if (!categorySelected)
+    throw new SmokeFailure('no expense category is available');
+  const saved = await evaluate(
+    browserWindow,
+    `
+    (() => {
+      const button = [...document.querySelectorAll('button')]
+        .find((item) => item.textContent.trim() === 'Save transaction');
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    })()
+  `,
+    'saving the smoke transaction',
+  );
+  if (!saved)
+    throw new SmokeFailure('the transaction save action is unavailable');
+  const outcome = await waitForValue(
+    browserWindow,
+    `(() => {
+      const form = document.querySelector('form[data-form="transaction"]');
+      if (!form) return { saved: true };
+      const errors = [...form.querySelectorAll('[role="alert"]')]
+        .map((item) => item.textContent.trim()).filter(Boolean);
+      return errors.length ? { errors } : null;
+    })()`,
+    'the saved transaction',
+    Boolean,
+    STEP_TIMEOUT_MS,
+  );
+  if (!outcome.saved) {
+    throw new SmokeFailure(
+      'the smoke transaction failed: ' + outcome.errors.join('; '),
+    );
+  }
+  const exports = await evaluate(
+    browserWindow,
+    `
+    (async () => {
+      const info = await window.gold.serverInfo();
+      const headers = { authorization: 'Bearer ' + info.token };
+      const base = 'http://127.0.0.1:' + info.port;
+      const [csv, book] = await Promise.all([
+        fetch(base + '/api/export/transactions.csv', { headers }),
+        fetch(base + '/api/export', { headers }),
+      ]);
+      if (!csv.ok || !book.ok) return false;
+      const [rows, payload] = await Promise.all([csv.json(), book.json()]);
+      return rows.content.startsWith('date,kind,payee,account,') &&
+        rows.content.includes('Gold smoke check') &&
+        payload.data.transactions.some((item) => item.payee === 'Gold smoke check' && item.amount === 123);
+    })()
+  `,
+    'the new book exports',
+  );
+  if (!exports)
+    throw new SmokeFailure('the new book exports omit the smoke transaction');
+}
 
 /**
  * Checks the currency and data settings, captures the settings screenshot,
@@ -2150,6 +2245,7 @@ async function checkSettings(browserWindow, shotsDir) {
       value.loading === 0,
     STEP_TIMEOUT_MS,
   );
+  await checkNewBookExports(browserWindow);
 
   await visitRoute(browserWindow, BOOKS_ROUTE);
   const listed = await waitForValue(
@@ -2320,6 +2416,20 @@ async function executeChecks({
   await checkSqlite();
   const external = await probeExternalNetwork(browserWindow, policy);
   let screen = await waitForBootstrapScreen(browserWindow);
+
+  if (process.env.GOLD_SMOKE_WORKFLOW_ONLY === '1') {
+    await ensureOpenBook(browserWindow);
+    await reloadRenderer(browserWindow);
+    await waitForBootstrapScreen(browserWindow);
+    const shotsDir = process.env.GOLD_SMOKE_SHOTS_DIR || DEFAULT_SHOTS_DIR;
+    await mkdir(shotsDir, { recursive: true });
+    await checkSettings(browserWindow, shotsDir);
+    await ensureOpenBook(browserWindow);
+    await reloadRenderer(browserWindow);
+    await waitForBootstrapScreen(browserWindow);
+    await checkPrintPdf(browserWindow, shotsDir);
+    return 'health=ok sqlite=ok bookTransactionExports=ok printPdf=ok';
+  }
 
   if (fresh) {
     await ensureOpenBook(browserWindow);

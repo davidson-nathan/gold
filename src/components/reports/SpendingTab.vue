@@ -1,11 +1,11 @@
 <script setup>
+import ResourceNotice from '../ui/ResourceNotice.vue';
 import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
 import { useDate } from '../../composables/useDate.js';
 import { useMoney } from '../../composables/useMoney.js';
-import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
 import { useReferenceStore } from '../../stores/reference.js';
 import LineChart from '../charts/LineChart.vue';
@@ -48,7 +48,6 @@ const app = useAppStore();
 const reference = useReferenceStore();
 const { money, percent } = useMoney();
 const { formatDate, monthLabel } = useDate();
-const { toast } = useToast();
 
 const ready = ref(false);
 const preset = ref('this-month');
@@ -163,14 +162,6 @@ const isEmpty = computed(
   () => items.value.length === 0 && trendSeries.value.length === 0,
 );
 
-watch([error, trendError], (errors) => {
-  for (const cause of errors) {
-    if (cause) {
-      toast.error(cause.message);
-    }
-  }
-});
-
 watch([preset, groupBy, customFrom, customTo, accountId], () => {
   if (preset.value === 'custom' && !customValid.value) {
     return;
@@ -278,128 +269,125 @@ onMounted(async () => {
       </p>
     </div>
 
-    <div
-      v-if="error || trendError"
-      class="report-error"
-      role="alert"
-      data-report-error
-    >
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ (error ?? trendError).message }}</span>
-      <Button variant="ghost" size="sm" @click="retry">Retry</Button>
-    </div>
-
-    <p v-else-if="loading" class="report-loading muted">Loading spending...</p>
-
-    <EmptyState
-      v-else-if="isEmpty"
-      data-report-empty
-      icon="chart-pie"
-      title="No spending in this period"
-      description="Try another period or record an expense to see its breakdown."
+    <ResourceNotice
+      subject="spending report"
+      :loading="loading"
+      :error="error ?? trendError"
+      :has-data="!!(data && trendData)"
+      :data-report-error="error || trendError ? '' : undefined"
+      @retry="retry"
     />
+    <template v-if="data && trendData">
+      <EmptyState
+        v-if="isEmpty"
+        data-report-empty
+        icon="chart-pie"
+        title="No spending in this period"
+        description="Try another period or record an expense to see its breakdown."
+      />
 
-    <template v-else>
-      <div class="summary-grid">
-        <StatCard
-          label="Spending"
-          :value="money(total, currency)"
-          icon="arrow-up"
-          data-summary="total"
-        />
-        <StatCard
-          label="Previous period"
-          :value="money(previousTotal, currency)"
-          icon="clock"
-          data-summary="previous"
-        />
-        <StatCard
-          label="Change"
-          :value="totalChange === null ? 'New' : percent(totalChange)"
-          :tone="
-            totalChange === null ? 'neutral' : totalChange > 0 ? 'down' : 'up'
-          "
-          icon="trending-up"
-          data-summary="change"
-        />
-      </div>
-
-      <Card
-        :title="
-          groupBy === 'group' ? 'Spending by group' : 'Spending by category'
-        "
-        subtitle="Share of the period total, amount and change versus the previous period"
-      >
-        <div v-if="items.length > 0" class="table-scroll" data-hscroll>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Share</th>
-                <th scope="col" class="numeric">Amount</th>
-                <th scope="col" class="numeric">Change</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="item in items"
-                :key="item.id"
-                :data-spending-id="item.id"
-              >
-                <td>
-                  <span class="row-name">{{ item.name }}</span>
-                  <span v-if="item.group" class="row-group muted">
-                    {{ item.group }}
-                  </span>
-                </td>
-                <td class="share-cell">
-                  <div
-                    class="share-bar"
-                    role="img"
-                    :aria-label="`${item.name}: ${percent(item.pct)} of spending`"
-                  >
-                    <span
-                      class="share-fill"
-                      :style="{ width: shareWidth(item.pct) }"
-                    />
-                  </div>
-                  <span class="share-value">{{ percent(item.pct) }}</span>
-                </td>
-                <td class="numeric">{{ money(item.amount, currency) }}</td>
-                <td class="numeric">
-                  <Badge :tone="changeTone(item.changePct)">
-                    {{ changeText(item.changePct) }}
-                  </Badge>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p v-else class="muted table-empty">No spending in this period.</p>
-      </Card>
-
-      <Card
-        title="Spending trend"
-        :subtitle="`Top ${trendSeries.length || TREND_TOP} categories, last ${TREND_MONTHS} months`"
-      >
-        <div
-          v-if="trendSeries.length > 0"
-          class="chart-frame chart-scroll"
-          data-hscroll
-          data-report-chart="spending-trend"
-          role="group"
-          aria-label="Spending trend for the top categories line chart"
-        >
-          <LineChart
-            :series="trendChartSeries"
-            :currency="currency"
-            :locale="locale"
-            label="Spending per month for the top categories"
-            height="100%"
+      <template v-else>
+        <div class="summary-grid">
+          <StatCard
+            label="Spending"
+            :value="money(total, currency)"
+            icon="arrow-up"
+            data-summary="total"
+          />
+          <StatCard
+            label="Previous period"
+            :value="money(previousTotal, currency)"
+            icon="clock"
+            data-summary="previous"
+          />
+          <StatCard
+            label="Change"
+            :value="totalChange === null ? 'New' : percent(totalChange)"
+            :tone="
+              totalChange === null ? 'neutral' : totalChange > 0 ? 'down' : 'up'
+            "
+            icon="trending-up"
+            data-summary="change"
           />
         </div>
-        <p v-else class="muted table-empty">No trend data yet.</p>
-      </Card>
+
+        <Card
+          :title="
+            groupBy === 'group' ? 'Spending by group' : 'Spending by category'
+          "
+          subtitle="Share of the period total, amount and change versus the previous period"
+        >
+          <div v-if="items.length > 0" class="table-scroll" data-hscroll>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Share</th>
+                  <th scope="col" class="numeric">Amount</th>
+                  <th scope="col" class="numeric">Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in items"
+                  :key="item.id"
+                  :data-spending-id="item.id"
+                >
+                  <td>
+                    <span class="row-name">{{ item.name }}</span>
+                    <span v-if="item.group" class="row-group muted">
+                      {{ item.group }}
+                    </span>
+                  </td>
+                  <td class="share-cell">
+                    <div
+                      class="share-bar"
+                      role="img"
+                      :aria-label="`${item.name}: ${percent(item.pct)} of spending`"
+                    >
+                      <span
+                        class="share-fill"
+                        :style="{ width: shareWidth(item.pct) }"
+                      />
+                    </div>
+                    <span class="share-value">{{ percent(item.pct) }}</span>
+                  </td>
+                  <td class="numeric">{{ money(item.amount, currency) }}</td>
+                  <td class="numeric">
+                    <Badge :tone="changeTone(item.changePct)">
+                      {{ changeText(item.changePct) }}
+                    </Badge>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted table-empty">No spending in this period.</p>
+        </Card>
+
+        <Card
+          title="Spending trend"
+          :subtitle="`Top ${trendSeries.length || TREND_TOP} categories, last ${TREND_MONTHS} months`"
+        >
+          <div
+            v-if="trendSeries.length > 0"
+            class="chart-frame chart-scroll"
+            data-hscroll
+            data-report-chart="spending-trend"
+            role="group"
+            aria-label="Spending trend for the top categories line chart"
+          >
+            <LineChart
+              :series="trendChartSeries"
+              :currency="currency"
+              :locale="locale"
+              label="Spending per month for the top categories"
+              height="100%"
+            />
+          </div>
+          <p v-else class="muted table-empty">No trend data yet.</p>
+        </Card>
+      </template>
     </template>
   </section>
 </template>

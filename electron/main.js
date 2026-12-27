@@ -44,7 +44,10 @@ import {
 
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 const PROJECT_DIR = join(APP_DIR, '..');
-const RENDERER_DIR = join(PROJECT_DIR, 'dist', 'renderer');
+const RENDERER_DIR =
+  process.env.GOLD_SMOKE === '1' && process.env.GOLD_SMOKE_RENDERER_DIR
+    ? resolve(process.env.GOLD_SMOKE_RENDERER_DIR)
+    : join(PROJECT_DIR, 'dist', 'renderer');
 const PRELOAD_PATH = join(APP_DIR, 'preload.cjs');
 const APP_ENTRY_URL = `${APP_ORIGIN}/index.html`;
 

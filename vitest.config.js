@@ -7,5 +7,6 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['test/renderer/**/*.test.js'],
     restoreMocks: true,
+    maxWorkers: 1,
   },
 });

@@ -861,7 +861,8 @@ describe('ReportsView', () => {
     const { wrapper } = await mountView();
 
     const error = wrapper.get('[data-report-error]');
-    expect(error.text()).toContain('The report failed.');
+    expect(error.text()).toContain('Unable to load overview');
+    expect(error.text()).not.toContain('The report failed.');
     expect(error.text()).toContain('Retry');
   });
 });

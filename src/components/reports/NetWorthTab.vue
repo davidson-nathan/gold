@@ -1,10 +1,10 @@
 <script setup>
+import ResourceNotice from '../ui/ResourceNotice.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
 import { useDate } from '../../composables/useDate.js';
 import { useMoney } from '../../composables/useMoney.js';
-import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
 import LineChart from '../charts/LineChart.vue';
 import Badge from '../ui/Badge.vue';
@@ -24,7 +24,6 @@ const PERIOD_OPTIONS = Object.freeze([
 const app = useAppStore();
 const { money, percent } = useMoney();
 const { monthLabel } = useDate();
-const { toast } = useToast();
 
 const ready = ref(false);
 const monthsToShow = ref('12');
@@ -86,12 +85,6 @@ const isEmpty = computed(() =>
   ),
 );
 
-watch(error, (cause) => {
-  if (cause) {
-    toast.error(cause.message);
-  }
-});
-
 onMounted(async () => {
   await reload();
   ready.value = true;
@@ -120,95 +113,97 @@ onMounted(async () => {
       label="Net worth reporting period"
     />
 
-    <div v-if="error" class="report-error" role="alert" data-report-error>
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ error.message }}</span>
-      <Button variant="ghost" size="sm" @click="reload">Retry</Button>
-    </div>
-
-    <p v-else-if="loading" class="report-loading muted">Loading net worth...</p>
-
-    <EmptyState
-      v-else-if="isEmpty"
-      data-report-empty
-      icon="chart-line"
-      title="No balances yet"
-      description="Add accounts with balances to see the net worth history."
+    <ResourceNotice
+      subject="net worth history"
+      :loading="loading"
+      :error="error"
+      :has-data="!!data"
+      :data-report-error="error ? '' : undefined"
+      @retry="reload"
     />
+    <template v-if="data">
+      <EmptyState
+        v-if="isEmpty"
+        data-report-empty
+        icon="chart-line"
+        title="No balances yet"
+        description="Add accounts with balances to see the net worth history."
+      />
 
-    <template v-else>
-      <div class="summary-grid">
-        <StatCard
-          label="Assets"
-          :value="money(latest.assets, currency)"
-          icon="landmark"
-          tone="up"
-          data-summary="assets"
-        />
-        <StatCard
-          label="Liabilities"
-          :value="money(latest.liabilities, currency)"
-          icon="credit-card"
-          tone="warning"
-          data-summary="liabilities"
-        />
-        <StatCard
-          label="Net worth"
-          :value="money(latest.netWorth, currency)"
-          :tone="latest.netWorth < 0 ? 'down' : 'up'"
-          icon="chart-line"
-          data-summary="net-worth"
-        />
-        <StatCard
-          :label="`Change since ${sinceLabel}`"
-          :value="money(change, currency)"
-          :tone="change < 0 ? 'down' : 'up'"
-          icon="trending-up"
-          data-summary="change-since"
-        />
-        <StatCard
-          label="Change vs last month"
-          :value="money(previousChange, currency)"
-          :tone="previousChange < 0 ? 'down' : 'up'"
-          icon="clock"
-          data-summary="change-previous"
-        >
-          <template v-if="previousChangePct !== null" #footer>
-            <Badge
-              :tone="
-                previousChangePct > 0
-                  ? 'success'
-                  : previousChangePct < 0
-                    ? 'danger'
-                    : 'neutral'
-              "
-            >
-              {{ previousChangePct > 0 ? '+' : ''
-              }}{{ percent(previousChangePct) }}
-            </Badge>
-          </template>
-        </StatCard>
-      </div>
-
-      <Card
-        title="Net worth history"
-        :subtitle="`Month end, last ${monthsToShow} months`"
-      >
-        <div
-          class="chart-frame"
-          data-report-chart="net-worth"
-          role="group"
-          aria-label="Assets, liabilities and net worth line chart"
-        >
-          <LineChart
-            :series="chartSeries"
-            :currency="currency"
-            :locale="locale"
-            label="Assets, liabilities and net worth per month"
-            height="100%"
+      <template v-else>
+        <div class="summary-grid">
+          <StatCard
+            label="Assets"
+            :value="money(latest.assets, currency)"
+            icon="landmark"
+            tone="up"
+            data-summary="assets"
           />
+          <StatCard
+            label="Liabilities"
+            :value="money(latest.liabilities, currency)"
+            icon="credit-card"
+            tone="warning"
+            data-summary="liabilities"
+          />
+          <StatCard
+            label="Net worth"
+            :value="money(latest.netWorth, currency)"
+            :tone="latest.netWorth < 0 ? 'down' : 'up'"
+            icon="chart-line"
+            data-summary="net-worth"
+          />
+          <StatCard
+            :label="`Change since ${sinceLabel}`"
+            :value="money(change, currency)"
+            :tone="change < 0 ? 'down' : 'up'"
+            icon="trending-up"
+            data-summary="change-since"
+          />
+          <StatCard
+            label="Change vs last month"
+            :value="money(previousChange, currency)"
+            :tone="previousChange < 0 ? 'down' : 'up'"
+            icon="clock"
+            data-summary="change-previous"
+          >
+            <template v-if="previousChangePct !== null" #footer>
+              <Badge
+                :tone="
+                  previousChangePct > 0
+                    ? 'success'
+                    : previousChangePct < 0
+                      ? 'danger'
+                      : 'neutral'
+                "
+              >
+                {{ previousChangePct > 0 ? '+' : ''
+                }}{{ percent(previousChangePct) }}
+              </Badge>
+            </template>
+          </StatCard>
         </div>
-      </Card>
+
+        <Card
+          title="Net worth history"
+          :subtitle="`Month end, last ${monthsToShow} months`"
+        >
+          <div
+            class="chart-frame"
+            data-report-chart="net-worth"
+            role="group"
+            aria-label="Assets, liabilities and net worth line chart"
+          >
+            <LineChart
+              :series="chartSeries"
+              :currency="currency"
+              :locale="locale"
+              label="Assets, liabilities and net worth per month"
+              height="100%"
+            />
+          </div>
+        </Card>
+      </template>
     </template>
   </section>
 </template>

@@ -11,6 +11,7 @@ import { addMonths, monthOf, monthRange, today } from '../lib/date.js';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
+import ResourceNotice from '../components/ui/ResourceNotice.vue';
 import Icon from '../components/ui/Icon.vue';
 import SelectInput from '../components/ui/SelectInput.vue';
 import TransactionDrawer from '../components/transactions/TransactionDrawer.vue';
@@ -64,6 +65,7 @@ const items = ref([]);
 const total = ref(0);
 const loading = ref(true);
 const listError = ref(null);
+const loadedQuery = ref('');
 const editing = ref(null);
 const drawerLoading = ref(false);
 let requestController;
@@ -220,6 +222,12 @@ async function load() {
   requestController?.abort();
   requestController = new AbortController();
   const version = ++requestVersion;
+  const queryKey = JSON.stringify([requestBook(), listQuery()]);
+  if (loadedQuery.value !== queryKey) {
+    items.value = [];
+    total.value = 0;
+    loadedQuery.value = '';
+  }
   loading.value = true;
   listError.value = null;
   try {
@@ -229,11 +237,14 @@ async function load() {
     if (version !== requestVersion) return;
     items.value = Array.isArray(response?.items) ? response.items : [];
     total.value = Number(response?.total ?? 0);
+    loadedQuery.value = queryKey;
   } catch (error) {
     if (version !== requestVersion || requestController.signal.aborted) return;
     listError.value = error;
-    items.value = [];
-    total.value = 0;
+    if (loadedQuery.value !== queryKey) {
+      items.value = [];
+      total.value = 0;
+    }
   } finally {
     if (version === requestVersion) loading.value = false;
   }
@@ -582,14 +593,16 @@ onBeforeUnmount(() => {
       >
         Use paginated list
       </Button>
-      <div v-if="listError" class="list-error" role="alert">
-        <Icon name="circle-alert" :size="16" />
-        <span>{{ listError.message }}</span>
-        <Button variant="ghost" size="sm" @click="load">Retry</Button>
-      </div>
+      <ResourceNotice
+        subject="transactions"
+        :loading="loading"
+        :error="listError"
+        :has-data="!!loadedQuery"
+        @retry="load"
+      />
 
       <EmptyState
-        v-else-if="!loading && items.length === 0"
+        v-if="loadedQuery && items.length === 0"
         icon="receipt-text"
         :title="hasFilters ? 'No matching transactions' : 'No transactions yet'"
         :description="
@@ -610,7 +623,7 @@ onBeforeUnmount(() => {
       </EmptyState>
 
       <TransactionTable
-        v-else
+        v-else-if="loadedQuery"
         :key="paginated ? 'paginated' : 'windowed'"
         :items="items"
         :base-currency="app.baseCurrency"

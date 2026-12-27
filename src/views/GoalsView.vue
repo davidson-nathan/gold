@@ -13,6 +13,7 @@ import MonthlyPlanSection from '../components/goals/MonthlyPlanSection.vue';
 import SavingsGoalsSection from '../components/goals/SavingsGoalsSection.vue';
 import Button from '../components/ui/Button.vue';
 import Icon from '../components/ui/Icon.vue';
+import ResourceNotice from '../components/ui/ResourceNotice.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -78,10 +79,6 @@ watch(
   },
   { immediate: true },
 );
-
-watch(error, (cause) => {
-  if (cause) toast.error(cause.message);
-});
 
 async function setTab(tab, moveFocus = false) {
   activeTab.value = tab;
@@ -238,12 +235,15 @@ onMounted(async () => {
       aria-labelledby="goals-tab-savings"
       tabindex="0"
     >
-      <div v-if="error" class="list-error" role="alert">
-        <Icon name="circle-alert" :size="16" />
-        <span>{{ error.message }}</span>
-        <Button variant="ghost" size="sm" @click="reload">Retry</Button>
-      </div>
+      <ResourceNotice
+        subject="savings goals"
+        :loading="loading"
+        :error="error"
+        :has-data="!!data"
+        @retry="reload"
+      />
       <SavingsGoalsSection
+        v-if="data"
         :goals="goals"
         :base-currency="app.baseCurrency"
         :focus-id="focusId"

@@ -1,11 +1,11 @@
 <script setup>
+import ResourceNotice from '../ui/ResourceNotice.vue';
 import FxRateDetails from './FxRateDetails.vue';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
 import { useDate } from '../../composables/useDate.js';
 import { useMoney } from '../../composables/useMoney.js';
-import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
 import BarChart from '../charts/BarChart.vue';
 import DonutChart from '../charts/DonutChart.vue';
@@ -20,7 +20,6 @@ import StatCard from '../ui/StatCard.vue';
 const app = useAppStore();
 const { money, percent } = useMoney();
 const { monthLabel, monthOf, monthRange, today } = useDate();
-const { toast } = useToast();
 
 /**
  * Reads one design token, falling back when the stylesheet is unavailable.
@@ -125,14 +124,6 @@ const isEmpty = computed(
   () => !hasActivity.value && spendingItems.value.length === 0,
 );
 
-watch([cashFlowError, spendingError], (errors) => {
-  for (const cause of errors) {
-    if (cause) {
-      toast.error(cause.message);
-    }
-  }
-});
-
 /**
  * @param {number|null} share fraction of the period total
  * @returns {string} bar width between 0 and 100 percent
@@ -196,163 +187,166 @@ onMounted(async () => {
 
     <FxRateDetails :values="[cashFlowData, spendingData]" />
 
-    <div v-if="error" class="report-error" role="alert" data-report-error>
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ error.message }}</span>
-      <Button variant="ghost" size="sm" @click="retry">Retry</Button>
-    </div>
-
-    <p v-else-if="loading" class="report-loading muted">
-      Loading the overview...
-    </p>
-
-    <EmptyState
-      v-else-if="isEmpty"
-      data-report-empty
-      icon="chart-column"
-      title="No activity yet"
-      description="Record income and expenses to see the cash flow and spending reports."
+    <ResourceNotice
+      subject="overview"
+      :loading="loading"
+      :error="error"
+      :has-data="!!(cashFlowData && spendingData)"
+      :data-report-error="error ? '' : undefined"
+      @retry="retry"
     />
+    <template v-if="cashFlowData && spendingData">
+      <EmptyState
+        v-if="isEmpty"
+        data-report-empty
+        icon="chart-column"
+        title="No activity yet"
+        description="Record income and expenses to see the cash flow and spending reports."
+      />
 
-    <template v-else>
-      <div class="summary-grid">
-        <StatCard
-          label="Income this month"
-          :value="money(latestMonth.income, currency)"
-          icon="arrow-down"
-          data-summary="income"
-        />
-        <StatCard
-          label="Expenses this month"
-          :value="money(latestMonth.expenses, currency)"
-          icon="arrow-up"
-          data-summary="expenses"
-        />
-        <StatCard
-          label="Net this month"
-          :value="money(latestMonth.net, currency)"
-          :tone="latestMonth.net < 0 ? 'down' : 'up'"
-          icon="chart-line"
-          data-summary="net"
-        />
-      </div>
+      <template v-else>
+        <div class="summary-grid">
+          <StatCard
+            label="Income this month"
+            :value="money(latestMonth.income, currency)"
+            icon="arrow-down"
+            data-summary="income"
+          />
+          <StatCard
+            label="Expenses this month"
+            :value="money(latestMonth.expenses, currency)"
+            icon="arrow-up"
+            data-summary="expenses"
+          />
+          <StatCard
+            label="Net this month"
+            :value="money(latestMonth.net, currency)"
+            :tone="latestMonth.net < 0 ? 'down' : 'up'"
+            icon="chart-line"
+            data-summary="net"
+          />
+        </div>
 
-      <div class="chart-grid">
-        <Card title="Cash flow" subtitle="Income and expenses, last 12 months">
-          <div
-            class="chart-frame chart-scroll"
-            data-hscroll
-            data-report-chart="cash-flow"
-            role="group"
-            aria-label="Monthly income and expenses bar chart"
+        <div class="chart-grid">
+          <Card
+            title="Cash flow"
+            subtitle="Income and expenses, last 12 months"
           >
-            <BarChart
-              :categories="monthLabels"
-              :series="cashFlowSeries"
-              :currency="currency"
-              :locale="locale"
-              label="Income and expenses per month"
-              height="100%"
-            />
-          </div>
-        </Card>
+            <div
+              class="chart-frame chart-scroll"
+              data-hscroll
+              data-report-chart="cash-flow"
+              role="group"
+              aria-label="Monthly income and expenses bar chart"
+            >
+              <BarChart
+                :categories="monthLabels"
+                :series="cashFlowSeries"
+                :currency="currency"
+                :locale="locale"
+                label="Income and expenses per month"
+                height="100%"
+              />
+            </div>
+          </Card>
 
-        <Card
-          title="Spending by category"
-          :subtitle="`${monthLabel(currentMonth)} to date`"
-        >
-          <div
-            class="chart-frame chart-frame-donut chart-scroll"
-            data-hscroll
-            data-report-chart="spending-donut"
-            role="group"
-            aria-label="Spending by category doughnut chart"
+          <Card
+            title="Spending by category"
+            :subtitle="`${monthLabel(currentMonth)} to date`"
           >
-            <DonutChart
-              :segments="donutSegments"
-              :currency="currency"
-              :locale="locale"
-              label="Spending by category this month"
-              height="100%"
-            />
-          </div>
-        </Card>
-      </div>
+            <div
+              class="chart-frame chart-frame-donut chart-scroll"
+              data-hscroll
+              data-report-chart="spending-donut"
+              role="group"
+              aria-label="Spending by category doughnut chart"
+            >
+              <DonutChart
+                :segments="donutSegments"
+                :currency="currency"
+                :locale="locale"
+                label="Spending by category this month"
+                height="100%"
+              />
+            </div>
+          </Card>
+        </div>
 
-      <div class="chart-grid">
-        <Card title="Net cash flow" subtitle="Income minus expenses">
-          <div
-            class="chart-frame chart-scroll"
-            data-hscroll
-            data-report-chart="net"
-            role="group"
-            aria-label="Monthly net cash flow line chart"
-          >
-            <LineChart
-              :points="netPoints"
-              :currency="currency"
-              :locale="locale"
-              label="Net cash flow per month"
-              height="100%"
-            />
-          </div>
-        </Card>
+        <div class="chart-grid">
+          <Card title="Net cash flow" subtitle="Income minus expenses">
+            <div
+              class="chart-frame chart-scroll"
+              data-hscroll
+              data-report-chart="net"
+              role="group"
+              aria-label="Monthly net cash flow line chart"
+            >
+              <LineChart
+                :points="netPoints"
+                :currency="currency"
+                :locale="locale"
+                label="Net cash flow per month"
+                height="100%"
+              />
+            </div>
+          </Card>
 
-        <Card
-          title="Top categories"
-          :subtitle="`${monthLabel(currentMonth)} to date, change versus the previous period`"
-        >
-          <div
-            v-if="spendingItems.length > 0"
-            class="table-scroll"
-            data-hscroll
+          <Card
+            title="Top categories"
+            :subtitle="`${monthLabel(currentMonth)} to date, change versus the previous period`"
           >
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Category</th>
-                  <th scope="col">Share</th>
-                  <th scope="col" class="numeric">Amount</th>
-                  <th scope="col" class="numeric">Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="item in spendingItems"
-                  :key="item.id"
-                  :data-spending-id="item.id"
-                >
-                  <td>
-                    <span class="row-name">{{ item.name }}</span>
-                    <span v-if="item.group" class="row-group muted">
-                      {{ item.group }}
-                    </span>
-                  </td>
-                  <td class="share-cell">
-                    <div
-                      class="share-bar"
-                      role="img"
-                      :aria-label="`${item.name}: ${percent(item.pct)} of spending`"
-                    >
-                      <span
-                        class="share-fill"
-                        :style="{ width: shareWidth(item.pct) }"
-                      />
-                    </div>
-                  </td>
-                  <td class="numeric">{{ money(item.amount, currency) }}</td>
-                  <td class="numeric">
-                    <Badge :tone="changeTone(item.changePct)">
-                      {{ changeText(item.changePct) }}
-                    </Badge>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-else class="muted table-empty">No spending this month.</p>
-        </Card>
-      </div>
+            <div
+              v-if="spendingItems.length > 0"
+              class="table-scroll"
+              data-hscroll
+            >
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Category</th>
+                    <th scope="col">Share</th>
+                    <th scope="col" class="numeric">Amount</th>
+                    <th scope="col" class="numeric">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="item in spendingItems"
+                    :key="item.id"
+                    :data-spending-id="item.id"
+                  >
+                    <td>
+                      <span class="row-name">{{ item.name }}</span>
+                      <span v-if="item.group" class="row-group muted">
+                        {{ item.group }}
+                      </span>
+                    </td>
+                    <td class="share-cell">
+                      <div
+                        class="share-bar"
+                        role="img"
+                        :aria-label="`${item.name}: ${percent(item.pct)} of spending`"
+                      >
+                        <span
+                          class="share-fill"
+                          :style="{ width: shareWidth(item.pct) }"
+                        />
+                      </div>
+                    </td>
+                    <td class="numeric">{{ money(item.amount, currency) }}</td>
+                    <td class="numeric">
+                      <Badge :tone="changeTone(item.changePct)">
+                        {{ changeText(item.changePct) }}
+                      </Badge>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="muted table-empty">No spending this month.</p>
+          </Card>
+        </div>
+      </template>
     </template>
   </section>
 </template>

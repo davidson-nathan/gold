@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, watch } from 'vue';
+import ResourceNotice from '../ui/ResourceNotice.vue';
+import { computed, onMounted } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
 import { useMoney } from '../../composables/useMoney.js';
-import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
 import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
@@ -12,15 +12,8 @@ import Badge from '../ui/Badge.vue';
 
 const app = useAppStore();
 const { money, percent } = useMoney();
-const { toast } = useToast();
 const { data, error, loading, reload } = useAsync(() => api.reports.health());
 const factors = computed(() => data.value?.factors ?? []);
-
-watch(error, (cause) => {
-  if (cause) {
-    toast.error(cause.message);
-  }
-});
 
 function factorValue(factor) {
   if (factor.id === 'bills' && factor.value) {
@@ -53,43 +46,41 @@ onMounted(reload);
       </Badge>
     </header>
 
-    <div v-if="error" class="report-error" role="alert" data-report-error>
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ error.message }}</span>
-      <Button variant="ghost" size="sm" @click="reload">Retry</Button>
-    </div>
-    <p v-else-if="loading" class="report-loading muted" role="status">
-      Loading financial health...
-    </p>
-    <div
-      v-else-if="data?.score === null"
-      class="health-empty"
-      data-report-empty
-    >
-      <p class="health-score-label">Financial health score</p>
-      <p class="health-explanation">
-        Add at least one account and build 30 days of history to calculate your
-        score.
-      </p>
-    </div>
-    <template v-else-if="data">
-      <Card title="Financial health score" subtitle="Out of 100">
-        <p class="health-score numeric" aria-label="Financial health score">
-          {{ data.score }}<span>/100</span>
+    <ResourceNotice
+      subject="financial health"
+      :loading="loading"
+      :error="error"
+      :has-data="!!data"
+      :data-report-error="error ? '' : undefined"
+      @retry="reload"
+    />
+    <template v-if="data">
+      <div v-if="data?.score === null" class="health-empty" data-report-empty>
+        <p class="health-score-label">Financial health score</p>
+        <p class="health-explanation">
+          Add at least one account and build 30 days of history to calculate
+          your score.
         </p>
-      </Card>
-      <Card
-        title="Score factors"
-        subtitle="Each score is shown with the figure it is based on"
-      >
-        <ul class="factor-list">
-          <li v-for="factor in factors" :key="factor.id" class="factor-row">
-            <span class="factor-name">{{ factor.label }}</span>
-            <span class="factor-value muted">{{ factorValue(factor) }}</span>
-            <strong class="factor-score numeric">{{ factor.score }}</strong>
-          </li>
-        </ul>
-      </Card>
+      </div>
+      <template v-else-if="data">
+        <Card title="Financial health score" subtitle="Out of 100">
+          <p class="health-score numeric" aria-label="Financial health score">
+            {{ data.score }}<span>/100</span>
+          </p>
+        </Card>
+        <Card
+          title="Score factors"
+          subtitle="Each score is shown with the figure it is based on"
+        >
+          <ul class="factor-list">
+            <li v-for="factor in factors" :key="factor.id" class="factor-row">
+              <span class="factor-name">{{ factor.label }}</span>
+              <span class="factor-value muted">{{ factorValue(factor) }}</span>
+              <strong class="factor-score numeric">{{ factor.score }}</strong>
+            </li>
+          </ul>
+        </Card>
+      </template>
     </template>
   </section>
 </template>

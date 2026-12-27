@@ -12,6 +12,7 @@ import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import DropdownMenu from '../components/ui/DropdownMenu.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
+import ResourceNotice from '../components/ui/ResourceNotice.vue';
 import Icon from '../components/ui/Icon.vue';
 import Toggle from '../components/ui/Toggle.vue';
 
@@ -85,6 +86,7 @@ const loadError = ref(null);
 const archivedLoading = ref(false);
 const showArchived = ref(false);
 const archivedAccounts = ref([]);
+const archivedError = ref(null);
 const formOpen = ref(false);
 const editingAccount = ref(null);
 
@@ -172,6 +174,7 @@ function typeLabel(type) {
  */
 async function loadArchived() {
   archivedLoading.value = true;
+  archivedError.value = null;
   try {
     const response = await api.accounts.list({
       includeArchived: true,
@@ -180,8 +183,7 @@ async function loadArchived() {
     const items = Array.isArray(response?.items) ? response.items : [];
     archivedAccounts.value = items.filter((account) => account.archived);
   } catch (error) {
-    archivedAccounts.value = [];
-    toast.error(error.message);
+    archivedError.value = error;
   } finally {
     archivedLoading.value = false;
   }
@@ -195,16 +197,21 @@ watch(showArchived, (value) => {
   }
 });
 
-onMounted(async () => {
+async function refreshAccounts() {
+  loadError.value = null;
+  ready.value = false;
   try {
-    if (!reference.loaded) {
-      await reference.refresh();
-    }
+    await reference.refresh();
   } catch (error) {
     loadError.value = error;
   } finally {
     ready.value = true;
   }
+}
+
+onMounted(() => {
+  if (reference.loaded) ready.value = true;
+  else void refreshAccounts();
 });
 
 /**
@@ -344,16 +351,24 @@ async function onSaved(result) {
 
     <AccountsSummary />
 
-    <div v-if="loadError" class="list-error" role="alert">
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ loadError.message }}</span>
-      <Button variant="ghost" size="sm" @click="reference.refresh">
-        Retry
-      </Button>
-    </div>
+    <ResourceNotice
+      subject="accounts"
+      :loading="!ready"
+      :error="loadError"
+      :has-data="reference.loaded"
+      @retry="refreshAccounts"
+    />
+    <ResourceNotice
+      v-if="showArchived"
+      subject="archived accounts"
+      :loading="archivedLoading"
+      :error="archivedError"
+      :has-data="archivedAccounts.length > 0"
+      @retry="loadArchived"
+    />
 
     <EmptyState
-      v-else-if="!loading && !hasAccounts"
+      v-if="reference.loaded && !loading && !hasAccounts"
       icon="wallet"
       title="No accounts yet"
       description="Add your first account to start tracking balances."
@@ -366,7 +381,7 @@ async function onSaved(result) {
       </template>
     </EmptyState>
 
-    <div v-else class="account-groups">
+    <div v-else-if="reference.loaded" class="account-groups">
       <Card
         v-for="group in groups"
         :key="group.id"

@@ -1,4 +1,5 @@
 <script setup>
+import ResourceNotice from '../ui/ResourceNotice.vue';
 import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -131,15 +132,15 @@ onMounted(() => {
 
     <FxRateDetails :values="[data]" />
 
-    <div v-if="error" class="report-error" role="alert" data-report-error>
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ error.message }}</span>
-      <Button variant="ghost" size="sm" @click="reload">Retry</Button>
-    </div>
-    <p v-else-if="loading && !data" class="report-loading muted" role="status">
-      Loading balance forecast...
-    </p>
-    <template v-else>
+    <ResourceNotice
+      subject="balance forecast"
+      :loading="loading"
+      :error="error"
+      :has-data="!!data"
+      :data-report-error="error ? '' : undefined"
+      @retry="reload"
+    />
+    <template v-if="data">
       <div class="summary-grid">
         <StatCard
           label="Now"
@@ -240,15 +241,12 @@ onMounted(() => {
                 </td>
                 <td>
                   <div class="flow-badges">
-                    <Badge v-if="flow.overdue" tone="danger">Overdue</Badge>
+                    <Badge v-if="flow.overdue" tone="danger"> Overdue </Badge>
                     <Badge v-if="flow.estimated" tone="warning">Estimate</Badge>
                     <Badge v-if="flow.source === 'pending'" tone="info">
                       Pending
                     </Badge>
-                    <Badge
-                      v-else-if="flow.source === 'recurring'"
-                      tone="neutral"
-                    >
+                    <Badge v-if="flow.source === 'recurring'" tone="neutral">
                       Scheduled
                     </Badge>
                   </div>
@@ -299,13 +297,12 @@ onMounted(() => {
         {{ data?.assumptions?.overdue ?? 0 }} overdue and
         {{ data?.assumptions?.estimated ?? 0 }} estimated flows.
       </p>
+      <ForecastWhatIfDrawer
+        :open="drawerOpen"
+        :days="Number(days)"
+        @close="drawerOpen = false"
+      />
     </template>
-
-    <ForecastWhatIfDrawer
-      :open="drawerOpen"
-      :days="Number(days)"
-      @close="drawerOpen = false"
-    />
   </section>
 </template>
 

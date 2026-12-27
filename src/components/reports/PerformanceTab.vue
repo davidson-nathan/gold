@@ -1,11 +1,11 @@
 <script setup>
+import ResourceNotice from '../ui/ResourceNotice.vue';
 import FxRateDetails from './FxRateDetails.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import api from '../../api/index.js';
 import { useAsync } from '../../composables/useAsync.js';
 import { useDate } from '../../composables/useDate.js';
 import { useMoney } from '../../composables/useMoney.js';
-import { useToast } from '../../composables/useToast.js';
 import { useAppStore } from '../../stores/app.js';
 import BarChart from '../charts/BarChart.vue';
 import LineChart from '../charts/LineChart.vue';
@@ -26,7 +26,6 @@ const PERIOD_OPTIONS = Object.freeze([
 const app = useAppStore();
 const { money, percent } = useMoney();
 const { monthLabel } = useDate();
-const { toast } = useToast();
 const monthsToShow = ref('12');
 const { data, error, loading, reload } = useAsync(() =>
   api.reports.performance(Number(monthsToShow.value)),
@@ -90,12 +89,6 @@ watch(monthsToShow, () => {
   void reload();
 });
 
-watch(error, (cause) => {
-  if (cause) {
-    toast.error(cause.message);
-  }
-});
-
 function goalTone(status) {
   if (status === 'achieved' || status === 'on-track') {
     return 'success';
@@ -137,213 +130,216 @@ onMounted(reload);
 
     <FxRateDetails :values="[data?.portfolio]" />
 
-    <div v-if="error" class="report-error" role="alert" data-report-error>
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ error.message }}</span>
-      <Button variant="ghost" size="sm" @click="reload">Retry</Button>
-    </div>
-    <p v-else-if="loading" class="report-loading muted" role="status">
-      Loading performance...
-    </p>
-    <EmptyState
-      v-else-if="isEmpty"
-      data-report-empty
-      icon="trending-up"
-      title="No performance data yet"
-      description="Portfolio activity, budgets, income or goals will appear here."
+    <ResourceNotice
+      subject="performance report"
+      :loading="loading"
+      :error="error"
+      :has-data="!!data"
+      :data-report-error="error ? '' : undefined"
+      @retry="reload"
     />
+    <template v-if="data">
+      <EmptyState
+        v-if="isEmpty"
+        data-report-empty
+        icon="trending-up"
+        title="No performance data yet"
+        description="Portfolio activity, budgets, income or goals will appear here."
+      />
 
-    <div v-else-if="data" class="performance-grid">
-      <Card
-        title="Portfolio performance"
-        :subtitle="`Monthly returns, last ${monthsToShow} months`"
-      >
-        <div class="summary-grid">
-          <StatCard
-            label="Return"
-            :value="percent(portfolio.return ?? 0)"
-            :tone="(portfolio.return ?? 0) < 0 ? 'down' : 'up'"
-            icon="trending-up"
-            data-performance="return"
-          />
-          <StatCard
-            label="Annualized"
-            :value="annualizedLabel"
-            :tone="
-              portfolio.annualized === null ||
-              portfolio.annualized === undefined
-                ? 'warning'
-                : portfolio.annualized < 0
-                  ? 'down'
-                  : 'up'
-            "
-            icon="chart-line"
-            data-performance="annualized"
-          />
-          <StatCard
-            label="Gain"
-            :value="money(portfolio.gain ?? 0, currency)"
-            :tone="(portfolio.gain ?? 0) < 0 ? 'down' : 'up'"
-            icon="arrow-up"
-            data-performance="gain"
-          />
-          <StatCard
-            label="Net flows"
-            :value="money(portfolio.netFlows ?? 0, currency)"
-            icon="arrow-left-right"
-            data-performance="netFlows"
-          />
-        </div>
-        <div
-          class="chart-frame"
-          data-report-chart="portfolio-returns"
-          role="group"
-          aria-label="Monthly portfolio returns bar chart"
+      <div v-else-if="data" class="performance-grid">
+        <Card
+          title="Portfolio performance"
+          :subtitle="`Monthly returns, last ${monthsToShow} months`"
         >
-          <BarChart
-            :categories="returnCategories"
-            :series="returnSeries"
-            :locale="locale"
-            label="Monthly portfolio return, percent"
-            height="100%"
-          />
-        </div>
-        <p class="muted price-note">
-          Latest price history: {{ portfolio.lastPriceDate ?? 'none' }}.
-          {{ portfolio.unpricedHoldings ?? 0 }} holdings use average cost
-          because they have no price history.
-        </p>
-      </Card>
+          <div class="summary-grid">
+            <StatCard
+              label="Return"
+              :value="percent(portfolio.return ?? 0)"
+              :tone="(portfolio.return ?? 0) < 0 ? 'down' : 'up'"
+              icon="trending-up"
+              data-performance="return"
+            />
+            <StatCard
+              label="Annualized"
+              :value="annualizedLabel"
+              :tone="
+                portfolio.annualized === null ||
+                portfolio.annualized === undefined
+                  ? 'warning'
+                  : portfolio.annualized < 0
+                    ? 'down'
+                    : 'up'
+              "
+              icon="chart-line"
+              data-performance="annualized"
+            />
+            <StatCard
+              label="Gain"
+              :value="money(portfolio.gain ?? 0, currency)"
+              :tone="(portfolio.gain ?? 0) < 0 ? 'down' : 'up'"
+              icon="arrow-up"
+              data-performance="gain"
+            />
+            <StatCard
+              label="Net flows"
+              :value="money(portfolio.netFlows ?? 0, currency)"
+              icon="arrow-left-right"
+              data-performance="netFlows"
+            />
+          </div>
+          <div
+            class="chart-frame"
+            data-report-chart="portfolio-returns"
+            role="group"
+            aria-label="Monthly portfolio returns bar chart"
+          >
+            <BarChart
+              :categories="returnCategories"
+              :series="returnSeries"
+              :locale="locale"
+              label="Monthly portfolio return, percent"
+              height="100%"
+            />
+          </div>
+          <p class="muted price-note">
+            Latest price history: {{ portfolio.lastPriceDate ?? 'none' }}.
+            {{ portfolio.unpricedHoldings ?? 0 }} holdings use average cost
+            because they have no price history.
+          </p>
+        </Card>
 
-      <Card
-        title="Budgets"
-        subtitle="Monthly plan compared with actual spending"
-      >
-        <p class="budget-summary" data-performance="budgets">
-          {{ budgetSummary }}
-        </p>
-        <div v-if="budgetItems.length > 0" class="table-scroll" data-hscroll>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Month</th>
-                <th scope="col">Budget</th>
-                <th scope="col" class="numeric">Limit</th>
-                <th scope="col" class="numeric">Spent</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="item in budgetItems" :key="item.month">
-                <tr v-if="item.budgets.length === 0">
-                  <td>{{ monthLabel(item.month) }}</td>
-                  <td colspan="3" class="muted">No budgets set</td>
-                  <td><Badge tone="neutral">No budgets</Badge></td>
+        <Card
+          title="Budgets"
+          subtitle="Monthly plan compared with actual spending"
+        >
+          <p class="budget-summary" data-performance="budgets">
+            {{ budgetSummary }}
+          </p>
+          <div v-if="budgetItems.length > 0" class="table-scroll" data-hscroll>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col">Budget</th>
+                  <th scope="col" class="numeric">Limit</th>
+                  <th scope="col" class="numeric">Spent</th>
+                  <th scope="col">Status</th>
                 </tr>
-                <tr
-                  v-for="(budget, index) in item.budgets"
-                  :key="`${item.month}-${budget.scopeName}`"
-                >
-                  <td v-if="index === 0" :rowspan="item.budgets.length">
-                    {{ monthLabel(item.month) }}
-                  </td>
-                  <td>{{ budget.scopeName }}</td>
+              </thead>
+              <tbody>
+                <template v-for="item in budgetItems" :key="item.month">
+                  <tr v-if="item.budgets.length === 0">
+                    <td>{{ monthLabel(item.month) }}</td>
+                    <td colspan="3" class="muted">No budgets set</td>
+                    <td><Badge tone="neutral">No budgets</Badge></td>
+                  </tr>
+                  <tr
+                    v-for="(budget, index) in item.budgets"
+                    :key="`${item.month}-${budget.scopeName}`"
+                  >
+                    <td v-if="index === 0" :rowspan="item.budgets.length">
+                      {{ monthLabel(item.month) }}
+                    </td>
+                    <td>{{ budget.scopeName }}</td>
+                    <td class="numeric">
+                      {{ money(budget.amountBase, currency) }}
+                    </td>
+                    <td class="numeric">
+                      {{ money(budget.spentBase, currency) }}
+                    </td>
+                    <td>
+                      <Badge :tone="budget.over ? 'warning' : 'success'">
+                        {{ budget.over ? 'Over budget' : 'On budget' }}
+                      </Badge>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted table-empty">No budgets in this period.</p>
+        </Card>
+
+        <Card
+          title="Savings rate"
+          :subtitle="`Net income over income, last ${monthsToShow} months (%)`"
+        >
+          <div class="summary-grid savings-summary">
+            <StatCard
+              label="Average savings rate"
+              :value="
+                savingsRate.average === null ||
+                savingsRate.average === undefined
+                  ? 'Not available'
+                  : percent(savingsRate.average)
+              "
+            />
+            <StatCard
+              label="Latest savings rate"
+              :value="
+                savingsRate.latest === null || savingsRate.latest === undefined
+                  ? 'Not available'
+                  : percent(savingsRate.latest)
+              "
+            />
+          </div>
+          <div
+            class="chart-frame chart-frame-line"
+            data-report-chart="savings-rate"
+            role="group"
+            aria-label="Monthly savings rate line chart"
+          >
+            <LineChart
+              :points="savingsPoints"
+              :locale="locale"
+              label="Monthly savings rate, percent"
+              height="100%"
+            />
+          </div>
+        </Card>
+
+        <Card title="Goals" subtitle="Progress compared with expected progress">
+          <div v-if="goals.length > 0" class="table-scroll" data-hscroll>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Goal</th>
+                  <th scope="col" class="numeric">Progress</th>
+                  <th scope="col" class="numeric">Expected</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Predicted</th>
+                  <th scope="col">Target</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="goal in goals" :key="goal.id">
+                  <td class="row-name">{{ goal.name }}</td>
                   <td class="numeric">
-                    {{ money(budget.amountBase, currency) }}
+                    {{ percent(goal.progress ?? 0) }}
                   </td>
                   <td class="numeric">
-                    {{ money(budget.spentBase, currency) }}
+                    {{
+                      goal.expectedProgress === null
+                        ? '-'
+                        : percent(goal.expectedProgress)
+                    }}
                   </td>
                   <td>
-                    <Badge :tone="budget.over ? 'warning' : 'success'">
-                      {{ budget.over ? 'Over budget' : 'On budget' }}
+                    <Badge :tone="goalTone(goal.status)">
+                      {{ goal.status }}
                     </Badge>
                   </td>
+                  <td>{{ goalDate(goal.predictedDate) }}</td>
+                  <td>{{ goalDate(goal.targetDate) }}</td>
                 </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-        <p v-else class="muted table-empty">No budgets in this period.</p>
-      </Card>
-
-      <Card
-        title="Savings rate"
-        :subtitle="`Net income over income, last ${monthsToShow} months (%)`"
-      >
-        <div class="summary-grid savings-summary">
-          <StatCard
-            label="Average savings rate"
-            :value="
-              savingsRate.average === null || savingsRate.average === undefined
-                ? 'Not available'
-                : percent(savingsRate.average)
-            "
-          />
-          <StatCard
-            label="Latest savings rate"
-            :value="
-              savingsRate.latest === null || savingsRate.latest === undefined
-                ? 'Not available'
-                : percent(savingsRate.latest)
-            "
-          />
-        </div>
-        <div
-          class="chart-frame chart-frame-line"
-          data-report-chart="savings-rate"
-          role="group"
-          aria-label="Monthly savings rate line chart"
-        >
-          <LineChart
-            :points="savingsPoints"
-            :locale="locale"
-            label="Monthly savings rate, percent"
-            height="100%"
-          />
-        </div>
-      </Card>
-
-      <Card title="Goals" subtitle="Progress compared with expected progress">
-        <div v-if="goals.length > 0" class="table-scroll" data-hscroll>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Goal</th>
-                <th scope="col" class="numeric">Progress</th>
-                <th scope="col" class="numeric">Expected</th>
-                <th scope="col">Status</th>
-                <th scope="col">Predicted</th>
-                <th scope="col">Target</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="goal in goals" :key="goal.id">
-                <td class="row-name">{{ goal.name }}</td>
-                <td class="numeric">
-                  {{ percent(goal.progress ?? 0) }}
-                </td>
-                <td class="numeric">
-                  {{
-                    goal.expectedProgress === null
-                      ? '-'
-                      : percent(goal.expectedProgress)
-                  }}
-                </td>
-                <td>
-                  <Badge :tone="goalTone(goal.status)">
-                    {{ goal.status }}
-                  </Badge>
-                </td>
-                <td>{{ goalDate(goal.predictedDate) }}</td>
-                <td>{{ goalDate(goal.targetDate) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p v-else class="muted table-empty">No active goals.</p>
-      </Card>
-    </div>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted table-empty">No active goals.</p>
+        </Card>
+      </div>
+    </template>
   </section>
 </template>
 

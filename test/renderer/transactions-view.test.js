@@ -806,6 +806,23 @@ describe('TransactionsView', () => {
     wrapper.unmount();
   });
 
+  it('keeps the previous list when refreshing the same query fails', async () => {
+    api.transactions.list.mockResolvedValueOnce({
+      items: [makeItem()],
+      total: 1,
+    });
+    const { wrapper, router } = await mountAt('/transactions');
+    api.transactions.list.mockRejectedValueOnce(new Error('private details'));
+    await router.push('/transactions/new');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Corner Market');
+    expect(wrapper.get('[data-resource-error]').text()).toContain(
+      'Could not refresh transactions',
+    );
+    expect(wrapper.text()).not.toContain('private details');
+    wrapper.unmount();
+  });
+
   it('prefills the destination account and amount from the route', async () => {
     const { wrapper } = await mountAt(
       `/transactions/new?kind=transfer&toAccountId=${USD_CARD.id}&toAmount=60000`,

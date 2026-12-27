@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api/index.js';
 import { useAppStore } from '../stores/app.js';
@@ -19,6 +19,7 @@ import Badge from '../components/ui/Badge.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
+import ResourceNotice from '../components/ui/ResourceNotice.vue';
 import Icon from '../components/ui/Icon.vue';
 import Modal from '../components/ui/Modal.vue';
 import SelectInput from '../components/ui/SelectInput.vue';
@@ -227,14 +228,6 @@ const dividendTarget = computed(() => {
 const loadError = computed(
   () => portfolioError.value ?? historyError.value ?? activityError.value,
 );
-
-watch([portfolioError, historyError, activityError], (errors) => {
-  for (const error of errors) {
-    if (error) {
-      toast.error(error.message);
-    }
-  }
-});
 
 /**
  * Reloads the portfolio, history and activity ledger after a mutation.
@@ -625,259 +618,267 @@ async function exportInvestments() {
       </ul>
     </div>
 
-    <div v-if="loadError" class="list-error" role="alert">
-      <Icon name="circle-alert" :size="16" />
-      <span>{{ loadError.message }}</span>
-      <Button variant="ghost" size="sm" @click="reloadInvestments">
-        Retry
-      </Button>
-    </div>
+    <ResourceNotice
+      subject="investments"
+      :loading="loading"
+      :error="loadError"
+      :has-data="!!portfolioData"
+      @retry="reloadInvestments"
+    />
 
-    <EmptyState
-      v-else-if="!loading && investmentAccounts.length === 0"
-      icon="wallet"
-      title="No brokerage account yet"
-      description="Add an investment account before recording holdings or activity."
-    >
-      <template #action>
-        <Button variant="primary" @click="router.push('/accounts')">
-          Go to accounts
-        </Button>
-      </template>
-    </EmptyState>
+    <template v-if="portfolioData">
+      <EmptyState
+        v-if="investmentAccounts.length === 0"
+        icon="wallet"
+        title="No brokerage account yet"
+        description="Add an investment account before recording holdings or activity."
+      >
+        <template #action>
+          <Button variant="primary" @click="router.push('/accounts')">
+            Go to accounts
+          </Button>
+        </template>
+      </EmptyState>
 
-    <EmptyState
-      v-else-if="!loading && holdings.length === 0"
-      icon="trending-up"
-      title="No holdings yet"
-      description="Add your first holding to start tracking your portfolio."
-    >
-      <template #action>
-        <Button variant="primary" @click="openActivity('new')">
-          <Icon name="plus" :size="16" />
-          Add first holding
-        </Button>
-      </template>
-    </EmptyState>
+      <EmptyState
+        v-else-if="holdings.length === 0"
+        icon="trending-up"
+        title="No holdings yet"
+        description="Add your first holding to start tracking your portfolio."
+      >
+        <template #action>
+          <Button variant="primary" @click="openActivity('new')">
+            <Icon name="plus" :size="16" />
+            Add first holding
+          </Button>
+        </template>
+      </EmptyState>
 
-    <template v-else>
-      <div class="investments-grid">
-        <Card title="Holdings" class="holdings-card">
-          <HoldingTable
-            :holdings="holdings"
-            @price-edit="openPrice"
-            @edit="openEdit"
-            @remove="removeHolding"
-          />
-        </Card>
+      <template v-else>
+        <div class="investments-grid">
+          <Card title="Holdings" class="holdings-card">
+            <HoldingTable
+              :holdings="holdings"
+              @price-edit="openPrice"
+              @edit="openEdit"
+              @remove="removeHolding"
+            />
+          </Card>
+
+          <div class="investment-chart-scroll" data-hscroll>
+            <AllocationDonut
+              :allocation="portfolioData?.allocation ?? {}"
+              :currency="baseCurrency"
+            />
+          </div>
+          <Card title="Upcoming maturities" data-maturities>
+            <ul v-if="maturities.length" class="detail-list">
+              <li v-for="item in maturities" :key="item.holdingId ?? item.id">
+                <strong>{{ item.symbol ?? item.name }}</strong>
+                <span>{{ formatDate(item.date ?? item.maturityDate) }}</span>
+                <span>{{ item.daysRemaining }} days remaining</span>
+              </li>
+            </ul>
+            <p v-else class="muted">No upcoming maturities.</p>
+          </Card>
+          <Card
+            title="Returns"
+            :subtitle="
+              returns.period ??
+              returns.timeWeighted?.period ??
+              'Period unavailable'
+            "
+            data-returns
+          >
+            <p v-if="returns.error" role="alert">{{ returns.error }}</p>
+            <template v-else>
+              <p v-if="returns.boundary">{{ returns.boundary }}</p>
+              <p v-else class="muted">Return boundary unavailable.</p>
+              <p>Economic gain: {{ amountMinor(returns.economicGainMinor) }}</p>
+              <p>
+                Net external flows:
+                {{ amountMinor(returns.netExternalFlowsMinor) }}
+              </p>
+              <p>
+                Time-weighted return:
+                <strong v-if="returnValue(returns.timeWeighted)"
+                  >{{ returnValue(returns.timeWeighted) }} ({{
+                    returns.timeWeighted.period ??
+                    returns.period ??
+                    'period unavailable'
+                  }})</strong
+                >
+                <span v-else>{{
+                  returns.timeWeighted?.reason ?? 'Unavailable'
+                }}</span>
+              </p>
+              <p>
+                Money-weighted return:
+                <strong v-if="returnValue(returns.moneyWeighted)"
+                  >{{ returnValue(returns.moneyWeighted) }} ({{
+                    returns.moneyWeighted.period ??
+                    returns.period ??
+                    'period unavailable'
+                  }})</strong
+                >
+                <span v-else>{{
+                  returns.moneyWeighted?.reason ?? 'Unavailable'
+                }}</span>
+              </p>
+            </template>
+          </Card>
+          <Card title="FX effects" data-fx-effects>
+            <p v-if="portfolioData?.fxEffectsError" role="alert">
+              {{ portfolioData.fxEffectsError }}
+            </p>
+            <ul v-else-if="fxEffects.length" class="detail-list">
+              <li v-for="effect in fxEffects" :key="effect.currency">
+                <strong>{{ effect.currency }}</strong>
+                <template v-if="effect.effect?.available">
+                  <span
+                    >Native:
+                    {{
+                      amountMinor(effect.nativeValueMinor, effect.currency)
+                    }}</span
+                  >
+                  <span
+                    >Base:
+                    {{ amountMinor(effect.baseValueMinor, baseCurrency) }}</span
+                  >
+                  <span
+                    >Rate: {{ effect.rate }} ({{
+                      effect.observationDate ?? 'source date unavailable'
+                    }})</span
+                  >
+                  <span
+                    >Asset local gain:
+                    {{
+                      amountMinor(
+                        effect.effect.assetLocalGainMinor,
+                        baseCurrency,
+                      )
+                    }}</span
+                  >
+                  <span
+                    >FX effect:
+                    {{
+                      amountMinor(effect.effect.fxImpactMinor, baseCurrency)
+                    }}</span
+                  >
+                  <span
+                    >Cross term:
+                    {{
+                      amountMinor(effect.effect.crossTermMinor, baseCurrency)
+                    }}</span
+                  >
+                </template>
+                <template v-else>
+                  <span
+                    >Current-rate translation:
+                    {{ amountMinor(effect.baseValueMinor, baseCurrency) }}</span
+                  >
+                  <span>{{
+                    effect.effect?.reason ?? 'Decomposition unavailable'
+                  }}</span>
+                </template>
+              </li>
+            </ul>
+            <p v-else class="muted">No FX effects to report.</p>
+          </Card>
+          <Card v-if="allocationBreakdown.length" title="Allocation breakdown">
+            <ul class="detail-list">
+              <li
+                v-for="entry in allocationBreakdown"
+                :key="entry.productType ?? entry.currency"
+              >
+                <strong>{{ entry.productType ?? entry.currency }}</strong>
+                <span>{{ entry.currency ?? baseCurrency }}</span>
+                <span>{{
+                  amountMinor(
+                    entry.valueMinor ?? entry.value,
+                    entry.currency ?? baseCurrency,
+                  )
+                }}</span>
+              </li>
+            </ul>
+          </Card>
+        </div>
 
         <div class="investment-chart-scroll" data-hscroll>
-          <AllocationDonut
-            :allocation="portfolioData?.allocation ?? {}"
+          <PortfolioHistory
+            :items="historyItems"
             :currency="baseCurrency"
+            :locale="locale"
           />
         </div>
-        <Card title="Upcoming maturities" data-maturities>
-          <ul v-if="maturities.length" class="detail-list">
-            <li v-for="item in maturities" :key="item.holdingId ?? item.id">
-              <strong>{{ item.symbol ?? item.name }}</strong>
-              <span>{{ formatDate(item.date ?? item.maturityDate) }}</span>
-              <span>{{ item.daysRemaining }} days remaining</span>
-            </li>
-          </ul>
-          <p v-else class="muted">No upcoming maturities.</p>
-        </Card>
-        <Card
-          title="Returns"
-          :subtitle="
-            returns.period ??
-            returns.timeWeighted?.period ??
-            'Period unavailable'
-          "
-          data-returns
-        >
-          <p v-if="returns.error" role="alert">{{ returns.error }}</p>
-          <template v-else>
-            <p v-if="returns.boundary">{{ returns.boundary }}</p>
-            <p v-else class="muted">Return boundary unavailable.</p>
-            <p>Economic gain: {{ amountMinor(returns.economicGainMinor) }}</p>
-            <p>
-              Net external flows:
-              {{ amountMinor(returns.netExternalFlowsMinor) }}
-            </p>
-            <p>
-              Time-weighted return:
-              <strong v-if="returnValue(returns.timeWeighted)"
-                >{{ returnValue(returns.timeWeighted) }} ({{
-                  returns.timeWeighted.period ??
-                  returns.period ??
-                  'period unavailable'
-                }})</strong
-              >
-              <span v-else>{{
-                returns.timeWeighted?.reason ?? 'Unavailable'
-              }}</span>
-            </p>
-            <p>
-              Money-weighted return:
-              <strong v-if="returnValue(returns.moneyWeighted)"
-                >{{ returnValue(returns.moneyWeighted) }} ({{
-                  returns.moneyWeighted.period ??
-                  returns.period ??
-                  'period unavailable'
-                }})</strong
-              >
-              <span v-else>{{
-                returns.moneyWeighted?.reason ?? 'Unavailable'
-              }}</span>
-            </p>
-          </template>
-        </Card>
-        <Card title="FX effects" data-fx-effects>
-          <p v-if="portfolioData?.fxEffectsError" role="alert">
-            {{ portfolioData.fxEffectsError }}
-          </p>
-          <ul v-else-if="fxEffects.length" class="detail-list">
-            <li v-for="effect in fxEffects" :key="effect.currency">
-              <strong>{{ effect.currency }}</strong>
-              <template v-if="effect.effect?.available">
-                <span
-                  >Native:
-                  {{
-                    amountMinor(effect.nativeValueMinor, effect.currency)
-                  }}</span
-                >
-                <span
-                  >Base:
-                  {{ amountMinor(effect.baseValueMinor, baseCurrency) }}</span
-                >
-                <span
-                  >Rate: {{ effect.rate }} ({{
-                    effect.observationDate ?? 'source date unavailable'
-                  }})</span
-                >
-                <span
-                  >Asset local gain:
-                  {{
-                    amountMinor(effect.effect.assetLocalGainMinor, baseCurrency)
-                  }}</span
-                >
-                <span
-                  >FX effect:
-                  {{
-                    amountMinor(effect.effect.fxImpactMinor, baseCurrency)
-                  }}</span
-                >
-                <span
-                  >Cross term:
-                  {{
-                    amountMinor(effect.effect.crossTermMinor, baseCurrency)
-                  }}</span
-                >
-              </template>
-              <template v-else>
-                <span
-                  >Current-rate translation:
-                  {{ amountMinor(effect.baseValueMinor, baseCurrency) }}</span
-                >
-                <span>{{
-                  effect.effect?.reason ?? 'Decomposition unavailable'
-                }}</span>
-              </template>
-            </li>
-          </ul>
-          <p v-else class="muted">No FX effects to report.</p>
-        </Card>
-        <Card v-if="allocationBreakdown.length" title="Allocation breakdown">
-          <ul class="detail-list">
-            <li
-              v-for="entry in allocationBreakdown"
-              :key="entry.productType ?? entry.currency"
-            >
-              <strong>{{ entry.productType ?? entry.currency }}</strong>
-              <span>{{ entry.currency ?? baseCurrency }}</span>
-              <span>{{
-                amountMinor(
-                  entry.valueMinor ?? entry.value,
-                  entry.currency ?? baseCurrency,
-                )
-              }}</span>
-            </li>
-          </ul>
-        </Card>
-      </div>
 
-      <div class="investment-chart-scroll" data-hscroll>
-        <PortfolioHistory
-          :items="historyItems"
-          :currency="baseCurrency"
-          :locale="locale"
-        />
-      </div>
-
-      <Card title="Activity ledger" subtitle="The 50 newest activities">
-        <div
-          v-if="activityItems.length > 0"
-          class="activity-table-wrap"
-          data-hscroll
-        >
-          <table class="activity-table">
-            <thead>
-              <tr>
-                <th scope="col">Date</th>
-                <th scope="col">Holding</th>
-                <th scope="col">Side</th>
-                <th scope="col" class="numeric">Quantity</th>
-                <th scope="col" class="numeric">Price</th>
-                <th scope="col" class="numeric">Fee</th>
-                <th scope="col" class="numeric">Amount</th>
-                <th scope="col" class="numeric">Realized gain</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="activity in activityItems"
-                :key="activity.id"
-                :data-activity-id="activity.id"
-              >
-                <td class="activity-date">{{ formatDate(activity.date) }}</td>
-                <td>
-                  <span class="activity-symbol">
-                    {{ activity.holdingSymbol ?? 'Unknown' }}
-                  </span>
-                  <span v-if="activity.holdingName" class="activity-name muted">
-                    {{ activity.holdingName }}
-                  </span>
-                </td>
-                <td>
-                  <Badge :tone="activity.type === 'buy' ? 'info' : 'warning'">
-                    {{ activity.type === 'buy' ? 'Buy' : 'Sell' }}
-                  </Badge>
-                </td>
-                <td class="numeric">{{ activity.quantity }}</td>
-                <td class="numeric">
-                  {{ money(activity.price, activity.currency) }}
-                </td>
-                <td class="numeric">
-                  {{ money(activity.fee, activity.currency) }}
-                </td>
-                <td class="numeric">
-                  {{ money(activity.amount, activity.currency) }}
-                </td>
-                <td class="numeric">
-                  {{
-                    activity.realizedGain === null ||
-                    activity.realizedGain === undefined
-                      ? 'n/a'
-                      : signed(activity.realizedGain, activity.currency)
-                  }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p v-else class="muted activity-empty">No activity yet.</p>
-      </Card>
+        <Card title="Activity ledger" subtitle="The 50 newest activities">
+          <div
+            v-if="activityItems.length > 0"
+            class="activity-table-wrap"
+            data-hscroll
+          >
+            <table class="activity-table">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Holding</th>
+                  <th scope="col">Side</th>
+                  <th scope="col" class="numeric">Quantity</th>
+                  <th scope="col" class="numeric">Price</th>
+                  <th scope="col" class="numeric">Fee</th>
+                  <th scope="col" class="numeric">Amount</th>
+                  <th scope="col" class="numeric">Realized gain</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="activity in activityItems"
+                  :key="activity.id"
+                  :data-activity-id="activity.id"
+                >
+                  <td class="activity-date">{{ formatDate(activity.date) }}</td>
+                  <td>
+                    <span class="activity-symbol">
+                      {{ activity.holdingSymbol ?? 'Unknown' }}
+                    </span>
+                    <span
+                      v-if="activity.holdingName"
+                      class="activity-name muted"
+                    >
+                      {{ activity.holdingName }}
+                    </span>
+                  </td>
+                  <td>
+                    <Badge :tone="activity.type === 'buy' ? 'info' : 'warning'">
+                      {{ activity.type === 'buy' ? 'Buy' : 'Sell' }}
+                    </Badge>
+                  </td>
+                  <td class="numeric">{{ activity.quantity }}</td>
+                  <td class="numeric">
+                    {{ money(activity.price, activity.currency) }}
+                  </td>
+                  <td class="numeric">
+                    {{ money(activity.fee, activity.currency) }}
+                  </td>
+                  <td class="numeric">
+                    {{ money(activity.amount, activity.currency) }}
+                  </td>
+                  <td class="numeric">
+                    {{
+                      activity.realizedGain === null ||
+                      activity.realizedGain === undefined
+                        ? 'n/a'
+                        : signed(activity.realizedGain, activity.currency)
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted activity-empty">No activity yet.</p>
+        </Card>
+      </template>
     </template>
 
     <PriceModal
