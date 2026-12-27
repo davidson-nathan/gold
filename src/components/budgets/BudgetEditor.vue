@@ -189,8 +189,8 @@ async function submit() {
   errors.value = {};
   formError.value = '';
 
-  if (amount.value === null || amount.value === undefined || amount.value < 1) {
-    errors.value.amount = 'Enter an amount greater than zero.';
+  if (amount.value === null || amount.value === undefined || amount.value < 0) {
+    errors.value.amount = 'Enter an amount of zero or more.';
   }
   if (scopeType.value !== 'total' && !scopeId.value) {
     errors.value.scope = `Choose a ${

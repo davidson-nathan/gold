@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import ForecastTab from '../components/reports/ForecastTab.vue';
 import HealthTab from '../components/reports/HealthTab.vue';
 import IncomeTab from '../components/reports/IncomeTab.vue';
+import MonthlyReviewTab from '../components/reports/MonthlyReviewTab.vue';
 import NetWorthTab from '../components/reports/NetWorthTab.vue';
 import OverviewTab from '../components/reports/OverviewTab.vue';
 import PerformanceTab from '../components/reports/PerformanceTab.vue';
@@ -17,6 +18,7 @@ import Tabs from '../components/ui/Tabs.vue';
  * `tab` route query.
  */
 const TABS = Object.freeze([
+  { id: 'monthly-review', label: 'Monthly review', icon: 'calendar' },
   { id: 'overview', label: 'Overview', icon: 'chart-column' },
   { id: 'spending', label: 'Spending', icon: 'chart-pie' },
   { id: 'income', label: 'Income', icon: 'briefcase' },
@@ -96,7 +98,8 @@ async function exportPdf() {
       @update:model-value="setTab"
     />
 
-    <OverviewTab v-if="tab === 'overview'" />
+    <MonthlyReviewTab v-if="tab === 'monthly-review'" />
+    <OverviewTab v-else-if="tab === 'overview'" />
     <SpendingTab v-else-if="tab === 'spending'" />
     <IncomeTab v-else-if="tab === 'income'" />
     <NetWorthTab v-else-if="tab === 'net-worth'" />

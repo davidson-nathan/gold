@@ -287,6 +287,7 @@ function parseFilters(query) {
     ids: queryString(query.ids)?.split(',').slice(0, 200),
     accountId: queryString(query.accountId),
     categoryId: queryString(query.categoryId),
+    group: queryString(query.group),
     kind: queryString(query.kind),
     status: queryString(query.status),
     paymentMethod,
@@ -311,12 +312,23 @@ function matchesFilters(transaction, filters, context, data) {
   }
   if (
     filters.categoryId &&
-    !categoryParts(transaction).some(
-      (part) => part.categoryId === filters.categoryId,
+    !categoryParts(transaction).some((part) =>
+      filters.categoryId === 'uncategorized'
+        ? part.categoryId == null
+        : part.categoryId === filters.categoryId,
     )
   ) {
     return false;
   }
+  if (
+    filters.group &&
+    !categoryParts(transaction).some(
+      (part) =>
+        (context.categories.get(part.categoryId)?.group ?? 'Uncategorized') ===
+        filters.group,
+    )
+  )
+    return false;
   if (filters.kind && transaction.kind !== filters.kind) {
     return false;
   }

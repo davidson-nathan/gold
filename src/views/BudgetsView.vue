@@ -416,6 +416,10 @@ onMounted(async () => {
         <p class="muted">{{ monthTitle }}</p>
       </div>
       <div class="view-actions">
+        <RouterLink
+          :to="{ path: '/reports', query: { tab: 'monthly-review', month } }"
+          >Monthly review</RouterLink
+        >
         <Button variant="secondary" @click="exportCsv">
           <Icon name="download" :size="16" />
           Export CSV

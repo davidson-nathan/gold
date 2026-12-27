@@ -543,6 +543,8 @@ function createBuilder(today, seed) {
       recurring,
       recurringDismissals: [],
       budgets,
+      budgetCarryovers: [],
+      monthlyReviews: [],
       cardReductionPlans: [],
       creditInstallments: [],
       debtGoals: [],

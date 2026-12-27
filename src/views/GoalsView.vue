@@ -217,6 +217,9 @@ onMounted(async () => {
       <div>
         <h2>Goals</h2>
         <p class="muted">Savings, debt payoff, and your monthly plan</p>
+        <RouterLink :to="{ path: '/reports', query: { tab: 'monthly-review' } }"
+          >Monthly review</RouterLink
+        >
       </div>
     </header>
 

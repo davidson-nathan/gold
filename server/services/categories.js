@@ -17,6 +17,7 @@ const REFERENCE_COLLECTIONS = Object.freeze([
   'recurring',
   'categoryRules',
   'creditInstallments',
+  'budgetCarryovers',
 ]);
 const REFERENCE_LABELS = Object.freeze({
   transactions: 'transaction',
@@ -24,6 +25,7 @@ const REFERENCE_LABELS = Object.freeze({
   recurring: 'recurring rule',
   categoryRules: 'category rule',
   creditInstallments: 'installment agreement',
+  budgetCarryovers: 'carryover policy',
 });
 
 function rulesFor(fields, required) {
@@ -78,6 +80,17 @@ function assignedReferences(store, categoryId) {
       (budget) =>
         budget.scopeType === 'category' && budget.scopeId === categoryId,
     ),
+    ...(countWhere(
+      store.budgetCarryovers,
+      (policy) => policy.categoryId === categoryId,
+    )
+      ? {
+          budgetCarryovers: countWhere(
+            store.budgetCarryovers,
+            (policy) => policy.categoryId === categoryId,
+          ),
+        }
+      : {}),
     recurring: countWhere(store.recurring, assigned),
     categoryRules: countWhere(store.categoryRules, assigned),
     ...(countWhere(store.creditInstallments, assigned)

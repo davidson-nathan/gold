@@ -382,6 +382,22 @@ export const api = {
   },
 
   reports: {
+    monthlyReview: (month) => read('/api/reports/monthly-review', { month }),
+    saveReviewNote: (month, note) =>
+      update(`/api/reports/monthly-review/${segment(month)}/note`, { note }),
+    reviewMonth: (month, body) =>
+      post(`/api/reports/monthly-review/${segment(month)}/review`, body),
+    reopenMonth: (month) =>
+      post(`/api/reports/monthly-review/${segment(month)}/reopen`),
+    setCarryover: (month, id, body) =>
+      update(
+        `/api/reports/monthly-review/${segment(month)}/carryover/${segment(id)}`,
+        body,
+      ),
+    removeCarryover: (month, id) =>
+      remove(
+        `/api/reports/monthly-review/${segment(month)}/carryover/${segment(id)}`,
+      ),
     cashFlow: (months) => read('/api/reports/cash-flow', { months }),
     spending: (query) => read('/api/reports/spending', query),
     spendingTrend: (query) => read('/api/reports/spending/trend', query),

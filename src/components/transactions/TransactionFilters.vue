@@ -74,12 +74,15 @@ const accountEntries = computed(() =>
  */
 const categoryEntries = computed(() => {
   const selected = props.filters.categoryId;
-  return props.categories
+  const entries = props.categories
     .filter((category) => !category.archived || category.id === selected)
     .map((category) => ({
       id: category.id,
       label: `${category.name} (${category.kind})`,
     }));
+  return selected === 'uncategorized'
+    ? [{ id: 'uncategorized', label: 'Uncategorized' }, ...entries]
+    : entries;
 });
 
 const preset = computed(() => props.filters.preset || 'all');
@@ -165,6 +168,15 @@ function changeMax(minor) {
         />
       </div>
 
+      <div v-if="filters.group" class="filter">
+        <SelectInput
+          :model-value="filters.group"
+          :entries="[{ id: filters.group, label: filters.group }]"
+          label="Group"
+          placeholder="All groups"
+          @update:model-value="change('group', $event)"
+        />
+      </div>
       <div class="filter">
         <SelectInput
           :model-value="filters.kind || ''"

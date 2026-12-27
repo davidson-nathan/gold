@@ -598,6 +598,9 @@ function removeBatches(draft, batches) {
       ) ||
       (draft.categoryRules ?? []).some(
         (item) => item.categoryId === category.id,
+      ) ||
+      (draft.budgetCarryovers ?? []).some(
+        (policy) => policy.categoryId === category.id,
       );
     if (referenced) {
       keptCategories += 1;

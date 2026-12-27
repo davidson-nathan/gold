@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import api from '../api/index.js';
 import { useAppStore } from '../stores/app.js';
 import { useReferenceStore } from '../stores/reference.js';
@@ -20,6 +20,7 @@ const DEFAULT_PERIODS = 3;
 const app = useAppStore();
 const reference = useReferenceStore();
 const router = useRouter();
+const route = useRoute();
 const { toast } = useToast();
 
 const ready = ref(false);
@@ -96,7 +97,10 @@ async function loadCards() {
     const response = await api.credit.cards();
     cards.value = Array.isArray(response?.items) ? response.items : [];
     if (!cards.value.some((card) => card.id === selectedCardId.value)) {
-      selectedCardId.value = cards.value[0]?.id ?? '';
+      selectedCardId.value =
+        cards.value.find((card) => card.id === route.query.card)?.id ??
+        cards.value[0]?.id ??
+        '';
     }
   } catch (cause) {
     error.value = cause;

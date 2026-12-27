@@ -464,9 +464,15 @@ describe('budgets API', () => {
     });
   });
 
-  it('rejects a non-positive or fractional amount', async () => {
+  it('accepts zero and rejects negative or fractional amounts', async () => {
     await withServer(baseStore(), async (server) => {
-      for (const amount of [0, -100, 10.5]) {
+      const zero = await server.api(`/api/budgets/${JUNE}`, {
+        method: 'PUT',
+        body: { items: [{ scopeType: 'total', amount: 0 }] },
+      });
+      assert.equal(zero.status, 200);
+      assert.equal(zero.body.items[0].progress, 0);
+      for (const amount of [-100, 10.5]) {
         const response = await server.api(`/api/budgets/${JUNE}`, {
           method: 'PUT',
           body: { items: [{ scopeType: 'total', amount }] },

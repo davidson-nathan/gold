@@ -36,7 +36,7 @@ import {
 } from '../../server/services/transactions.js';
 import { calendar } from '../../server/services/recurring.js';
 import { createEmptyStore } from '../../server/store/empty-store.js';
-import { migrateStore, STORE_VERSION } from '../../server/store/migrations.js';
+import { migrateStore } from '../../server/store/migrations.js';
 import { validateStore } from '../../server/store/schema.js';
 import { exportData, importData } from '../../server/services/data.js';
 
@@ -328,7 +328,7 @@ describe('credit installment agreements', () => {
     );
     const old = structuredClone(store.data);
     delete old.creditInstallments;
-    const migrated = migrateStore(old, STORE_VERSION - 1);
+    const migrated = migrateStore(old, 6);
     assert.deepEqual(migrated.creditInstallments, []);
     assert.equal(old.creditInstallments, undefined);
   });

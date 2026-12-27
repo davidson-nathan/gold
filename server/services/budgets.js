@@ -12,7 +12,13 @@ const ITEM_SCHEMA = Object.freeze({
     enum: ['category', 'group', 'total'],
   },
   scopeId: { type: 'string', maxLength: 60, nullable: true },
-  amount: { type: 'number', required: true, int: true, min: 1 },
+  amount: {
+    type: 'number',
+    required: true,
+    int: true,
+    min: 0,
+    check: (value) => !Number.isInteger(value) || Number.isSafeInteger(value),
+  },
   currency: { type: 'currency' },
 });
 

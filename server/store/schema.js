@@ -1,7 +1,12 @@
 import { AppError } from '../errors.js';
 import { mulRound, validateFxRates } from '../domain/money.js';
 import { DEMO_PROFILE_IDS } from './demo-profiles.js';
-import { isValidUuid, rules, validate } from '../validation.js';
+import {
+  isValidCurrency,
+  isValidUuid,
+  rules,
+  validate,
+} from '../validation.js';
 import { holdingPriceKey } from '../domain/investments.js';
 import {
   quantityUnits,
@@ -44,6 +49,8 @@ export const STORE_COLLECTIONS = Object.freeze([
   'recurring',
   'recurringDismissals',
   'budgets',
+  'budgetCarryovers',
+  'monthlyReviews',
   'categoryRules',
   'goals',
   'contributions',
@@ -70,6 +77,8 @@ const ARRAY_COLLECTIONS = Object.freeze([
   'recurring',
   'recurringDismissals',
   'budgets',
+  'budgetCarryovers',
+  'monthlyReviews',
   'categoryRules',
   'goals',
   'contributions',
@@ -523,7 +532,7 @@ export const BUDGET_SCHEMA = {
     enum: ['category', 'group', 'total'],
   },
   scopeId: { type: 'string', maxLength: 60, nullable: true },
-  amount: rules.money({ min: 1 }),
+  amount: rules.money({ min: 0, check: Number.isSafeInteger }),
   currency: rules.currency(),
   createdAt: timestampRule(),
   updatedAt: timestampRule(),
@@ -1486,7 +1495,72 @@ export function validateSampleBatch(value) {
   return validate(value, SAMPLE_BATCH_SCHEMA);
 }
 
+export const CARRYOVER_SCHEMA = {
+  id: rules.uuid(),
+  categoryId: rules.uuid(),
+  startMonth: rules.month(),
+  mode: { type: 'string', required: true, enum: ['surplus', 'signed'] },
+  currency: rules.currency(),
+};
+
+export const REVIEW_SCHEMA = {
+  id: rules.uuid(),
+  month: rules.month(),
+  state: {
+    type: 'string',
+    required: true,
+    enum: ['draft', 'reviewed', 'reopened'],
+  },
+  note: { type: 'string', default: '', maxLength: 10000 },
+  reviewedAt: {
+    type: 'string',
+    nullable: true,
+    check: (v) => isTimestamp(v) || 'Expected a UTC timestamp.',
+  },
+  reopenedAt: {
+    type: 'string',
+    nullable: true,
+    check: (v) => isTimestamp(v) || 'Expected a UTC timestamp.',
+  },
+  fingerprint: {
+    type: 'string',
+    nullable: true,
+    check: (v) => /^[0-9a-f]{64}$/.test(v) || 'Expected a SHA-256 fingerprint.',
+  },
+  assumptions: {
+    type: 'object',
+    nullable: true,
+    check: (v) =>
+      (isValidCurrency(v.currency) &&
+        Array.isArray(v.budgets) &&
+        Array.isArray(v.rates)) ||
+      'Expected review assumptions.',
+  },
+  createdAt: timestampRule(),
+  updatedAt: timestampRule(),
+};
+
 const ENTITY_VALIDATORS = {
+  budgetCarryovers: (value) => validate(value, CARRYOVER_SCHEMA),
+  monthlyReviews: (value) => {
+    const review = validate(value, REVIEW_SCHEMA);
+    if (
+      review.state !== 'draft' &&
+      (!review.reviewedAt || !review.fingerprint || !review.assumptions)
+    ) {
+      throw entityError(
+        'state',
+        'A reviewed or reopened month requires its original review assumptions and fingerprint.',
+      );
+    }
+    if (review.state === 'reopened' && !review.reopenedAt) {
+      throw entityError(
+        'reopenedAt',
+        'A reopened review requires a timestamp.',
+      );
+    }
+    return review;
+  },
   recurringDismissals: (value) =>
     validate(value, {
       id: rules.uuid(),
@@ -1928,6 +2002,21 @@ function checkReferences(store, details) {
     categoryRuleKeys.add(key);
   });
 
+  const carryCategories = new Set();
+  store.budgetCarryovers.forEach((policy, index) => {
+    const category = categories.get(policy.categoryId);
+    if (
+      !category ||
+      category.kind !== 'expense' ||
+      carryCategories.has(policy.categoryId)
+    ) {
+      details.push({
+        field: `budgetCarryovers[${index}].categoryId`,
+        message: 'Select a unique expense category.',
+      });
+    }
+    carryCategories.add(policy.categoryId);
+  });
   const budgetKeys = new Set();
   store.budgets.forEach((budget, index) => {
     const path = `budgets[${index}]`;
