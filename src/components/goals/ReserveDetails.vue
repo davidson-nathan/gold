@@ -9,6 +9,7 @@ import Button from '../ui/Button.vue';
 import DateInput from '../ui/DateInput.vue';
 import Modal from '../ui/Modal.vue';
 import SelectInput from '../ui/SelectInput.vue';
+import SearchableSelect from '../ui/SearchableSelect.vue';
 import TextInput from '../ui/TextInput.vue';
 
 const props = defineProps({
@@ -305,11 +306,12 @@ async function skip() {
                 placeholder="Choose account"
                 :entries="accounts.map((a) => ({ id: a.id, label: a.name }))"
               />
-              <SelectInput
+              <SearchableSelect
                 v-model="form.categoryId"
                 label="Category"
                 placeholder="Uncategorized"
-                :entries="categories"
+                :entries="categories.map((c) => ({ id: c.id, label: c.name }))"
+                clearable
               />
               <AmountInput
                 v-model="form.expenseAmount"

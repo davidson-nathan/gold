@@ -147,7 +147,7 @@ onMounted(reload);
         description="Portfolio activity, budgets, income or goals will appear here."
       />
 
-      <div v-else-if="data" class="performance-grid">
+      <div v-else-if="data" class="performance-grid aligned-panels">
         <Card
           title="Portfolio performance"
           :subtitle="`Monthly returns, last ${monthsToShow} months`"
@@ -397,7 +397,6 @@ onMounted(reload);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: var(--space-4);
-  align-items: start;
 }
 
 .performance-grid > * {

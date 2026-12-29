@@ -10,6 +10,7 @@ import DateInput from '../ui/DateInput.vue';
 import Modal from '../ui/Modal.vue';
 import MonthInput from '../ui/MonthInput.vue';
 import SelectInput from '../ui/SelectInput.vue';
+import SearchableSelect from '../ui/SearchableSelect.vue';
 import TextInput from '../ui/TextInput.vue';
 
 const props = defineProps({
@@ -460,10 +461,10 @@ onMounted(load);
           label="Credit card"
           :entries="cardEntries"
         />
-        <SelectInput
+        <SearchableSelect
           v-model="form.categoryId"
           label="Expense category"
-          placeholder="Choose category"
+          placeholder="Search or choose a category"
           :entries="categoryEntries"
         />
         <TextInput v-model="form.payee" label="Payee" />

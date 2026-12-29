@@ -348,6 +348,13 @@ onMounted(async () => {
         <p class="muted">{{ monthTitle }}</p>
       </div>
       <div class="view-actions">
+        <RouterLink
+          class="record-link"
+          :to="{ path: '/transactions/new', query: { kind: 'income' } }"
+        >
+          <Icon name="plus" :size="16" />
+          Record income
+        </RouterLink>
         <Button variant="primary" @click="openCreate">
           <Icon name="plus" :size="16" />
           New income rule
@@ -485,6 +492,24 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+}
+
+.record-link {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-4);
+  color: var(--text);
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+}
+
+.record-link:hover {
+  background: var(--surface-2);
+  text-decoration: none;
 }
 
 .month-stepper {

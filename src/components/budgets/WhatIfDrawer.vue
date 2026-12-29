@@ -8,6 +8,7 @@ import Button from '../ui/Button.vue';
 import DateInput from '../ui/DateInput.vue';
 import Drawer from '../ui/Drawer.vue';
 import SelectInput from '../ui/SelectInput.vue';
+import SearchableSelect from '../ui/SearchableSelect.vue';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -108,7 +109,7 @@ async function submit() {
         placeholder="Choose an account"
         :disabled="submitting"
       />
-      <SelectInput
+      <SearchableSelect
         v-model="categoryId"
         :entries="categories"
         label="Expense category"

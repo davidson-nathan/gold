@@ -708,10 +708,10 @@ describe('category pickers', () => {
 
     const fresh = mount(TransactionDrawer, { props });
     await flushPromises();
-    expect(optionLabels(fresh, 'Category')).toEqual([
-      'Choose a category',
-      'Groceries',
-    ]);
+    await selectByLabel(fresh, 'Category').trigger('focus');
+    expect(
+      fresh.findAll('[role=option]').map((option) => option.text()),
+    ).toEqual(['Groceries']);
 
     const editing = mount(TransactionDrawer, {
       props: {
@@ -724,12 +724,11 @@ describe('category pickers', () => {
       },
     });
     await flushPromises();
-    expect(optionLabels(editing, 'Category')).toEqual([
-      'Choose a category',
-      'Groceries',
-      'Old hobby',
-    ]);
-    expect(selectByLabel(editing, 'Category').element.value).toBe(OLD_HOBBY.id);
+    expect(selectByLabel(editing, 'Category').element.value).toBe('Old hobby');
+    await selectByLabel(editing, 'Category').trigger('focus');
+    expect(
+      editing.findAll('[role=option]').map((option) => option.text()),
+    ).toEqual(['Groceries', 'Old hobby']);
   });
 
   it('offers the active categories only and keeps the selected filter', () => {

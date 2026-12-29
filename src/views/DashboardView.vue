@@ -230,7 +230,7 @@ async function skip(ruleId) {
         :currency="app.baseCurrency"
       />
 
-      <div class="dashboard-grid">
+      <div class="dashboard-grid aligned-panels">
         <Card title="Recent transactions" class="recent-card">
           <EmptyState
             v-if="dashboard.recentTransactions.length === 0"
@@ -273,9 +273,6 @@ async function skip(ruleId) {
         />
         <InsightsList :insights="dashboard.insights" />
         <HealthScoreCard />
-      </div>
-
-      <div class="dashboard-grid">
         <ForecastCard />
         <RemindersSnapshot />
         <BudgetsSnapshot :budgets="dashboard.budgetsNearLimit" />
@@ -337,7 +334,6 @@ async function skip(ruleId) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: var(--space-4);
-  align-items: start;
 }
 
 @media (max-width: 1160px) {
@@ -433,27 +429,10 @@ async function skip(ruleId) {
 }
 
 @media (max-width: 1160px) {
-  .dashboard-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .recent-amount {
     min-width: 0;
     overflow-wrap: anywhere;
     white-space: normal;
-  }
-}
-
-@media (min-width: 1120px) and (max-width: 1160px) {
-  .dashboard-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* Two panels need room; below that a single column reads better. */
-@media (max-width: 944px) {
-  .dashboard-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

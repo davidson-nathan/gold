@@ -4,6 +4,25 @@
   box-sizing: border-box;
 }
 
+/* Share header and body tracks between cards in the same grid row. */
+.aligned-panels > .card,
+.aligned-panels > .panel-section,
+.aligned-panels > .panel-section > .card {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+}
+
+.aligned-panels .card > .card-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.aligned-panels .card-body > .empty-state {
+  flex: 1;
+}
+
 /* Keep necessary table and dialog scrolling legible in both themes. */
 * {
   scrollbar-width: thin;

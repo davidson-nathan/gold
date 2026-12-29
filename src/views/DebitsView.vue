@@ -66,6 +66,9 @@ const visibleSummary = computed(() =>
   ),
 );
 const pageCount = computed(() => activity.value.totalPages || 1);
+const hasActivityFilters = computed(() =>
+  Boolean(accountId.value || currency.value || status.value !== 'all'),
+);
 const monthLabel = computed(() =>
   new Intl.DateTimeFormat(app.locale, {
     month: 'long',
@@ -307,6 +310,13 @@ function setStatus(value) {
   page.value = 1;
 }
 
+function clearActivityFilters() {
+  accountId.value = '';
+  currency.value = '';
+  status.value = 'all';
+  page.value = 1;
+}
+
 function goToPage(next) {
   if (next >= 1 && next <= pageCount.value) {
     page.value = next;
@@ -431,6 +441,13 @@ onMounted(async () => {
           @update:model-value="setStatus"
         />
       </div>
+      <Button
+        v-if="hasActivityFilters"
+        variant="ghost"
+        @click="clearActivityFilters"
+      >
+        Clear filters
+      </Button>
     </div>
 
     <div v-if="error" class="view-error" role="alert">
@@ -485,7 +502,8 @@ onMounted(async () => {
     </section>
 
     <section class="spending-section" aria-label="Expense categories">
-      <h3>Category breakdown</h3>
+      <h3>Expense categories</h3>
+      <p class="muted">Categories are grouped by their essential setting.</p>
       <div class="progress-grid">
         <Card v-for="group in breakdown" :key="group.kind">
           <h4>{{ group.title }}</h4>

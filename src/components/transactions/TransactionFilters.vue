@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AmountInput from '../ui/AmountInput.vue';
 import Button from '../ui/Button.vue';
 import DateInput from '../ui/DateInput.vue';
@@ -83,6 +83,17 @@ const categoryEntries = computed(() => {
   return selected === 'uncategorized'
     ? [{ id: 'uncategorized', label: 'Uncategorized' }, ...entries]
     : entries;
+});
+
+const advancedCount = computed(
+  () =>
+    ['paymentMethod', 'tag', 'min', 'max'].filter(
+      (key) => props.filters[key] !== undefined && props.filters[key] !== '',
+    ).length,
+);
+const advancedOpen = ref(advancedCount.value > 0);
+watch(advancedCount, (count) => {
+  if (count > 0) advancedOpen.value = true;
 });
 
 const preset = computed(() => props.filters.preset || 'all');
@@ -196,25 +207,6 @@ function changeMax(minor) {
           @update:model-value="change('status', $event)"
         />
       </div>
-
-      <div class="filter">
-        <SelectInput
-          :model-value="filters.paymentMethod || ''"
-          :entries="PAYMENT_METHOD_OPTIONS"
-          label="Payment method"
-          placeholder="Any method"
-          @update:model-value="change('paymentMethod', $event)"
-        />
-      </div>
-
-      <div class="filter filter-tag">
-        <TextInput
-          :model-value="filters.tag || ''"
-          label="Tag"
-          placeholder="Any tag"
-          @update:model-value="change('tag', $event)"
-        />
-      </div>
     </div>
 
     <div class="filters-row">
@@ -243,29 +235,57 @@ function changeMax(minor) {
         />
       </div>
 
-      <div class="filter filter-amount">
-        <AmountInput
-          :model-value="amountValue(filters.min)"
-          :currency="baseCurrency"
-          label="Min amount"
-          @update:model-value="changeMin"
-        />
-      </div>
-
-      <div class="filter filter-amount">
-        <AmountInput
-          :model-value="amountValue(filters.max)"
-          :currency="baseCurrency"
-          label="Max amount"
-          @update:model-value="changeMax"
-        />
-      </div>
-
       <Button class="filters-reset" variant="ghost" @click="emit('reset')">
         <Icon name="x" :size="16" />
         Clear filters
       </Button>
     </div>
+    <details
+      class="advanced-filters"
+      :open="advancedOpen"
+      @toggle="advancedOpen = $event.target.open"
+    >
+      <summary>
+        More filters{{ advancedCount ? ` (${advancedCount} active)` : '' }}
+      </summary>
+      <div class="filters-row">
+        <div class="filter">
+          <SelectInput
+            :model-value="filters.paymentMethod || ''"
+            :entries="PAYMENT_METHOD_OPTIONS"
+            label="Payment method"
+            placeholder="Any method"
+            @update:model-value="change('paymentMethod', $event)"
+          />
+        </div>
+
+        <div class="filter filter-tag">
+          <TextInput
+            :model-value="filters.tag || ''"
+            label="Tag"
+            placeholder="Any tag"
+            @update:model-value="change('tag', $event)"
+          />
+        </div>
+        <div class="filter filter-amount">
+          <AmountInput
+            :model-value="amountValue(filters.min)"
+            :currency="baseCurrency"
+            label="Min amount"
+            @update:model-value="changeMin"
+          />
+        </div>
+
+        <div class="filter filter-amount">
+          <AmountInput
+            :model-value="amountValue(filters.max)"
+            :currency="baseCurrency"
+            label="Max amount"
+            @update:model-value="changeMax"
+          />
+        </div>
+      </div>
+    </details>
   </section>
 </template>
 
@@ -278,6 +298,17 @@ function changeMax(minor) {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+}
+
+.advanced-filters summary {
+  width: fit-content;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.advanced-filters[open] summary {
+  margin-bottom: var(--space-3);
 }
 
 .filters-row {

@@ -7,6 +7,7 @@ import Button from '../ui/Button.vue';
 import DateInput from '../ui/DateInput.vue';
 import Modal from '../ui/Modal.vue';
 import SelectInput from '../ui/SelectInput.vue';
+import SearchableSelect from '../ui/SearchableSelect.vue';
 import TextInput from '../ui/TextInput.vue';
 import Toggle from '../ui/Toggle.vue';
 
@@ -635,11 +636,11 @@ async function submit() {
 
       <div v-else class="form-grid">
         <div class="field-block" data-field="category">
-          <SelectInput
+          <SearchableSelect
             v-model="form.categoryId"
             :entries="categoryEntries"
             :label="form.type === 'income' ? 'Income category' : 'Category'"
-            placeholder="Select a category"
+            placeholder="Search or choose a category"
           />
           <p v-if="errors.categoryId" class="field-error" role="alert">
             {{ errors.categoryId }}

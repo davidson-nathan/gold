@@ -480,7 +480,11 @@ describe('BudgetsView', () => {
       .find((button) => button.text() === 'What if')
       .trigger('click');
     await selectByLabel(wrapper, 'Account').setValue('account-checking');
-    await selectByLabel(wrapper, 'Expense category').setValue('cat-1');
+    await selectByLabel(wrapper, 'Expense category').trigger('focus');
+    await wrapper
+      .findAll('[role=option]')
+      .find((option) => option.text() === 'Dining')
+      .trigger('click');
     await wrapper.get('input[aria-label="Amount"]').setValue('50.00');
     await wrapper.get('input[type="date"]').setValue('2026-12-18');
     await wrapper

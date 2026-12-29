@@ -531,9 +531,7 @@ describe('TransactionDrawer', () => {
       'Corner Market',
       'expense',
     );
-    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
-      'category-food',
-    );
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe('Food');
     vi.useRealTimers();
   });
 
@@ -557,9 +555,7 @@ describe('TransactionDrawer', () => {
     });
     await advanceSuggestion();
 
-    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
-      'category-home',
-    );
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe('Home');
     vi.useRealTimers();
   });
 
@@ -572,7 +568,11 @@ describe('TransactionDrawer', () => {
     });
     await selectByLabel(wrapper, 'Payee').setValue('Corner Market');
     await advanceSuggestion();
-    await selectByLabel(wrapper, 'Category').setValue('category-home');
+    await selectByLabel(wrapper, 'Category').trigger('focus');
+    await wrapper
+      .findAll('[role=option]')
+      .find((option) => option.text() === 'Home')
+      .trigger('click');
     result.resolve({
       categoryId: 'category-food',
       source: 'history',
@@ -580,9 +580,7 @@ describe('TransactionDrawer', () => {
     });
     await flushPromises();
 
-    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
-      'category-home',
-    );
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe('Home');
     vi.useRealTimers();
   });
 
@@ -613,9 +611,7 @@ describe('TransactionDrawer', () => {
     });
     await flushPromises();
 
-    expect(selectByLabel(wrapper, 'Category').element.value).toBe(
-      'category-home',
-    );
+    expect(selectByLabel(wrapper, 'Category').element.value).toBe('Home');
     vi.useRealTimers();
   });
 

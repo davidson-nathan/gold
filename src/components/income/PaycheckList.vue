@@ -29,16 +29,6 @@ const { formatDate } = useDate();
     subtitle="Income posted this month, in its native currency."
     :data-loading="loading ? 'true' : undefined"
   >
-    <div class="list-header">
-      <RouterLink
-        class="record-link"
-        :to="{ path: '/transactions/new', query: { kind: 'income' } }"
-      >
-        <Icon name="plus" :size="16" />
-        Record income
-      </RouterLink>
-    </div>
-
     <ul v-if="items.length > 0" class="paycheck-list">
       <li
         v-for="item in items"
@@ -64,38 +54,6 @@ const { formatDate } = useDate();
 </template>
 
 <style scoped>
-.list-header {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--space-2);
-}
-
-.record-link {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: center;
-  padding: 6px var(--space-3);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  transition:
-    border-color var(--transition-fast),
-    background-color var(--transition-fast);
-}
-
-.record-link:hover {
-  text-decoration: none;
-  border-color: var(--text-muted);
-}
-
-.record-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .paycheck-list {
   display: flex;
   flex-direction: column;

@@ -9,7 +9,7 @@ import AmountInput from '../ui/AmountInput.vue';
 import Button from '../ui/Button.vue';
 import DateInput from '../ui/DateInput.vue';
 import Drawer from '../ui/Drawer.vue';
-import SearchInput from '../ui/SearchInput.vue';
+import SearchableSelect from '../ui/SearchableSelect.vue';
 import SegmentedControl from '../ui/SegmentedControl.vue';
 import SelectInput from '../ui/SelectInput.vue';
 import TextInput from '../ui/TextInput.vue';
@@ -96,7 +96,6 @@ const remaining = computed(
 );
 function toggleSplit() {
   if (split.value) {
-    categorySearch.value = '';
     parts.value = [
       { categoryId: form.categoryId, amount: form.amount ?? null },
       { categoryId: '', amount: null },
@@ -108,7 +107,6 @@ function toggleSplit() {
 }
 const saving = ref(false);
 const payees = ref([]);
-const categorySearch = ref('');
 const categoryTouched = ref(false);
 const suggestedCategory = ref('');
 const latestSuggestion = ref(null);
@@ -175,7 +173,6 @@ const retainedCategory = computed(() => {
 
 const categoryEntries = computed(() => {
   const kind = form.kind;
-  const needle = categorySearch.value.trim().toLowerCase();
   const matchesKind = (category) =>
     kind === 'income'
       ? category.kind === 'income'
@@ -187,11 +184,7 @@ const categoryEntries = computed(() => {
     ),
     ...(retained && matchesKind(retained) ? [retained] : []),
   ];
-  return offered
-    .filter(
-      (category) => !needle || category.name.toLowerCase().includes(needle),
-    )
-    .map((category) => ({ id: category.id, label: category.name }));
+  return offered.map((category) => ({ id: category.id, label: category.name }));
 });
 
 const payeeSuggestions = computed(() => {
@@ -205,8 +198,8 @@ const payeeSuggestions = computed(() => {
     .slice(0, 6);
 });
 
-const title = computed(() =>
-  props.transaction ? 'Edit transaction' : 'New transaction',
+const title = computed(
+  () => `${props.transaction ? 'Edit' : 'New'} ${form.kind}`,
 );
 const canSuggestCategory = computed(
   () =>
@@ -258,7 +251,6 @@ function init() {
     ...part,
   }));
   errors.value = {};
-  categorySearch.value = '';
   categoryTouched.value = false;
   suggestedCategory.value = '';
   latestSuggestion.value = null;
@@ -705,7 +697,6 @@ watch(
         form.categoryId = '';
       }
     }
-    categorySearch.value = '';
     scheduleSuggestion();
   },
 );
@@ -875,14 +866,81 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
         />
       </div>
 
-      <label v-if="!isTransfer">
+      <div class="field-block" data-field="amount">
+        <AmountInput
+          v-model="form.amount"
+          :currency="sourceCurrency"
+          label="Amount"
+          :error="errors.amount"
+          required
+        />
+      </div>
+
+      <div class="field-block" data-field="payee">
+        <TextInput
+          v-model="form.payee"
+          label="Payee"
+          :error="errors.payee"
+          required
+          :placeholder="
+            form.kind === 'income'
+              ? 'Who paid you?'
+              : form.kind === 'transfer'
+                ? 'Transfer description'
+                : 'Who was paid?'
+          "
+        />
+        <div
+          v-if="payeeSuggestions.length > 0"
+          class="payee-suggestions"
+          aria-label="Payee suggestions"
+        >
+          <button
+            v-for="payee in payeeSuggestions"
+            :key="payee"
+            type="button"
+            class="payee-chip"
+            @click="choosePayee(payee)"
+          >
+            {{ payee }}
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="!isTransfer && !split"
+        class="field-block"
+        data-field="categoryId"
+      >
+        <SearchableSelect
+          :model-value="form.categoryId"
+          :entries="categoryEntries"
+          label="Category"
+          :error="errors.categoryId"
+          required
+          placeholder="Search or choose a category"
+          @update:model-value="chooseCategory"
+        />
+        <Toggle
+          v-if="canSuggestCategory"
+          :model-value="rulePinned"
+          :label="pinLabel"
+          :disabled="!form.categoryId || pinning"
+          @update:model-value="setPinned"
+        />
+      </div>
+
+      <label v-if="!isTransfer" class="split-choice">
         <input v-model="split" type="checkbox" @change="toggleSplit" />
-        Split across categories
+        <span>
+          Split across categories
+          <small>Allocate this amount to more than one category.</small>
+        </span>
       </label>
       <fieldset v-if="!isTransfer && split" class="field-block">
         <legend>Category allocations</legend>
         <div v-for="(part, index) in parts" :key="index" class="field-block">
-          <SelectInput
+          <SearchableSelect
             v-model="part.categoryId"
             :entries="categoryEntries"
             :label="'Category ' + (index + 1)"
@@ -915,34 +973,6 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           {{ errors.categoryAllocations }}
         </p>
       </fieldset>
-      <div
-        v-if="!isTransfer && !split"
-        class="field-block"
-        data-field="categoryId"
-      >
-        <SearchInput
-          v-model="categorySearch"
-          label="Search categories"
-          placeholder="Find a category"
-        />
-        <SelectInput
-          :model-value="form.categoryId"
-          :entries="categoryEntries"
-          label="Category"
-          :error="errors.categoryId"
-          required
-          placeholder="Choose a category"
-          @update:model-value="chooseCategory"
-        />
-        <Toggle
-          v-if="canSuggestCategory"
-          :model-value="rulePinned"
-          :label="pinLabel"
-          :disabled="!form.categoryId || pinning"
-          @update:model-value="setPinned"
-        />
-      </div>
-
       <div v-if="!isTransfer" class="field-block" data-field="paymentMethod">
         <SelectInput
           v-model="form.paymentMethod"
@@ -950,16 +980,6 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           label="Payment method"
           :error="errors.paymentMethod"
           placeholder="Not specified"
-        />
-      </div>
-
-      <div class="field-block" data-field="amount">
-        <AmountInput
-          v-model="form.amount"
-          :currency="sourceCurrency"
-          label="Amount"
-          :error="errors.amount"
-          required
         />
       </div>
 
@@ -1006,31 +1026,6 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
           :error="errors.toAmount"
           required
         />
-      </div>
-
-      <div class="field-block" data-field="payee">
-        <TextInput
-          v-model="form.payee"
-          label="Payee"
-          :error="errors.payee"
-          required
-          placeholder="Who was paid"
-        />
-        <div
-          v-if="payeeSuggestions.length > 0"
-          class="payee-suggestions"
-          aria-label="Payee suggestions"
-        >
-          <button
-            v-for="payee in payeeSuggestions"
-            :key="payee"
-            type="button"
-            class="payee-chip"
-            @click="choosePayee(payee)"
-          >
-            {{ payee }}
-          </button>
-        </div>
       </div>
 
       <div class="field-block" data-field="note">
@@ -1083,6 +1078,20 @@ watch([() => form.amount, crossCurrency], ([amount, cross]) => {
 
 .kind-row {
   margin-bottom: var(--space-4);
+}
+
+.split-choice {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-bottom: var(--space-4);
+  cursor: pointer;
+}
+
+.split-choice small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .field-block {

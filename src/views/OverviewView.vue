@@ -47,11 +47,11 @@ onMounted(() => void reloadInsights());
       />
     </header>
 
-    <div class="overview-grid">
-      <NetWorthSection :months="months" />
-      <PerformanceSection :months="months" />
-      <ForecastSection />
-      <section class="attention-section" aria-label="Attention">
+    <div class="overview-grid aligned-panels">
+      <NetWorthSection class="panel-section" :months="months" />
+      <PerformanceSection class="panel-section" :months="months" />
+      <ForecastSection class="panel-section" />
+      <section class="attention-section panel-section" aria-label="Attention">
         <div v-if="insightError" class="attention-error" role="alert">
           <Icon name="circle-alert" :size="16" />
           <span>{{
@@ -104,9 +104,8 @@ onMounted(() => void reloadInsights());
 
 .overview-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: var(--space-4);
-  align-items: start;
 }
 
 .overview-grid > * {
@@ -123,15 +122,10 @@ onMounted(() => void reloadInsights());
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+  grid-row: span 2;
 }
 
 .attention-error span {
   flex: 1;
-}
-
-@media (max-width: 820px) {
-  .overview-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

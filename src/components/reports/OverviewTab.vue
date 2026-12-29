@@ -227,7 +227,7 @@ onMounted(async () => {
           />
         </div>
 
-        <div class="chart-grid">
+        <div class="chart-grid aligned-panels">
           <Card
             title="Cash flow"
             subtitle="Income and expenses, last 12 months"
@@ -272,7 +272,7 @@ onMounted(async () => {
           </Card>
         </div>
 
-        <div class="chart-grid">
+        <div class="chart-grid aligned-panels">
           <Card title="Net cash flow" subtitle="Income minus expenses">
             <div
               class="chart-frame chart-scroll"
@@ -409,7 +409,6 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: var(--space-4);
-  align-items: start;
 }
 
 .chart-frame {

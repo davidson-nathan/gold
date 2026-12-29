@@ -1073,7 +1073,10 @@ async function exportInvestments() {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
   gap: var(--space-3);
-  align-items: start;
+}
+
+.investments-grid .investment-chart-scroll > :deep(.allocation) {
+  min-height: 100%;
 }
 
 .holdings-card {

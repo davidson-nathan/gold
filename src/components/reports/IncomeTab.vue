@@ -235,7 +235,7 @@ onMounted(async () => {
           </StatCard>
         </div>
 
-        <div class="chart-grid">
+        <div class="chart-grid aligned-panels">
           <Card
             title="Income sources"
             :subtitle="
@@ -372,7 +372,6 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: var(--space-4);
-  align-items: start;
 }
 
 .chart-grid > * {
